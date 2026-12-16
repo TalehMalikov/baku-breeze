@@ -128,3 +128,39 @@ export function addStreetGlow(material: Material, strength: number): void {
     );
   });
 }
+
+/**
+ * Warm floodlighting on landmark stone after dark, from a `glow` attribute:
+ * meters above the ground (negative for unlit parts). Uplights are brightest at
+ * the foot of a wall and fade with height; tops and roofs catch less of it.
+ * The light is multiplied by the surface color so the masonry still reads.
+ */
+export function addFloodlight(material: Material, strength = 0.42, falloff = 9): void {
+  patchMaterial(material, `floodlight-${strength}-${falloff}`, (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.vertexShader = replace(
+      shader.vertexShader,
+      '#include <common>',
+      'attribute float glow;\nvarying float vGlow;\nvarying float vGlowUp;',
+    );
+    shader.vertexShader = replace(
+      shader.vertexShader,
+      '#include <begin_vertex>',
+      'vGlow = glow;\nvGlowUp = normalize( mat3( modelMatrix ) * objectNormal ).y;',
+    );
+    shader.fragmentShader = replace(
+      shader.fragmentShader,
+      '#include <common>',
+      'uniform float cityLights;\nvarying float vGlow;\nvarying float vGlowUp;',
+    );
+    shader.fragmentShader = replace(
+      shader.fragmentShader,
+      '#include <emissivemap_fragment>',
+      /* glsl */ `if ( cityLights > 0.0 && vGlow >= 0.0 ) {
+	float flood = exp( - vGlow / ${falloff.toFixed(2)} ) * 0.7 + 0.3;
+	flood *= 1.0 - 0.75 * max( vGlowUp, 0.0 );
+	totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.8, 0.56 ) * ( ${strength.toFixed(3)} * flood * cityLights );
+}`,
+    );
+  });
+}

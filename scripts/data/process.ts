@@ -1,6 +1,7 @@
 /**
  * Turns the raw downloads in data/raw/ into public/data/area-a.json (vector
- * data) and public/data/terrain-a.bin (heightfield).
+ * data), public/data/landmarks-a.json (landmark footprints) and
+ * public/data/terrain-a.bin (heightfield).
  * Run on its own with `npm run data:process`.
  */
 import { existsSync } from 'node:fs';
@@ -13,6 +14,7 @@ import { processBuildings } from './buildings.ts';
 import { CONTEXT, OUT_DIR, RAW_DIR } from './config.ts';
 import { cleanRing, joinWays, signedArea, simplifyLine, simplifyRing, type Pt } from './geometry.ts';
 import { elementPolygons, orient, parseLength, toPts, type OsmElement, type OverpassResult, type PolyPts, type Tags } from './osm.ts';
+import { processLandmarks } from './landmarks.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain } from './terrain.ts';
 
@@ -163,6 +165,20 @@ export async function processAll(): Promise<void> {
     `neighborhood estimate ${stats.neighbors}, type estimate ${stats.type}; ${stats.hiddenOutlines} outlines replaced by parts)`);
   console.log(`  roads: ${roads.length}, areas: ${areas.length}, land polygons: ${landStored.length}`);
   console.log(`- wrote ${file} (${(json.length / 1024).toFixed(0)} KB)`);
+
+  const landmarksRaw = join(RAW_DIR, 'landmarks.json');
+  if (existsSync(landmarksRaw)) {
+    const landmarks = processLandmarks(features, JSON.parse(await readFile(landmarksRaw, 'utf8')) as OverpassResult);
+    const landmarksFile = join(OUT_DIR, 'landmarks-a.json');
+    const landmarksJson = JSON.stringify(landmarks);
+    await writeFile(landmarksFile, landmarksJson);
+    const wall = landmarks.oldCityWall;
+    console.log(`  landmarks: ${landmarks.flameTowers.length} Flame Towers, Old City wall with ${wall.towers.length} towers and ` +
+      `${wall.openings.length} openings, ${landmarks.palace.buildings.length} palace buildings`);
+    console.log(`- wrote ${landmarksFile} (${(landmarksJson.length / 1024).toFixed(0)} KB)`);
+  } else {
+    console.warn('- no data/raw/landmarks.json; run npm run data:fetch to build the landmarks');
+  }
 
   if (!existsSync(join(RAW_DIR, 'terrain'))) {
     console.warn('- no terrain tiles in data/raw/terrain; run npm run data:fetch to build the terrain');

@@ -127,12 +127,18 @@ function addBuilding(
   }
 }
 
-export function createBuildings(data: CityData, terrain: Terrain): { group: Group; footprints: Footprint[] } {
+/** Builds every building except those in `skip` (drawn elsewhere, like the landmarks). */
+export function createBuildings(
+  data: CityData,
+  terrain: Terrain,
+  skip: ReadonlySet<number> = new Set(),
+): { group: Group; footprints: Footprint[] } {
   const s = 1 / data.precision;
   const tiles = new Map<string, GeometryBuilder>();
   const footprints: Footprint[] = [];
 
   for (const [id, h, mh, , polygon] of data.buildings) {
+    if (skip.has(id)) continue;
     const rings = polygon.map((r) => Float64Array.from(r, (v) => v * s));
     const outer = rings[0];
     let minX = Infinity;

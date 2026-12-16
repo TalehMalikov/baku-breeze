@@ -51,3 +51,27 @@ export function coastlineQuery(b: BBox): string {
 way["natural"="coastline"](${bbox(b)});
 out geom;`;
 }
+
+/** The Old City (Icherisheher) and its walls, for the landmark query. */
+export const OLD_CITY: BBox = { south: 40.362, west: 49.829, north: 40.37, east: 49.841 };
+
+/**
+ * Features the hand-built landmarks need beyond the main query: the Old City
+ * walls and gates, the outline of the Palace of the Shirvanshahs, and the Old
+ * City outline (wikidata Q344569), which is drawn along the walls and their towers.
+ */
+export function landmarksQuery(b: BBox): string {
+  const bb = bbox(b);
+  return `[out:json][timeout:120];
+(
+  way["barrier"="city_wall"](${bb});
+  relation["barrier"="city_wall"](${bb});
+  nwr["historic"="city_gate"](${bb});
+  nwr["historic"~"^(castle|fort|tower|archaeological_site|ruins)$"](${bb});
+  nwr["name"~"Şirvanşah|Shirvanshah|Ширваншах"](${bb});
+  nwr["defensive_works"](${bb});
+  way["man_made"="tower"](${bb});
+  wr["wikidata"="Q344569"](${bb});
+);
+out geom;`;
+}

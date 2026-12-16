@@ -12,6 +12,7 @@ import {
   type Mesh,
 } from 'three';
 import { loadCityData } from './data/cityData';
+import { loadLandmarkData, type LandmarkData } from './data/landmarkData';
 import { loadTerrainData } from './data/terrainData';
 import { Input } from './player/input';
 import { Player } from './player/player';
@@ -24,6 +25,7 @@ import { Hud } from './ui/hud';
 import { TimePanel } from './ui/timePanel';
 import { createCity } from './world/city';
 import { createGround } from './world/ground';
+import { updateLandmarks } from './world/landmarks';
 import { Terrain } from './world/terrain';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
@@ -63,16 +65,26 @@ hud.setStatus('Loading Baku…');
 
 let data;
 let terrain;
+let landmarks: LandmarkData | null = null;
 try {
   const base = `${import.meta.env.BASE_URL}data/`;
-  const [cityData, terrainData] = await Promise.all([loadCityData(`${base}area-a.json`), loadTerrainData(`${base}terrain-a.bin`)]);
+  const [cityData, terrainData, landmarkData] = await Promise.all([
+    loadCityData(`${base}area-a.json`),
+    loadTerrainData(`${base}terrain-a.bin`),
+    // The city still works without the landmarks; they fall back to plain boxes.
+    loadLandmarkData(`${base}landmarks-a.json`).catch((err: unknown) => {
+      console.warn('Landmarks unavailable:', err);
+      return null;
+    }),
+  ]);
   data = cityData;
+  landmarks = landmarkData;
   terrain = new Terrain(terrainData);
 } catch (err) {
   hud.setStatus('Could not load the city data. Run npm run data:fetch, then reload.');
   throw err;
 }
-const city = createCity(data, terrain);
+const city = createCity(data, terrain, landmarks);
 scene.add(city.group);
 hud.setStatus(null);
 
@@ -124,6 +136,7 @@ renderer.setAnimationLoop((timestamp) => {
 
   lighting.update(timestamp, camera.position);
   lighting.atmosphere.update(timer.getElapsed(), camera.position);
+  updateLandmarks(timer.getElapsed());
   renderer.toneMappingExposure = lighting.exposure;
   post.setBloom(lighting.exposure, lighting.darkness);
 

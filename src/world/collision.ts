@@ -283,3 +283,21 @@ export class CollisionWorld {
     return true;
   }
 }
+
+/** A footprint from a ring of [x, z] points in meters. */
+export function footprintFromRing(ring: [number, number][]): Footprint {
+  const flat = new Float64Array(ring.length * 2);
+  let minX = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxZ = -Infinity;
+  ring.forEach(([x, z], i) => {
+    flat[i * 2] = x;
+    flat[i * 2 + 1] = z;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+  });
+  return { rings: [flat], minX, minZ, maxX, maxZ };
+}

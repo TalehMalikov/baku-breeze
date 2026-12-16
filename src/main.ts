@@ -1,5 +1,15 @@
 import './style.css';
-import { ACESFilmicToneMapping, FogExp2, MathUtils, PCFShadowMap, PerspectiveCamera, Scene, Timer, WebGLRenderer } from 'three';
+import {
+  ACESFilmicToneMapping,
+  FogExp2,
+  MathUtils,
+  PCFShadowMap,
+  PerspectiveCamera,
+  Scene,
+  Timer,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
 import { loadCityData } from './data/cityData';
 import { Input } from './player/input';
 import { Player } from './player/player';
@@ -65,6 +75,7 @@ hud.setStatus(null);
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision);
+scene.add(player.vehicles);
 if (!readViewFromHash(player)) {
   player.position.set(START.x, START.y, START.z);
   player.yaw = MathUtils.degToRad(START.yaw);
@@ -72,6 +83,7 @@ if (!readViewFromHash(player)) {
 }
 const viewLink = new ViewLink(player);
 
+const lookDir = new Vector3();
 const timer = new Timer();
 timer.connect(document);
 
@@ -81,15 +93,24 @@ renderer.setAnimationLoop((timestamp) => {
 
   player.update(dt, input);
   input.endFrame();
-  player.applyTo(camera);
+  player.applyTo(camera, dt);
 
   // Keep the shadowed area just ahead of the camera, sized to how much ground is in view.
-  sun.setShadowExtent(MathUtils.clamp(player.position.y * 1.6 + 60, 80, 500));
+  sun.setShadowExtent(MathUtils.clamp(camera.position.y * 1.6 + 60, 80, 500));
   const ahead = sun.shadowExtent * 0.6;
-  sun.follow(player.position.x - Math.sin(player.yaw) * ahead, player.position.z - Math.cos(player.yaw) * ahead);
+  camera.getWorldDirection(lookDir);
+  const flat = Math.hypot(lookDir.x, lookDir.z) || 1;
+  sun.follow(camera.position.x + (lookDir.x / flat) * ahead, camera.position.z + (lookDir.z / flat) * ahead);
 
   atmosphere.update(timer.getElapsed(), camera.position);
-  hud.update(player.mode, player.flySpeed, input.locked);
+  hud.update({
+    mode: player.mode,
+    speed: player.speed,
+    flySpeed: player.flySpeed,
+    running: player.isRunning,
+    firstPerson: player.firstPersonInVehicles,
+    locked: input.locked,
+  });
   viewLink.update(dt);
   renderer.render(scene, camera);
 });

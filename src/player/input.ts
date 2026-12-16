@@ -16,7 +16,8 @@ export class Input {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (!e.repeat) this.pressed.add(e.code);
       this.down.add(e.code);
-      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      // Keep the page from scrolling or moving focus away from the view.
+      if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());

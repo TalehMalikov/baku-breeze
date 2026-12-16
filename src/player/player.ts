@@ -1,72 +1,187 @@
-import { MathUtils, Vector3, type PerspectiveCamera } from 'three';
+import { Group, MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import type { CollisionWorld } from '../world/collision';
 import type { Input } from './input';
+import { BIKE, CAR, Vehicle } from './vehicle';
+import { createBikeModel, createCarModel } from './vehicleModels';
 
-export type Mode = 'fly' | 'walk';
+export const MODES = ['walk', 'bike', 'car', 'fly'] as const;
+export type Mode = (typeof MODES)[number];
 
 const LOOK_SPEED = 0.0022; // radians per pixel
-const TURN_SPEED = 1.8; // radians per second, arrow keys
+const TURN_SPEED = 1.8; // radians per second, arrow keys when on foot or flying
 const MAX_PITCH = MathUtils.degToRad(89);
+const BASE_FOV = 60;
 
 const FLY = { speed: 30, minSpeed: 5, maxSpeed: 400, boost: 4, minHeight: 1.5, response: 6 };
-const WALK = { speed: 4, run: 9, eyeHeight: 1.7, radius: 0.35, gravity: 22, jump: 6, response: 10 };
-const MAX_STEP = 0.1; // meters per collision substep
+const WALK = { speed: 4, run: 8, eyeHeight: 1.7, radius: 0.35, gravity: 22, jump: 6, response: 10, stride: 1.5 };
+
+/** Chase camera per vehicle: distance behind, pivot height, default pitch (down is negative). */
+const CHASE = {
+  car: { distance: 7.5, height: 1.6, pitch: -0.2, eye: new Vector3(-0.37, 1.22, 0.15) },
+  bike: { distance: 4.5, height: 1.4, pitch: -0.18, eye: new Vector3(0, 1.66, -0.1) },
+};
 
 /**
- * First-person player with two modes: free flight (no collision) and walking
- * on the ground with gravity and building collision.
+ * The player: on foot, on a bike, in a car, or flying. Tab cycles modes and
+ * 1-4 pick one; V switches the vehicle camera between chase and first person.
  */
 export class Player {
   mode: Mode = 'fly';
-  /** Camera position. In walk mode this is the eyes, WALK.eyeHeight above the feet. */
+  /** Camera/eye position for walk and fly; vehicles keep their own position. */
   readonly position = new Vector3();
-  yaw = 0; // radians, 0 = looking north (-Z), positive turns left
+  yaw = 0; // look direction, radians, 0 = north (-Z), positive turns left
   pitch = 0;
   flySpeed = FLY.speed;
+  firstPersonInVehicles = false;
+  readonly vehicles = new Group();
 
+  private readonly car = new Vehicle(CAR, createCarModel());
+  private readonly bike = new Vehicle(BIKE, createBikeModel());
   private readonly velocity = new Vector3();
   private readonly wish = new Vector3();
   private readonly forward = new Vector3();
   private readonly right = new Vector3();
   private grounded = false;
+  private bobPhase = 0;
+  private bobAmount = 0;
+  private running = false;
 
-  constructor(private readonly collision: CollisionWorld | null) {}
+  // Vehicle camera state: look offset from the heading, eased back when idle.
+  private orbitYaw = 0;
+  private orbitPitch = 0;
+  private lookIdle = 0;
+  private chaseYaw = 0; // smoothed camera azimuth
+  private readonly chasePos = new Vector3();
+  private chaseReady = false;
+  private readonly tmp = new Vector3();
+  private readonly feet = { x: 0, z: 0 };
+
+  constructor(private readonly collision: CollisionWorld | null) {
+    this.car.model.root.visible = false;
+    this.bike.model.root.visible = false;
+    this.vehicles.add(this.car.model.root, this.bike.model.root);
+  }
+
+  private get vehicle(): Vehicle | null {
+    return this.mode === 'car' ? this.car : this.mode === 'bike' ? this.bike : null;
+  }
+
+  /** Speed for the HUD, m/s. */
+  get speed(): number {
+    const v = this.vehicle;
+    return v ? Math.abs(v.speed) : Math.hypot(this.velocity.x, this.velocity.z);
+  }
+
+  get isRunning(): boolean {
+    return this.mode === 'walk' && this.running && this.speed > 1;
+  }
+
+  /** Where the player is on the ground (x, z) and which way they face, in any mode. */
+  private groundSpot(): { x: number; z: number; heading: number } {
+    const v = this.vehicle;
+    if (v) return { x: v.position.x, z: v.position.z, heading: v.heading };
+    return { x: this.position.x, z: this.position.z, heading: this.yaw };
+  }
 
   setMode(mode: Mode): void {
     if (mode === this.mode) return;
+    const from = this.groundSpot();
+    const previousVehicle = this.vehicle;
+    const lookYaw = previousVehicle ? previousVehicle.heading + this.orbitYaw : this.yaw;
+    const wasFlying = this.mode === 'fly';
+    if (previousVehicle) previousVehicle.model.root.visible = false;
+
     this.mode = mode;
     this.velocity.set(0, 0, 0);
+    this.orbitYaw = 0;
+    this.orbitPitch = 0;
+    this.chaseReady = false;
+
     if (mode === 'walk') {
-      const feet = { x: this.position.x, z: this.position.z };
-      this.collision?.moveOutside(feet, WALK.radius);
-      this.position.set(feet.x, WALK.eyeHeight, feet.z);
+      this.feet.x = from.x;
+      this.feet.z = from.z;
+      this.collision?.findFreeSpot(this.feet, WALK.radius + 0.1);
+      this.position.set(this.feet.x, WALK.eyeHeight, this.feet.z);
+      this.yaw = lookYaw;
+      this.pitch = 0;
       this.grounded = true;
+    } else if (mode === 'fly') {
+      // Take off from where the camera is, so the switch feels continuous.
+      if (previousVehicle) {
+        this.position.copy(this.chasePos);
+        this.yaw = this.chaseYaw;
+        this.pitch = CHASE[previousVehicle === this.car ? 'car' : 'bike'].pitch;
+      } else {
+        this.position.y += 2;
+      }
     } else {
-      this.position.y += 2;
+      const v = this.vehicle!;
+      // Coming down from the sky, land facing where we were looking.
+      v.place(from.x, from.z, wasFlying ? this.yaw : lookYaw, this.collision);
+      v.model.root.visible = true;
+      this.chaseYaw = v.heading;
     }
   }
 
   update(dt: number, input: Input): void {
-    if (input.wasPressed('KeyF')) this.setMode(this.mode === 'fly' ? 'walk' : 'fly');
+    if (input.wasPressed('Tab')) this.setMode(MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]);
+    MODES.forEach((m, i) => {
+      if (input.wasPressed(`Digit${i + 1}`)) this.setMode(m);
+    });
+    if (input.wasPressed('KeyV')) {
+      this.firstPersonInVehicles = !this.firstPersonInVehicles;
+      this.chaseReady = false;
+    }
 
     const look = input.consumeLook();
-    let turn = 0;
-    if (input.isDown('ArrowLeft')) turn += 1;
-    if (input.isDown('ArrowRight')) turn -= 1;
-    this.yaw += turn * TURN_SPEED * dt - look.x * LOOK_SPEED;
-    this.pitch = MathUtils.clamp(this.pitch - look.y * LOOK_SPEED, -MAX_PITCH, MAX_PITCH);
-
     const wheel = input.consumeWheel();
-    if (wheel) this.flySpeed = MathUtils.clamp(this.flySpeed * 1.25 ** -wheel, FLY.minSpeed, FLY.maxSpeed);
-
-    // Movement intent in local axes: x = right, y = up, z = forward.
     const f = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) - (input.isDown('KeyS', 'ArrowDown') ? 1 : 0);
     const r = (input.isDown('KeyD') ? 1 : 0) - (input.isDown('KeyA') ? 1 : 0);
-    const u = (input.isDown('KeyE', 'Space') ? 1 : 0) - (input.isDown('KeyQ', 'KeyC') ? 1 : 0);
+    const turn = (input.isDown('ArrowLeft') ? 1 : 0) - (input.isDown('ArrowRight') ? 1 : 0);
     const fast = input.isDown('ShiftLeft', 'ShiftRight');
 
-    if (this.mode === 'fly') this.fly(dt, f, r, u, fast);
-    else this.walk(dt, f, r, input.wasPressed('Space'), fast);
+    const v = this.vehicle;
+    if (v) {
+      v.update(
+        dt,
+        {
+          throttle: f > 0 ? 1 : 0,
+          brake: f < 0 ? 1 : 0,
+          steer: MathUtils.clamp(r - turn, -1, 1),
+          boost: fast,
+          handbrake: input.isDown('Space'),
+        },
+        this.collision,
+      );
+      this.updateVehicleLook(dt, look);
+      return;
+    }
+
+    this.yaw += turn * TURN_SPEED * dt - look.x * LOOK_SPEED;
+    this.pitch = MathUtils.clamp(this.pitch - look.y * LOOK_SPEED, -MAX_PITCH, MAX_PITCH);
+    if (this.mode === 'fly') {
+      if (wheel) this.flySpeed = MathUtils.clamp(this.flySpeed * 1.25 ** -wheel, FLY.minSpeed, FLY.maxSpeed);
+      const u = (input.isDown('KeyE', 'Space') ? 1 : 0) - (input.isDown('KeyQ', 'KeyC') ? 1 : 0);
+      this.fly(dt, f, r, u, fast);
+    } else {
+      this.walk(dt, f, r, input.wasPressed('Space'), fast);
+    }
+  }
+
+  /** In vehicles the mouse orbits the camera; it drifts back behind the vehicle when idle. */
+  private updateVehicleLook(dt: number, look: { x: number; y: number }): void {
+    if (look.x || look.y) {
+      this.orbitYaw = MathUtils.clamp(this.orbitYaw - look.x * LOOK_SPEED, -Math.PI, Math.PI);
+      this.orbitPitch = MathUtils.clamp(this.orbitPitch - look.y * LOOK_SPEED, -0.6, 1.0);
+      this.lookIdle = 0;
+    } else {
+      this.lookIdle += dt;
+    }
+    if (this.lookIdle > 1.2 && this.speed > 1) {
+      const k = 1 - Math.exp(-2.5 * dt);
+      this.orbitYaw -= this.orbitYaw * k;
+      this.orbitPitch -= this.orbitPitch * k;
+    }
   }
 
   private fly(dt: number, f: number, r: number, u: number, fast: boolean): void {
@@ -88,6 +203,7 @@ export class Player {
   }
 
   private walk(dt: number, f: number, r: number, jump: boolean, fast: boolean): void {
+    this.running = fast;
     // Horizontal movement follows yaw only.
     this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -108,15 +224,16 @@ export class Player {
     // Move horizontally in small substeps so fast movement can't tunnel through thin walls.
     const dx = this.velocity.x * dt;
     const dz = this.velocity.z * dt;
-    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / MAX_STEP));
-    const feet = { x: this.position.x, z: this.position.z };
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1));
+    this.feet.x = this.position.x;
+    this.feet.z = this.position.z;
     for (let i = 0; i < steps; i++) {
-      feet.x += dx / steps;
-      feet.z += dz / steps;
-      this.collision?.resolveCircle(feet, WALK.radius);
+      this.feet.x += dx / steps;
+      this.feet.z += dz / steps;
+      this.collision?.resolveCircle(this.feet, WALK.radius);
     }
-    this.position.x = feet.x;
-    this.position.z = feet.z;
+    this.position.x = this.feet.x;
+    this.position.z = this.feet.z;
 
     // Flat ground at y = 0 until real terrain arrives.
     this.position.y += this.velocity.y * dt;
@@ -125,10 +242,92 @@ export class Player {
       this.velocity.y = 0;
       this.grounded = true;
     }
+
+    // A gentle head bob, one cycle per two strides, only while moving on the ground.
+    const speed = Math.hypot(this.velocity.x, this.velocity.z);
+    this.bobPhase += (speed / WALK.stride) * Math.PI * dt;
+    const target = this.grounded ? Math.min(speed / WALK.run, 1) : 0;
+    this.bobAmount += (target - this.bobAmount) * (1 - Math.exp(-8 * dt));
   }
 
-  applyTo(camera: PerspectiveCamera): void {
-    camera.position.copy(this.position);
-    camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+  applyTo(camera: PerspectiveCamera, dt: number): void {
+    const v = this.vehicle;
+    let fov = BASE_FOV;
+    if (!v) {
+      camera.position.copy(this.position);
+      if (this.mode === 'walk') camera.position.y += Math.sin(this.bobPhase * 2) * 0.04 * this.bobAmount;
+      camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+      if (this.isRunning) fov += 4 * this.bobAmount;
+    } else {
+      const chase = CHASE[v === this.car ? 'car' : 'bike'];
+      for (const o of v.model.hideInFirstPerson) o.visible = !this.firstPersonInVehicles;
+      if (this.firstPersonInVehicles) this.firstPerson(camera, v, chase.eye);
+      else this.chase(camera, v, chase, dt);
+      fov += (v === this.car ? 12 : 6) * Math.min(Math.abs(v.speed) / v.spec.maxSpeed, 1.4);
+    }
+    // A wider view at speed makes motion feel faster.
+    if (Math.abs(camera.fov - fov) > 0.05) {
+      camera.fov += (fov - camera.fov) * (1 - Math.exp(-4 * dt));
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  private firstPerson(camera: PerspectiveCamera, v: Vehicle, eye: Vector3): void {
+    // The eye point rides with the vehicle body.
+    this.tmp.copy(eye).applyEuler(v.model.body.rotation).applyAxisAngle(UP, v.heading).add(v.position);
+    camera.position.copy(this.tmp);
+    camera.rotation.set(this.orbitPitch, v.heading + this.orbitYaw, v.spec.lean === 'bike' ? v.leanAngle * 0.5 : 0, 'YXZ');
+    this.chasePos.copy(camera.position);
+    this.chaseYaw = v.heading + this.orbitYaw;
+  }
+
+  private chase(camera: PerspectiveCamera, v: Vehicle, c: (typeof CHASE)['car'], dt: number): void {
+    // Swing smoothly around behind the vehicle (shortest way round).
+    const targetYaw = v.heading + this.orbitYaw;
+    if (!this.chaseReady) this.chaseYaw = targetYaw;
+    const delta = Math.atan2(Math.sin(targetYaw - this.chaseYaw), Math.cos(targetYaw - this.chaseYaw));
+    this.chaseYaw += delta * (1 - Math.exp(-5 * dt));
+
+    const pitch = MathUtils.clamp(c.pitch + this.orbitPitch, -1.2, 0.5);
+    const pivotX = v.position.x;
+    const pivotY = c.height;
+    const pivotZ = v.position.z;
+    const horizontal = Math.cos(pitch) * c.distance;
+    let cx = pivotX + Math.sin(this.chaseYaw) * horizontal;
+    let cz = pivotZ + Math.cos(this.chaseYaw) * horizontal;
+    const cy = Math.max(pivotY - Math.sin(pitch) * c.distance, 0.4);
+
+    // Pull in if a building is between the vehicle and the camera.
+    if (this.collision) {
+      const t = this.collision.raycast(pivotX, pivotZ, cx, cz);
+      if (t < 1) {
+        const k = Math.max(t - 0.6 / c.distance, 0.05);
+        cx = pivotX + (cx - pivotX) * k;
+        cz = pivotZ + (cz - pivotZ) * k;
+      }
+    }
+    this.chasePos.set(cx, cy, cz);
+    this.chaseReady = true;
+    camera.position.copy(this.chasePos);
+    camera.lookAt(pivotX, pivotY, pivotZ);
+  }
+
+  /** Ground position and facing, for the shareable view link. */
+  get viewState(): { mode: Mode; x: number; y: number; z: number; yaw: number; pitch: number } {
+    const v = this.vehicle;
+    if (v) return { mode: this.mode, x: v.position.x, y: 0, z: v.position.z, yaw: v.heading, pitch: 0 };
+    return { mode: this.mode, x: this.position.x, y: this.position.y, z: this.position.z, yaw: this.yaw, pitch: this.pitch };
+  }
+
+  /** Restores a view from a link. */
+  restore(mode: Mode, x: number, y: number, z: number, yaw: number, pitch: number): void {
+    this.mode = 'fly';
+    this.position.set(x, y, z);
+    this.yaw = yaw;
+    this.pitch = pitch;
+    if (mode !== 'fly') this.setMode(mode);
+    if (mode === 'walk') this.pitch = pitch;
   }
 }
+
+const UP = new Vector3(0, 1, 0);

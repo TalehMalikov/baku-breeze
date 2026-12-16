@@ -38,7 +38,7 @@ Each milestone ends with something you can open in a browser, plus a pull reques
 
 - [x] **M0: Skeleton.** Vite + three.js + TypeScript app with a full-screen canvas, sky, sun, and ground. `npm run dev` and `npm run build` work. Add `.gitignore`.
 - [x] **M1: Gray-box Area A.** A script fetches Area A from Overpass (buildings, roads, water and coastline, parks) and writes compact JSON to `public/data/`. The app extrudes buildings to real heights (`height`, then `building:levels`, then a fallback by building type), draws roads and the sea, and lets you fly around or walk in first person with building collision.
-- [ ] **M2: Getting around.** Walk and run, bike, car. Arcade handling, not a simulator. One key switches modes.
+- [x] **M2: Getting around.** Walk and run, bike, car. Arcade handling, not a simulator. One key switches modes.
 - [ ] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.
 - [ ] **M4: Landmarks.** Flame Towers (with the LED fire facade at night), Maiden Tower, Old City walls and gates, Palace of the Shirvanshahs. Each one is sourced with a checked license or modeled, and listed in `CREDITS.md`.
 - [ ] **M5: Baku-style detail.** Facade styles by area (Old City limestone, oil-boom mansions, Soviet blocks, modern glass), the Boulevard promenade, trees, lamps, benches, fountains.
@@ -69,14 +69,13 @@ The processed map data is committed, so this is all you need. To rebuild it from
 
 ## Controls
 
-Click the view to look around with the mouse (Esc frees it).
+Click the view to look around with the mouse (Esc frees it). **Tab** switches to the next mode, or press **1** walk, **2** bike, **3** car, **4** fly.
 
-- **WASD** or arrow keys: move. **Shift**: faster.
-- **F**: switch between flying and walking.
-- Flying: **E**/**Space** up, **Q** down, mouse wheel changes speed.
-- Walking: **Space** jumps. Buildings and the shoreline block you.
+- **Walk**: WASD or arrow keys to move, **Shift** to run, **Space** to jump.
+- **Bike** and **car**: **W** to go, **S** to brake and reverse, **A**/**D** to steer, **Shift** for a burst of speed, **Space** for the brake (handbrake in the car). **V** switches between the chase camera and first person; the mouse looks around and the camera drifts back behind you.
+- **Fly**: WASD to move, **E**/**Space** up, **Q** down, **Shift** faster, mouse wheel to change speed.
 
-The address bar keeps your current view, so you can share a link to the exact spot.
+Buildings and the shoreline block you in every mode except flying. The address bar keeps your current view, so you can share a link to the exact spot.
 
 ## Notes
 

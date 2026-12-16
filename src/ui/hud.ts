@@ -1,24 +1,34 @@
 import type { Mode } from '../player/player';
 
-/** A small, quiet overlay: current mode and the controls. */
+export interface HudState {
+  mode: Mode;
+  speed: number; // m/s
+  flySpeed: number; // m/s setting
+  running: boolean;
+  firstPerson: boolean;
+  locked: boolean;
+}
+
+const MODE_KEYS = 'Tab next mode (1 walk · 2 bike · 3 car · 4 fly)';
+
+/** A small, quiet overlay: current mode, speed, and the controls. */
 export class Hud {
-  private readonly root: HTMLElement;
   private readonly mode: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly status: HTMLElement;
-  private lastMode = '';
+  private last = '';
 
   constructor() {
-    this.root = document.createElement('div');
-    this.root.className = 'hud';
+    const root = document.createElement('div');
+    root.className = 'hud';
     this.mode = document.createElement('div');
     this.mode.className = 'hud-mode';
     this.hint = document.createElement('div');
     this.hint.className = 'hud-hint';
-    this.root.append(this.mode, this.hint);
+    root.append(this.mode, this.hint);
     this.status = document.createElement('div');
     this.status.className = 'status';
-    document.body.append(this.root, this.status);
+    document.body.append(root, this.status);
   }
 
   setStatus(text: string | null): void {
@@ -26,16 +36,29 @@ export class Hud {
     this.status.hidden = !text;
   }
 
-  update(mode: Mode, flySpeed: number, locked: boolean): void {
-    const label = mode === 'fly' ? `Flying · ${Math.round(flySpeed)} m/s` : 'Walking';
-    const key = `${label}|${locked}`;
-    if (key === this.lastMode) return;
-    this.lastMode = key;
+  update(s: HudState): void {
+    const kmh = Math.round(s.speed * 3.6);
+    const label =
+      s.mode === 'fly'
+        ? `Flying · ${Math.round(s.flySpeed)} m/s`
+        : s.mode === 'walk'
+          ? s.running
+            ? 'Running'
+            : 'Walking'
+          : `${s.mode === 'car' ? 'Driving' : 'Cycling'} · ${kmh} km/h`;
+    const look = s.locked ? 'Esc frees the mouse' : 'Click to look around';
+    const controls = {
+      walk: 'WASD move · Shift run · Space jump',
+      bike: `W/S pedal and brake · A/D steer · Shift sprint · Space brake · V ${s.firstPerson ? 'chase view' : 'first person'}`,
+      car: `W/S drive and reverse · A/D steer · Shift boost · Space handbrake · V ${s.firstPerson ? 'chase view' : 'first person'}`,
+      fly: 'WASD move · E/Q up/down · Shift faster · wheel speed',
+    }[s.mode];
+    const hint = `${look} · ${controls} · ${MODE_KEYS}`;
+
+    const key = label + hint;
+    if (key === this.last) return;
+    this.last = key;
     this.mode.textContent = label;
-    const look = locked ? 'Esc frees the mouse' : 'Click to look around';
-    this.hint.textContent =
-      mode === 'fly'
-        ? `${look} · WASD move · E/Q up/down · Shift faster · wheel speed · F walk`
-        : `${look} · WASD move · Shift run · Space jump · F fly`;
+    this.hint.textContent = hint;
   }
 }

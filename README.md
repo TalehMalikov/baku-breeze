@@ -1,0 +1,75 @@
+# Baku Breeze
+
+Breathe in Baku. A close-to-real 3D city in the browser: walk the Boulevard, bike through the Old City, drive beneath the Flame Towers.
+
+A hobby project built with Claude. No missions, no scores. Just the city.
+
+## Goal
+
+- **Close to reality where it matters.** A few hero areas get accurate shapes, textures from real photos, trees, lamps, and benches.
+- **Recognizable everywhere else.** Real streets, real building footprints and heights, and facades in Baku's own styles.
+- **Beautiful through light.** Golden hour on the Boulevard, haze over the Caspian, the Flame Towers burning at night.
+- **Easy to share.** Anyone can open it from a link. It can be wrapped as a desktop app later (Electron or Tauri) without a rewrite.
+
+## Stack
+
+- three.js + Vite + TypeScript
+- Node.js (LTS) for the dev server and data scripts
+- OpenStreetMap data from the Overpass API, processed into compact files in `public/data/`
+
+## Area A (first build)
+
+Bounding box (south, west, north, east): `40.354, 49.820, 40.375, 49.848`, about 2.3 × 2.4 km.
+
+It covers the central Boulevard, Icherisheher (the Old City) with the Maiden Tower and the Palace of the Shirvanshahs, Fountain Square and the start of Nizami Street, and the Flame Towers hill.
+
+| Reference point | Lat | Lon |
+|---|---|---|
+| Maiden Tower (world origin) | 40.3661 | 49.8372 |
+| Palace of the Shirvanshahs | 40.3661 | 49.8334 |
+| Flame Towers | 40.3594 | 49.8267 |
+| Nizami Street | 40.3729 | 49.8404 |
+
+Later areas: Heydar Aliyev Center (40.3953, 49.8669), State Flag Square and Crystal Hall (around 40.344, 49.845).
+
+## Roadmap
+
+Each milestone ends with something you can open in a browser, plus a pull request that says what changed, how to look at it, and what's next.
+
+- [ ] **M0: Skeleton.** Vite + three.js + TypeScript app with a full-screen canvas, sky, sun, and ground. `npm run dev` and `npm run build` work. Add `.gitignore`.
+- [ ] **M1: Gray-box Area A.** A script fetches Area A from Overpass (buildings, roads, water and coastline, parks) and writes compact JSON to `public/data/`. The app extrudes buildings to real heights (`height`, then `building:levels`, then a fallback by building type), draws roads and the sea, and lets you fly around or walk in first person with building collision.
+- [ ] **M2: Getting around.** Walk and run, bike, car. Arcade handling, not a simulator. One key switches modes.
+- [ ] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.
+- [ ] **M4: Landmarks.** Flame Towers (with the LED fire facade at night), Maiden Tower, Old City walls and gates, Palace of the Shirvanshahs. Each one is sourced with a checked license or modeled, and listed in `CREDITS.md`.
+- [ ] **M5: Baku-style detail.** Facade styles by area (Old City limestone, oil-boom mansions, Soviet blocks, modern glass), the Boulevard promenade, trees, lamps, benches, fountains.
+- [ ] **M6: Performance and growth.** Level of detail, tiling, and streaming, then expand past Area A.
+
+Ideas for later: photoreal Gaussian-splat captures of hero spots, AI-generated facade textures, a GitHub Pages deploy, a desktop build.
+
+## Look and feel
+
+The city is the hero. The interface stays small and quiet: time of day, movement mode, and little else.
+
+Visual references: pale Absheron limestone in the Old City, the Caspian's haze, the Boulevard at golden hour, the Flame Towers' fire against a night sky.
+
+## Rules
+
+- **No Google Maps, Google Earth, or Street View content.** No tracing their imagery, no extracting 3D tiles, no screenshots as textures. Their terms forbid it.
+- **Every outside asset is credited.** Models, textures, HDRIs, and fonts go in `CREDITS.md` with source and license before they're committed.
+- **Map attribution stays visible in the app:** "© OpenStreetMap contributors."
+
+## Run it locally
+
+```bash
+npm install
+npm run dev
+```
+
+## Notes
+
+- **Cloud sessions:** M1 needs `overpass-api.de` in the cloud environment's allowed domains.
+- **Sharing by link:** GitHub Pages works on private repos only with a paid GitHub plan. Students can get GitHub Pro free through GitHub Education. Otherwise, make the repo public when you're ready.
+
+## Credits
+
+Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).

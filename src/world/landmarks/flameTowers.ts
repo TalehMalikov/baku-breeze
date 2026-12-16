@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Vector4 } from 'three';
 import type { LandmarkData } from '../../data/landmarkData';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import type { Footprint } from '../buildings';
@@ -25,9 +25,26 @@ const RING_SAMPLES = 160;
 const ROWS = 56;
 const BAY_BEARING = 135; // the facade facing the bay (south-east) starts each ring
 
+const REFLECTION = 0.85; // how bright the sky looks in the glass, relative to the sky itself
+// The towers' coated glass tints what it mirrors a deep blue, even at grazing
+// angles (an uncoated mirror would turn white there and read as milky plastic).
+const GLASS = 0x2a78a8;
+const GRAZING = 0.42;
+
 /** Shared by the LED shader; advanced every frame. */
 export const ledUniforms = {
   ledTime: { value: 0 },
+};
+
+/**
+ * Where the three towers stand, so each can mirror the other two: center x
+ * and z, footprint radius, height, and the height of the base. Unused slots
+ * sit far away.
+ */
+const mirrorUniforms = {
+  ftTower: { value: [0, 1, 2].map(() => new Vector4(1e6, 1e6, 1, 1)) },
+  ftTowerBase: { value: [0, 0, 0] },
+  ftGlass: { value: new Color(GLASS) },
 };
 
 /*
@@ -49,7 +66,6 @@ const ahead = (t: number) => (1 + 0.25 * Math.sin(Math.PI * 0.9 * t)) * Math.max
 const across = (t: number) => (1 + 0.09 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 4), 0), 0.9);
 const TIP_INSET = 0.2; // the tip sits this share of the way from the pointed end to the middle
 const BLEND = 8; // meters over which the front and back profiles meet
-const REFLECTION = 0.85; // how bright the sky looks in the glass, relative to the sky itself
 
 function slope(f: (t: number) => number, t: number): number {
   const a = Math.min(t, 0.995);
@@ -189,15 +205,17 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
 
 /** Glass by day (mullions, floor bands, reflections); an LED screen after dark. */
 function towerMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0x78a4cc, metalness: 0.82, roughness: 0.08 });
+  const material = new MeshStandardMaterial({ color: GLASS, metalness: 0.88, roughness: 0.06 });
   patchMaterial(material, 'flame-towers', (shader) => {
     shader.uniforms.ledTime = ledUniforms.ledTime;
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 facade;\nvarying vec4 vFacade;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = facade;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFtWorld;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFacade = facade;\nvFtWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    Object.assign(shader.uniforms, mirrorUniforms);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${LED_GLSL}`)
+      .replace('#include <common>', `#include <common>\n${LED_GLSL}\n${MIRROR_GLSL}`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -208,8 +226,8 @@ function towerMaterial(): MeshStandardMaterial {
 	// coverage, so the facade keeps its weave from far away instead of going flat.
 	float gridFar = smoothstep( 0.45, 0.9, cw.x );
 	float floorFar = smoothstep( 0.55, 1.1, cw.y );
-	float mullion = mix( 0.8 * ( 1.0 - smoothstep( 0.04, 0.04 + cw.x * 1.5, abs( fract( cell.x ) - 0.5 ) * -1.0 + 0.5 ) ), 0.065, gridFar );
-	float spandrel = mix( 1.0 - smoothstep( 0.16, 0.16 + cw.y * 1.5, fract( cell.y ) ), 0.16, floorFar );
+	float mullion = mix( 0.8 * ( 1.0 - smoothstep( 0.04, 0.04 + cw.x * 1.5, abs( fract( cell.x ) - 0.5 ) * -1.0 + 0.5 ) ), 0.035, gridFar );
+	float spandrel = mix( 1.0 - smoothstep( 0.1, 0.1 + cw.y * 1.5, fract( cell.y ) ), 0.05, floorFar );
 	float frame = 1.0 - ( 1.0 - mullion ) * ( 1.0 - spandrel );
 	// From farther off, every third floor and fourth column still reads, and
 	// panes vary a little in tone, so the towers never look like smooth shells.
@@ -219,15 +237,20 @@ function towerMaterial(): MeshStandardMaterial {
 	float coarseLine = max(
 		1.0 - smoothstep( 0.02, 0.02 + kw.x * 1.5, 0.5 - abs( fract( coarse.x ) - 0.5 ) ),
 		1.0 - smoothstep( 0.05, 0.05 + kw.y * 1.5, fract( coarse.y ) ) );
-	frame = max( frame, coarseLine * gridFar * ( 1.0 - coarseFar ) * 0.55 );
+	frame = max( frame, coarseLine * gridFar * ( 1.0 - coarseFar ) * 0.25 );
 	float pane = fract( sin( dot( floor( mix( cell, coarse, gridFar ) ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-	diffuseColor.rgb *= 0.9 + 0.2 * pane * ( 1.0 - coarseFar );
-	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.46, 0.5 ), frame );
+	diffuseColor.rgb *= 0.95 + 0.1 * pane * ( 1.0 - coarseFar );
+	// Up close the frames are bright aluminium; farther off, once they're only a few
+	// pixels apart, they read as the darker joints of the glass skin.
+	float frameFar = smoothstep( 0.08, 0.3, cw.x );
+	diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.42, 0.46, 0.5 ), vec3( 0.14, 0.18, 0.24 ), frameFar ), frame );
 	// Plant floors: a pair of dark bands about three quarters of the way up, and
 	// a fainter pair lower down, the lines that stand out in photos by day.
 	float bandFw = max( fwidth( vFacade.y ), 1e-3 );
-	float bandW = max( 0.4, bandFw * 0.75 );
-	float bandK = 0.4 / bandW;
+	// They stay at least most of a pixel tall at full strength, so they still
+	// cut across the towers from the far side of the bay, as they do in photos.
+	float bandW = max( 0.55, bandFw * 0.4 );
+	float bandK = 1.0;
 	#define FT_BAND( c ) ( ( 1.0 - smoothstep( bandW, bandW + bandFw, abs( vFacade.y - ( c ) ) ) ) * bandK )
 	float plant = max( max( FT_BAND( 0.765 * vFacade.w ), FT_BAND( 0.765 * vFacade.w + 3.6 ) ),
 		0.7 * max( FT_BAND( 0.43 * vFacade.w ), FT_BAND( 0.43 * vFacade.w + 3.6 ) ) );
@@ -238,6 +261,10 @@ function towerMaterial(): MeshStandardMaterial {
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\n\troughnessFactor = mix( roughnessFactor, 0.45, frame );',
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>\n\tmaterial.specularF90 = mix( ${GRAZING.toFixed(2)}, 1.0, frame );`,
       )
       .replace(
         // Each pane sits at a slightly different angle, which breaks the
@@ -282,11 +309,17 @@ function towerMaterial(): MeshStandardMaterial {
 		float w = mix( fract( sin( dot( floor( win ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), 0.5, winFar );
 		vec3 city = lit * mix( vec3( 0.44, 0.39, 0.31 ), vec3( 0.16, 0.17, 0.17 ), w * 0.7 ) * ( 0.75 + 0.5 * b2 );
 		vec3 sea = radiance * vec3( 0.42, 0.52, 0.6 );
+		vec3 skyRadiance = radiance;
 		radiance = mix( radiance, mix( city, sea, bay * step( rw.y, 0.0 ) ), ground );
+		// The other towers, nearer than the city, mirror the sky in their own glass.
+		vec2 other = ftMirror( vFtWorld, rw, max( fwidth( rw.x ) + fwidth( rw.y ) + fwidth( rw.z ), 1e-4 ) );
+		radiance = mix( radiance, skyRadiance * ftGlass * 2.4 * ( 1.0 - 0.8 * other.y ), other.x );
 	}
 	// The scene's environment is dimmed to suit ambient light; a mirror should
 	// show the sky as bright as it looks, so the glass undoes most of that.
-	radiance *= clamp( ${REFLECTION.toFixed(2)} / max( envMapIntensity, 1e-3 ), 1.0, 3.0 );
+	// Farther off, where the frames blend into the glass, they'd wash it out white, so there
+	// only the glass gets it; up close the aluminium keeps its shine.
+	radiance *= mix( clamp( ${REFLECTION.toFixed(2)} / max( envMapIntensity, 1e-3 ), 1.0, 3.0 ), 1.0, frame * frameFar );
 	radiance *= mix( 1.0, 0.1, clamp( cityLights / 0.6, 0.0, 1.0 ) );
 	iblIrradiance *= mix( 1.0, 0.4, clamp( cityLights / 0.6, 0.0, 1.0 ) );`,
       )
@@ -299,6 +332,54 @@ function towerMaterial(): MeshStandardMaterial {
   });
   return material;
 }
+
+/**
+ * Finds the nearest other tower along a reflected ray. Each tower is a round
+ * shaft of its footprint's area that narrows toward the tip like the towers
+ * do. Returns its coverage (soft at the edges so it doesn't shimmer) and how
+ * much of a plant-floor band the ray lands on.
+ */
+const MIRROR_GLSL = /* glsl */ `
+uniform vec4 ftTower[ 3 ];
+uniform float ftTowerBase[ 3 ];
+uniform vec3 ftGlass;
+varying vec3 vFtWorld;
+
+vec2 ftMirror( vec3 origin, vec3 dir, float dirFw ) {
+	float l2 = dot( dir.xz, dir.xz );
+	if ( l2 < 1e-4 ) return vec2( 0.0 );
+	float inv = inversesqrt( l2 );
+	vec2 d2 = dir.xz * inv;
+	float best = 1e9;
+	vec2 result = vec2( 0.0 );
+	for ( int i = 0; i < 3; i++ ) {
+		vec4 tw = ftTower[ i ];
+		vec2 oc = origin.xz - tw.xy;
+		float b = dot( oc, d2 );
+		// Skip the tower this fragment is on, and towers behind the ray.
+		if ( dot( oc, oc ) < tw.z * tw.z * 2.25 || b > 0.0 ) continue;
+		float perp = sqrt( max( dot( oc, oc ) - b * b, 0.0 ) );
+		float r = tw.z;
+		float s = 0.0;
+		float f = 0.0;
+		for ( int k = 0; k < 2; k++ ) {
+			s = -b - sqrt( max( r * r - perp * perp, 0.0 ) );
+			f = ( origin.y + dir.y * s * inv - ftTowerBase[ i ] ) / tw.w;
+			r = tw.z * pow( max( 1.0 - pow( clamp( f, 0.0, 1.0 ), 4.0 ), 0.0 ), 0.9 );
+		}
+		float dist = s * inv;
+		float edge = max( dist * dirFw, 0.3 );
+		float cover = smoothstep( -edge, edge, r - perp ) * step( 0.0, f ) * step( f, 1.0 );
+		if ( cover > 0.0 && dist < best ) {
+			best = dist;
+			float y = f * tw.w;
+			float band = min( abs( y - 0.765 * tw.w ), abs( y - 0.765 * tw.w - 3.6 ) );
+			result = vec2( cover, 1.0 - smoothstep( 0.6, 0.6 + edge, band ) );
+		}
+	}
+	return result;
+}
+`;
 
 /**
  * The LED show. The facade is a coarse screen: one pixel per mullion column
@@ -504,6 +585,10 @@ export function createFlameTowers(
   const footprints: Footprint[] = [];
   towers.forEach((t, i) => {
     const base = terrain.minHeightUnder(t.ring) - 0.2;
+    if (i < 3) {
+      mirrorUniforms.ftTower.value[i].set(centers[i][0], centers[i][1], Math.sqrt(Math.abs(ringArea(rings[i])) / Math.PI), t.height);
+      mirrorUniforms.ftTowerBase.value[i] = base;
+    }
     const mesh = new Mesh(buildTower(rings[i], t.height + 0.2, base, middle), material);
     mesh.name = `flame-tower-${t.name}`;
     mesh.castShadow = true;

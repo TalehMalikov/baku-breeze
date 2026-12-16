@@ -28,6 +28,9 @@ export const hazeUniforms = {
   hazeHorizon: { value: null as Texture | null },
 };
 
+/** The linear part of the haze, relative to the fog density (the squared part is 1). */
+const HAZE_LINEAR = 0.91;
+
 /**
  * Aerial perspective: distant surfaces fade to the color of the sky's horizon
  * behind them (warm toward the sun, cooler away from it) instead of one flat
@@ -50,7 +53,11 @@ export function addHaze(material: Material): void {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <fog_fragment>',
       /* glsl */ `#ifdef USE_FOG
-	float hazeFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+	// Air dims distance exponentially, as real haze does (a tenth by 1 km, a fifth by 2 km),
+	// with a squared term that thickens it toward the horizon. Pure squared falloff kept the
+	// middle distance crisp as a scale model.
+	float hazeDepth = fogDensity * vFogDepth;
+	float hazeFactor = 1.0 - exp( - hazeDepth * ( ${HAZE_LINEAR.toFixed(2)} + hazeDepth ) );
 	// Compass bearing of this point from the camera, 0..1 clockwise from north (-Z).
 	float hazeU = fract( atan( vHazeDir.x, - vHazeDir.z ) / 6.28318530718 + 1.0 );
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, texture2D( hazeHorizon, vec2( hazeU, 0.5 ) ).rgb, hazeFactor );

@@ -18,6 +18,7 @@ import { loadTerrainData } from './data/terrainData';
 import { Input } from './player/input';
 import { Player } from './player/player';
 import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink';
+import { FarShadow, addFarShadow } from './render/farShadow';
 import { Lighting } from './render/lighting';
 import { addHaze } from './render/patches';
 import { PostProcessing } from './render/post';
@@ -116,20 +117,26 @@ if (!readViewFromHash(player)) {
   player.pitch = MathUtils.degToRad(START.pitch);
 }
 
-// Every lit surface fades into the sky's horizon color with distance.
+// Every lit surface fades into the sky's horizon color with distance, and takes
+// shadows from the far city beyond the sharp shadows near the camera.
 scene.traverse((o) => {
   const material = (o as Mesh).material;
   for (const m of Array.isArray(material) ? material : material ? [material] : []) {
-    if (m instanceof MeshStandardMaterial) addHaze(m);
+    if (m instanceof MeshStandardMaterial) {
+      addHaze(m);
+      addFarShadow(m);
+    }
   }
 });
+const farShadow = new FarShadow(renderer, scene);
+farShadow.addCasters(city.group);
 
 const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
 new PlacesMenu((place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch));
 const viewLink = new ViewLink(player, () => timePanel.value);
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, pedestrians } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, pedestrians, farShadow } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -157,6 +164,7 @@ renderer.setAnimationLoop((timestamp) => {
 
   lighting.update(timestamp, camera.position);
   lighting.atmosphere.update(timer.getElapsed(), camera.position);
+  farShadow.update(sun.direction, sun.light.intensity > 0, camera);
   updateLandmarks(timer.getElapsed());
   updateTrees(camera, altitude);
   traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);

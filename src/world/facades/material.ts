@@ -137,6 +137,14 @@ float facadeUpper( float style, float seed, float fl, float col, float bays ) {
 	if ( style < 3.5 ) return perWall < 0.6 ? 0.0 : perWall < 0.85 ? 1.0 : 2.0;
 	return perWall < 0.4 ? 0.0 : perWall < 0.75 ? 1.0 : 2.0;
 }
+// Smooth value noise, for stains and streaks.
+float fNoise( vec2 p ) {
+	vec2 i = floor( p );
+	vec2 f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( fHash( vec3( i, 7.0 ) ), fHash( vec3( i + vec2( 1.0, 0.0 ), 7.0 ) ), f.x ),
+		mix( fHash( vec3( i + vec2( 0.0, 1.0 ), 7.0 ) ), fHash( vec3( i + vec2( 1.0, 1.0 ), 7.0 ) ), f.x ), f.y );
+}
 // Ground-floor variant 0 or 1 (shopfront or door).
 float facadeGround( float style, float seed, float col ) {
 	float r = fHash( vec3( seed * 71.0, col, 5.0 ) );
@@ -209,6 +217,29 @@ float fOpen = fract( fWin * 5.1 ) * 0.22;
 float fCurtain = fGlass * ( 1.0 - fCurtainWall ) * step( 0.5, fWin ) * ( fFloor >= 0.0 ? 1.0 : 0.0 ) * step( fOpen, abs( fUV.x - 0.5 ) );
 vec3 fCloth = mix( vec3( 0.5, 0.42, 0.32 ), vec3( 0.8, 0.77, 0.7 ), fract( fWin * 7.3 ) ) * ( 0.82 + 0.18 * sin( fUV.x * 90.0 ) );
 fColor = mix( fColor, fCloth, fCurtain * 0.75 );
+// Weathering, so walls aren't one clean flat color: soot and rain streaks run down from the top
+// of the wall, the foot of it is splashed darker, stains spread in broad patches, and each
+// building (told apart by its color) has aged differently. Glass is wiped clean more often.
+float fAge = fHash( vTint * 517.0 + 3.0 );
+if ( fRoof < 0.5 ) {
+	float wallTop = max( vFacade2.w, 3.0 );
+	float xm = vFacade.x * FACADE_BAY[ int( fStyle ) ];
+	float y = vFacade.y;
+	// Streaks: narrow, long, wavering; they fade to their average once smaller than a pixel.
+	vec2 sp = vec2( xm * 2.2 + 0.5 * sin( xm * 1.3 + y * 0.35 ), y * 0.07 + vFacade.z * 13.0 );
+	float streakFar = smoothstep( 0.2, 0.7, max( abs( fdU.x ), abs( fdU.y ) ) * FACADE_BAY[ int( fStyle ) ] * 2.2 );
+	float streak = mix( smoothstep( 0.45, 0.95, fNoise( sp ) ), 0.25, streakFar );
+	streak *= 0.35 + 0.65 * smoothstep( 0.25 * wallTop, wallTop, y ); // heaviest under the top edge
+	float patches = fNoise( vec2( xm * 0.09, y * 0.11 ) + vFacade.z * 7.0 );
+	float splash = 1.0 - smoothstep( 0.0, 1.6, y );
+	float grime = ( 0.15 + 0.85 * fAge ) * ( 0.55 * streak + 0.35 * patches * patches ) + 0.4 * splash;
+	fColor *= mix( vec3( 1.0 ), vec3( 0.8, 0.78, 0.76 ), clamp( grime, 0.0, 1.0 ) * ( 1.0 - 0.75 * fGlass ) );
+} else {
+	// Flat roofs: patched bitumen and dust, in broad blotches.
+	fColor *= 0.8 + 0.36 * fNoise( vRoofUV * 0.15 + fAge * 50.0 );
+}
+// Each building's paint has faded a little differently.
+fColor *= 0.92 + 0.14 * fAge;
 diffuseColor.rgb *= fColor;`,
       )
       .replace(
@@ -228,6 +259,17 @@ metalnessFactor = fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.
 	vec2 nxy = fDet.rg * 2.0 - 1.0;
 	vec3 tsn = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
 	normal = normalize( normalize( vFT ) * tsn.x + normalize( vFB ) * tsn.y + normal * tsn.z );
+}`,
+      )
+      .replace(
+        // Sky occlusion: low on a wall, the buildings across the street hide much of the sky,
+        // so ambient light there is dimmer; that grounds buildings, and streets read deeper.
+        '#include <aomap_fragment>',
+        /* glsl */ `#include <aomap_fragment>
+if ( fRoof < 0.5 ) {
+	float fSky = mix( 0.68, 1.0, smoothstep( -1.0, 14.0, vFacade.y ) );
+	reflectedLight.indirectDiffuse *= fSky;
+	reflectedLight.indirectSpecular *= mix( 1.0, fSky, 0.7 );
 }`,
       )
       .replace(

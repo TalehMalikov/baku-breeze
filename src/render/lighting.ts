@@ -8,7 +8,7 @@ import { Sun, sunDirection } from './sun';
 
 const DEG = Math.PI / 180;
 const BAKE_INTERVAL = 80; // ms between sky re-bakes while the time is being scrubbed
-const HAZE_DENSITY = 0.00018;
+const HAZE_DENSITY = 0.000103; // with the linear part (patches.ts): a tenth gone by 1 km, a third by 3.5 km
 
 // Direct sunlight: the look was tuned at 24 degrees elevation with intensity 7.
 const SUN_REFERENCE = { elevation: 24, intensity: 7 };

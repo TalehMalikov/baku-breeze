@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Raw OSM downloads (processed output in public/data/ is committed)
+data/raw/
+
+# Logs and caches
+*.log
+.vite/
+
+# Local environment
+.env
+.env.*
+.claude/settings.local.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

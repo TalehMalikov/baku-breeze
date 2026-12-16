@@ -36,7 +36,7 @@ Later areas: Heydar Aliyev Center (40.3953, 49.8669), State Flag Square and Crys
 
 Each milestone ends with something you can open in a browser, plus a pull request that says what changed, how to look at it, and what's next.
 
-- [ ] **M0: Skeleton.** Vite + three.js + TypeScript app with a full-screen canvas, sky, sun, and ground. `npm run dev` and `npm run build` work. Add `.gitignore`.
+- [x] **M0: Skeleton.** Vite + three.js + TypeScript app with a full-screen canvas, sky, sun, and ground. `npm run dev` and `npm run build` work. Add `.gitignore`.
 - [ ] **M1: Gray-box Area A.** A script fetches Area A from Overpass (buildings, roads, water and coastline, parks) and writes compact JSON to `public/data/`. The app extrudes buildings to real heights (`height`, then `building:levels`, then a fallback by building type), draws roads and the sea, and lets you fly around or walk in first person with building collision.
 - [ ] **M2: Getting around.** Walk and run, bike, car. Arcade handling, not a simulator. One key switches modes.
 - [ ] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.

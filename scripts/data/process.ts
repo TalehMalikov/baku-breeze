@@ -1,6 +1,7 @@
 /**
  * Turns the raw downloads in data/raw/ into public/data/area-a.json (vector
- * data), public/data/landmarks-a.json (landmark footprints) and
+ * data), public/data/props-a.json (trees and street furniture),
+ * public/data/landmarks-a.json (landmark footprints) and
  * public/data/terrain-a.bin (heightfield).
  * Run on its own with `npm run data:process`.
  */
@@ -14,7 +15,9 @@ import { processBuildings } from './buildings.ts';
 import { CONTEXT, OUT_DIR, RAW_DIR } from './config.ts';
 import { cleanRing, joinWays, signedArea, simplifyLine, simplifyRing, type Pt } from './geometry.ts';
 import { elementPolygons, orient, parseLength, toPts, type OsmElement, type OverpassResult, type PolyPts, type Tags } from './osm.ts';
-import { processLandmarks } from './landmarks.ts';
+import { OLD_CITY_ID, processLandmarks } from './landmarks.ts';
+import { classifyBuildings } from './styles.ts';
+import { processProps } from './props.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain } from './terrain.ts';
 
@@ -124,15 +127,21 @@ export async function processAll(): Promise<void> {
   const features = JSON.parse(await readFile(join(RAW_DIR, 'area-a.json'), 'utf8')) as OverpassResult;
   const coast = JSON.parse(await readFile(join(RAW_DIR, 'context-coastline.json'), 'utf8')) as OverpassResult;
 
+  const landmarksRaw = join(RAW_DIR, 'landmarks.json');
+  const extra = existsSync(landmarksRaw) ? (JSON.parse(await readFile(landmarksRaw, 'utf8')) as OverpassResult) : null;
+
   const { buildings: raw, stats } = processBuildings(features.elements);
+  const outline = extra?.elements.find((e) => e.id === OLD_CITY_ID);
+  const oldCity = outline?.type === 'way' && outline.geometry ? toPts(outline.geometry).slice(0, -1) : null;
+  const { styles, counts } = classifyBuildings(raw, oldCity);
   const kinds: string[] = [];
   const buildings: Building[] = [];
-  for (const b of raw) {
+  for (const [i, b] of raw.entries()) {
     const poly = toStored(b.poly);
     if (!poly) continue;
     let ki = kinds.indexOf(b.kind);
     if (ki < 0) ki = kinds.push(b.kind) - 1;
-    buildings.push([b.id, Math.round(b.height * PRECISION), Math.round(b.minHeight * PRECISION), ki, poly]);
+    buildings.push([b.id, Math.round(b.height * PRECISION), Math.round(b.minHeight * PRECISION), ki, poly, styles[i]]);
   }
 
   const roadClasses: string[] = [];
@@ -144,7 +153,7 @@ export async function processAll(): Promise<void> {
   });
 
   const data: CityData = {
-    version: 2,
+    version: 3,
     precision: PRECISION,
     origin: ORIGIN,
     bbox: AREA_A,
@@ -163,12 +172,23 @@ export async function processAll(): Promise<void> {
 
   console.log(`  buildings: ${buildings.length} (height tag ${stats.height}, levels ${stats.levels}, ` +
     `neighborhood estimate ${stats.neighbors}, type estimate ${stats.type}; ${stats.hiddenOutlines} outlines replaced by parts)`);
+  console.log(`  facade styles: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}${oldCity ? '' : ' (no Old City outline: run data:fetch)'}`);
   console.log(`  roads: ${roads.length}, areas: ${areas.length}, land polygons: ${landStored.length}`);
   console.log(`- wrote ${file} (${(json.length / 1024).toFixed(0)} KB)`);
 
-  const landmarksRaw = join(RAW_DIR, 'landmarks.json');
-  if (existsSync(landmarksRaw)) {
-    const landmarks = processLandmarks(features, JSON.parse(await readFile(landmarksRaw, 'utf8')) as OverpassResult);
+  const propsRaw = join(RAW_DIR, 'props-a.json');
+  if (existsSync(propsRaw)) {
+    const props = processProps(features.elements, (JSON.parse(await readFile(propsRaw, 'utf8')) as OverpassResult).elements, raw, land, oldCity);
+    const propsFile = join(OUT_DIR, 'props-a.json');
+    const propsJson = JSON.stringify(props);
+    await writeFile(propsFile, propsJson);
+    console.log(`- wrote ${propsFile} (${(propsJson.length / 1024).toFixed(0)} KB)`);
+  } else {
+    console.warn('- no data/raw/props-a.json; run npm run data:fetch for trees and street furniture');
+  }
+
+  if (extra) {
+    const landmarks = processLandmarks(features, extra);
     const landmarksFile = join(OUT_DIR, 'landmarks-a.json');
     const landmarksJson = JSON.stringify(landmarks);
     await writeFile(landmarksFile, landmarksJson);

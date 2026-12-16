@@ -1,0 +1,249 @@
+import {
+  DataArrayTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  MeshStandardMaterial,
+  RepeatWrapping,
+  RGBAFormat,
+  SRGBColorSpace,
+  UnsignedByteType,
+} from 'three';
+import { FACADE_STYLES } from '../../data/cityData';
+import { cityLightUniforms, patchMaterial } from '../../render/patches';
+import { packLayer, Painter, TILE_SIZE, tileNoise } from './painter';
+import { STYLE_SPECS } from './styles';
+import { LAYERS_PER_STYLE, ROOF_TILE, STYLE_TILES, tileMeters } from './tiles';
+
+/** Paints every tile of every style into two texture arrays (albedo + glass; normal, tint mask, roughness). */
+function buildAtlas(): { map: DataArrayTexture; detail: DataArrayTexture } {
+  const layers = FACADE_STYLES.length * LAYERS_PER_STYLE;
+  const bytes = TILE_SIZE * TILE_SIZE * 4 * layers;
+  const map = new Uint8Array(bytes);
+  const detail = new Uint8Array(bytes);
+  const noise = tileNoise(7, 32, 1);
+  FACADE_STYLES.forEach((style, s) => {
+    STYLE_TILES[style].forEach((draw, k) => {
+      const [w, h] = tileMeters(style, k);
+      const painter = new Painter(w, h);
+      draw(painter);
+      packLayer(painter, STYLE_SPECS[style].grain, noise, map, detail, s * LAYERS_PER_STYLE + k);
+    });
+  });
+  const texture = (data: Uint8Array, srgb: boolean) => {
+    const t = new DataArrayTexture(data, TILE_SIZE, TILE_SIZE, layers);
+    t.format = RGBAFormat;
+    t.type = UnsignedByteType;
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.magFilter = LinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = 8;
+    if (srgb) t.colorSpace = SRGBColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  return { map: texture(map, true), detail: texture(detail, false) };
+}
+
+const occupancy = FACADE_STYLES.map((s) => STYLE_SPECS[s].occupancy.toFixed(2)).join(', ');
+
+/**
+ * The facade material. Each wall vertex carries:
+ *   facade  = (u in bays from the wall run's right end, meters above the ground
+ *              (negative on roofs), seed of the wall run, style + 8 * bays)
+ *   facade2 = (ground-floor height, storey height, where the top band starts, wall top)
+ *   tint    = the building's wall (or roof) color, linear
+ * The fragment shader works out which tile (ground floor, storey, top band) and
+ * which variant covers each point, samples it from the arrays with explicit
+ * gradients (so tile edges don't show mipmap seams), and lights windows at night.
+ */
+export function createFacadeMaterial(): MeshStandardMaterial {
+  const { map, detail } = buildAtlas();
+  const material = new MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+  patchMaterial(material, 'facades', (shader) => {
+    shader.uniforms.facadeMap = { value: map };
+    shader.uniforms.facadeDetail = { value: detail };
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+attribute vec4 facade;
+attribute vec4 facade2;
+attribute vec3 tint;
+varying vec4 vFacade;
+varying vec4 vFacade2;
+varying vec3 vTint;
+varying vec3 vFT;
+varying vec3 vFB;
+varying vec2 vRoofUV;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        /* glsl */ `#include <begin_vertex>
+vFacade = facade;
+vFacade2 = facade2;
+vTint = tint;
+{
+	vec3 n = normalize( objectNormal );
+	bool flat_ = abs( n.y ) > 0.5;
+	vFT = normalize( normalMatrix * ( flat_ ? vec3( 1.0, 0.0, 0.0 ) : vec3( n.z, 0.0, - n.x ) ) );
+	vFB = normalize( normalMatrix * ( flat_ ? vec3( 0.0, 0.0, - 1.0 ) : vec3( 0.0, 1.0, 0.0 ) ) );
+	vRoofUV = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;
+}`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+uniform highp sampler2DArray facadeMap;
+uniform highp sampler2DArray facadeDetail;
+uniform float cityLights;
+varying vec4 vFacade;
+varying vec4 vFacade2;
+varying vec3 vTint;
+varying vec3 vFT;
+varying vec3 vFB;
+varying vec2 vRoofUV;
+const float FACADE_OCCUPANCY[ ${FACADE_STYLES.length} ] = float[]( ${occupancy} );
+float fHash( vec3 p ) {
+	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
+	p += dot( p, p.yzx + 33.33 );
+	return fract( ( p.x + p.y ) * p.z );
+}
+// Which upper-storey tile: 0-2 are variants, 6 is a blank wall.
+float facadeUpper( float style, float seed, float fl, float col, float bays ) {
+	float mirrored = min( col, bays - 1.0 - col ); // facades are symmetric
+	float perFloor = fHash( vec3( seed * 91.0, fl, 1.0 ) );
+	float perColumn = fHash( vec3( seed * 37.0, mirrored, 2.0 ) );
+	float perWindow = fHash( vec3( seed * 53.0, fl, col ) );
+	float perWall = fHash( vec3( seed * 11.0, 4.0, 3.0 ) );
+	if ( style < 0.5 ) { // Old City: sparse windows, an occasional shah-nishin
+		if ( perWindow < 0.3 ) return 6.0;
+		if ( perColumn < 0.16 && fl < 1.5 ) return 2.0;
+		return perFloor < 0.5 ? 0.0 : 1.0;
+	}
+	if ( style < 1.5 ) { // limestone: one window type per storey, balconies in symmetric columns
+		if ( perColumn < 0.3 && fl < 2.5 && bays > 2.0 && col > 0.0 && col < bays - 1.0 ) return 2.0;
+		return perFloor < 0.55 ? 0.0 : 1.0;
+	}
+	if ( style < 2.5 ) { // Soviet: window columns and balcony columns, glazed in or not
+		if ( perColumn < 0.4 ) return 0.0;
+		return perWindow < 0.62 ? 1.0 : 2.0;
+	}
+	if ( style < 3.5 ) return perWall < 0.6 ? 0.0 : perWall < 0.85 ? 1.0 : 2.0;
+	return perWall < 0.4 ? 0.0 : perWall < 0.75 ? 1.0 : 2.0;
+}
+// Ground-floor variant 0 or 1 (shopfront or door).
+float facadeGround( float style, float seed, float col ) {
+	float r = fHash( vec3( seed * 71.0, col, 5.0 ) );
+	if ( style < 0.5 ) return r < 0.5 ? 0.0 : 1.0;
+	if ( style < 1.5 ) return r < 0.78 ? 0.0 : 1.0;
+	if ( style < 2.5 ) return r < 0.6 ? 0.0 : 1.0;
+	return r < 0.75 ? 0.0 : 1.0;
+}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `#include <map_fragment>
+float fStyleCode = floor( vFacade.w + 0.5 );
+float fStyle = mod( fStyleCode, 8.0 );
+float fBays = floor( fStyleCode / 8.0 );
+vec2 fdU = vec2( dFdx( vFacade.x ), dFdy( vFacade.x ) );
+vec2 fdV = vec2( dFdx( vFacade.y ), dFdy( vFacade.y ) );
+vec2 fdRx = dFdx( vRoofUV ) / ${ROOF_TILE.toFixed(1)};
+vec2 fdRy = dFdy( vRoofUV ) / ${ROOF_TILE.toFixed(1)};
+float fRoof = vFacade.y < -0.5 ? 1.0 : 0.0;
+float fCol = floor( vFacade.x );
+float fFloor = -3.0;
+float fZone = 1.0;
+float fLayer;
+vec2 fUV;
+vec2 fGx;
+vec2 fGy;
+if ( fRoof > 0.5 ) {
+	fLayer = 7.0;
+	fUV = vRoofUV / ${ROOF_TILE.toFixed(1)};
+	fGx = fdRx;
+	fGy = fdRy;
+} else {
+	float v = vFacade.y;
+	float lv;
+	if ( v >= vFacade2.z ) {
+		fZone = max( vFacade2.w - vFacade2.z, 0.01 );
+		lv = ( v - vFacade2.z ) / fZone;
+		fLayer = 5.0;
+		fFloor = -2.0;
+	} else if ( v < vFacade2.x ) {
+		fZone = max( vFacade2.x, 0.01 );
+		lv = v / fZone;
+		fLayer = 3.0 + facadeGround( fStyle, vFacade.z, fCol );
+		fFloor = -1.0;
+	} else {
+		fZone = vFacade2.y;
+		float f = ( v - vFacade2.x ) / fZone;
+		fFloor = floor( f );
+		lv = fract( f );
+		fLayer = facadeUpper( fStyle, vFacade.z, fFloor, fCol, fBays );
+	}
+	if ( fBays < 0.5 && fFloor > -2.0 ) fLayer = 6.0;
+	fUV = vec2( fract( vFacade.x ), lv );
+	fGx = vec2( fdU.x, fdV.x / fZone );
+	fGy = vec2( fdU.y, fdV.y / fZone );
+}
+fLayer += fStyle * ${LAYERS_PER_STYLE.toFixed(1)};
+vec4 fAlb = textureGrad( facadeMap, vec3( fUV, fLayer ), fGx, fGy );
+vec4 fDet = textureGrad( facadeDetail, vec3( fUV, fLayer ), fGx, fGy );
+float fGlass = fAlb.a * ( 1.0 - fRoof );
+float fWin = fHash( vec3( fCol, fFloor, vFacade.z * 97.0 ) );
+vec3 fColor = fAlb.rgb * mix( vec3( 1.0 ), vTint, fDet.b );
+float fCurtainWall = fStyle > 2.5 && fStyle < 3.5 ? 1.0 : 0.0;
+// Window glass reflects the sky: a light, partly metallic surface stands in for glass's strong
+// reflection at a glance. Each pane is tilted a hair differently, so reflections vary.
+if ( fCurtainWall < 0.5 ) fColor = mix( fColor, vec3( 0.2, 0.24, 0.28 ) * ( 0.85 + 0.3 * fract( fWin * 3.7 ) ), fGlass );
+// Curtains drawn to the sides (or closed) behind some upper windows, with soft pleats.
+float fOpen = fract( fWin * 5.1 ) * 0.22;
+float fCurtain = fGlass * ( 1.0 - fCurtainWall ) * step( 0.5, fWin ) * ( fFloor >= 0.0 ? 1.0 : 0.0 ) * step( fOpen, abs( fUV.x - 0.5 ) );
+vec3 fCloth = mix( vec3( 0.5, 0.42, 0.32 ), vec3( 0.8, 0.77, 0.7 ), fract( fWin * 7.3 ) ) * ( 0.82 + 0.18 * sin( fUV.x * 90.0 ) );
+fColor = mix( fColor, fCloth, fCurtain * 0.75 );
+diffuseColor.rgb *= fColor;`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `#include <roughnessmap_fragment>
+roughnessFactor = mix( fDet.a, 0.8, fCurtain );`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        /* glsl */ `#include <metalnessmap_fragment>
+metalnessFactor = fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.5 );`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+{
+	vec2 nxy = fDet.rg * 2.0 - 1.0;
+	vec3 tsn = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
+	normal = normalize( normalize( vFT ) * tsn.x + normalize( vFB ) * tsn.y + normal * tsn.z );
+}`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        /* glsl */ `#include <emissivemap_fragment>
+if ( cityLights > 0.0 && fRoof < 0.5 ) {
+	float occ = fFloor == -1.0 ? 0.75 : FACADE_OCCUPANCY[ int( fStyle ) ];
+	float r = fHash( vec3( fCol * 1.7, fFloor, vFacade.z * 13.0 ) );
+	float lit = step( r, occ );
+	vec3 warm = mix( vec3( 1.0, 0.62, 0.32 ), vec3( 1.0, 0.86, 0.66 ), fract( r * 13.7 ) );
+	if ( fStyle > 2.5 && fStyle < 3.5 ) warm = mix( warm, vec3( 0.86, 0.92, 1.0 ), 0.6 );
+	warm *= 1.0 - 0.35 * fCurtain;
+	// Far away, where windows shrink below a pixel, glow with their average instead of shimmering.
+	float cells = max( max( abs( fdU.x ), abs( fdU.y ) ), max( abs( fdV.x ), abs( fdV.y ) ) / fZone );
+	float far = smoothstep( 0.3, 0.8, cells );
+	vec3 average = vec3( 1.0, 0.74, 0.48 ) * occ * 0.26;
+	totalEmissiveRadiance += mix( warm * lit * 0.55, average, far ) * fGlass * cityLights;
+}`,
+      );
+  });
+  return material;
+}

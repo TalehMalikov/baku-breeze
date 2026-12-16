@@ -13,8 +13,16 @@ export type Ring = number[];
 /** Outer ring first (positive shoelace area in x/z), then holes (negative). */
 export type Polygon = Ring[];
 
-/** [osmId, heightDm, minHeightDm, kindIndex, polygon] */
-export type Building = [number, number, number, number, Polygon];
+/**
+ * Facade styles, indexed by Building[5]: the Old City's limestone houses, the
+ * limestone blocks of the oil boom and Stalin era, Soviet panel blocks, glass
+ * towers, and modern stone-clad buildings.
+ */
+export const FACADE_STYLES = ['oldcity', 'classic', 'soviet', 'glass', 'modern'] as const;
+export type FacadeStyle = (typeof FACADE_STYLES)[number];
+
+/** [osmId, heightDm, minHeightDm, kindIndex, polygon, styleIndex] */
+export type Building = [number, number, number, number, Polygon, number];
 
 /** [classIndex, widthDm, polyline] */
 export type Road = [number, number, Ring];
@@ -26,7 +34,7 @@ export type AreaKind = (typeof AREA_KINDS)[number];
 export type Area = [number, Polygon];
 
 export interface CityData {
-  version: 2;
+  version: 3;
   /** Coordinates are integers in 1/precision meters. */
   precision: number;
   origin: { lat: number; lon: number };

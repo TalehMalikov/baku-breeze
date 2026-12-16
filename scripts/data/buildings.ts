@@ -34,6 +34,7 @@ export interface BuildingOut {
   minHeight: number;
   poly: PolyPts;
   estimated: boolean;
+  tags: Record<string, string>;
 }
 
 interface Candidate {
@@ -130,7 +131,7 @@ export function processBuildings(elements: OsmElement[]): { buildings: BuildingO
     if (c.kind === 'roof' && !c.tags.min_height) minHeight = Math.max(height - 1, 0);
     if (minHeight >= height) minHeight = 0;
 
-    buildings.push({ id: c.id, kind: c.kind, height, minHeight, poly: orient(c.poly), estimated });
+    buildings.push({ id: c.id, kind: c.kind, height, minHeight, poly: orient(c.poly), estimated, tags: c.tags });
   }
   return { buildings, stats };
 }

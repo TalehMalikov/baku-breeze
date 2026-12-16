@@ -1,6 +1,8 @@
-import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, ShapeUtils, Vector2 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, ShapeUtils, Vector2, type Object3D } from 'three';
 import type { Polygon } from '../data/cityData';
 import { DrapeBuilder } from './drape';
+import { addEmbankmentStone, ShoreRailing } from './embankment';
+import { addGroundDetail } from './groundDetail';
 import type { Terrain } from './terrain';
 
 const EMBANKMENT_BOTTOM = -1.5; // meters; the shore wall reaches below the water
@@ -22,7 +24,8 @@ interface Rect {
 
 /**
  * The land surface draped over the terrain, cut exactly along the coastline,
- * plus a low embankment wall where the land meets the sea.
+ * plus a low embankment wall where the land meets the sea, with a promenade
+ * railing along it near the center.
  *
  * Cells entirely on land become two triangles. Cells the coastline passes
  * through get their land part rebuilt from the coastline pieces inside them.
@@ -32,11 +35,12 @@ export function createLand(
   land: Polygon[],
   scale: number,
   context: { minX: number; maxX: number; minZ: number; maxZ: number },
-): Mesh[] {
+): Object3D[] {
   const { xs, zs, nx, nz } = terrain;
   const cells = new Map<number, Chain[]>();
   const edges: number[] = []; // ax, az, bx, bz for every ring edge
   const wall = new WallBuilder(terrain);
+  const railing = new ShoreRailing(terrain);
 
   // Is a segment along the context box's edge (the land's artificial boundary, not a shore)?
   const onBox = (ax: number, az: number, bx: number, bz: number) => {
@@ -97,7 +101,10 @@ export function createLand(
             }
           }
           current.pts.push(x1, z1);
-          if (!box) wall.segment(i, j, x0, z0, x1, z1);
+          if (!box) {
+            wall.segment(i, j, x0, z0, x1, z1);
+            railing.segment(i, j, x0, z0, x1, z1);
+          }
         }
       }
       if (!first || !current) continue;
@@ -151,26 +158,27 @@ export function createLand(
     }
   }
 
-  const groundMesh = new Mesh(
-    ground.build(),
-    new MeshStandardMaterial({
-      color: GROUND_COLOR,
-      roughness: 0.95,
-      metalness: 0,
-      // Pushed back in depth so the roads and areas draped on it never z-fight.
-      polygonOffset: true,
-      polygonOffsetFactor: 1,
-      polygonOffsetUnits: 4,
-    }),
-  );
+  const groundMaterial = new MeshStandardMaterial({
+    color: GROUND_COLOR,
+    roughness: 0.95,
+    metalness: 0,
+    // Pushed back in depth so the roads and areas draped on it never z-fight.
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 4,
+  });
+  addGroundDetail(groundMaterial);
+  const groundMesh = new Mesh(ground.build(), groundMaterial);
   groundMesh.name = 'land';
   groundMesh.receiveShadow = true;
 
-  const wallMesh = new Mesh(wall.build(), new MeshStandardMaterial({ color: EMBANKMENT_COLOR, roughness: 0.9, metalness: 0 }));
+  const wallMaterial = new MeshStandardMaterial({ color: EMBANKMENT_COLOR, roughness: 0.9, metalness: 0 });
+  addEmbankmentStone(wallMaterial);
+  const wallMesh = new Mesh(wall.build(), wallMaterial);
   wallMesh.name = 'embankment';
   wallMesh.receiveShadow = true;
   wallMesh.castShadow = true;
-  return [groundMesh, wallMesh];
+  return [groundMesh, wallMesh, railing.build()];
 }
 
 /** Adds the parameters where segment a-b crosses any of the grid lines. */
@@ -295,6 +303,10 @@ function cellLand(chains: Chain[], r: Rect, leftIsLand: boolean): number[][][] {
 class WallBuilder {
   private readonly positions: number[] = [];
   private readonly normals: number[] = [];
+  private readonly uvs: number[] = []; // along the wall, height
+  private along = 0;
+  private lastX = Number.NaN;
+  private lastZ = Number.NaN;
 
   constructor(private readonly terrain: Terrain) {}
 
@@ -330,12 +342,21 @@ class WallBuilder {
     // Counterclockwise seen from the sea: (a0, b1, b0), (a0, a1, b1).
     this.positions.push(ax, y0, az, bx, tb, bz, bx, y0, bz, ax, y0, az, ax, ta, az, bx, tb, bz);
     for (let k = 0; k < 6; k++) this.normals.push(nx, 0, nz);
+    // Seen from the sea, the wall runs from b (left) to a (right).
+    if (Math.abs(ax - this.lastX) > 0.01 || Math.abs(az - this.lastZ) > 0.01) this.along = 0;
+    this.lastX = bx;
+    this.lastZ = bz;
+    const ua = -this.along;
+    const ub = -(this.along + len);
+    this.along += len;
+    this.uvs.push(ua, y0, ub, tb, ub, y0, ua, y0, ua, ta, ub, tb);
   }
 
   build(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(this.positions, 3));
     g.setAttribute('normal', new Float32BufferAttribute(this.normals, 3));
+    g.setAttribute('wallUv', new Float32BufferAttribute(this.uvs, 2));
     g.computeBoundingSphere();
     return g;
   }

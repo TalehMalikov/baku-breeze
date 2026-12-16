@@ -2,6 +2,7 @@ import { Color, type Mesh } from 'three';
 import type { CityData } from '../data/cityData';
 import { addStreetGlow } from '../render/patches';
 import { DrapeBuilder } from './drape';
+import { addGroundDetail, GROUND_KIND } from './groundDetail';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from './surfaces';
 import type { Terrain } from './terrain';
 
@@ -11,11 +12,26 @@ const ASPHALT = new Color('#56585c');
 const SERVICE = new Color('#6a6c70');
 const FOOT_CLASSES = new Set(['footway', 'pedestrian', 'steps', 'path', 'cycleway', 'bridleway', 'living_street', 'track']);
 
-const STREET_GLOW = 0.035; // lamp light on the streets at night, before exposure
+const STREET_GLOW = 0.005; // lamp light on the streets at night, before exposure
 const MAX_MITER = 2.5; // limit on how far a sharp corner's miter may stick out, in half-widths
 
-/** Road centerlines as ribbons draped on the terrain, one mesh. Roads arrive widest first, so paths draw on top. */
-export function createRoads(data: CityData, terrain: Terrain): Mesh {
+function insideRing(x: number, z: number, ring: readonly number[]): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const xi = ring[i];
+    const zi = ring[i + 1];
+    const xj = ring[j];
+    const zj = ring[j + 1];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+/**
+ * Road centerlines as ribbons draped on the terrain, one mesh. Roads arrive widest first, so paths draw on top.
+ * Streets inside the Old City ring (closed, flat x/z) are cobbled.
+ */
+export function createRoads(data: CityData, terrain: Terrain, oldCity: readonly number[] | null = null): Mesh {
   const s = 1 / data.precision;
   const builder = new DrapeBuilder(terrain, DRAPE_LIFT, true);
   const edge: number[] = []; // left x, z, right x, z per centerline point
@@ -25,8 +41,14 @@ export function createRoads(data: CityData, terrain: Terrain): Mesh {
     const color = FOOT_CLASSES.has(name) ? PAVING : name === 'service' ? SERVICE : ASPHALT;
     const half = (widthDm * s) / 2;
     const n = line.length / 2;
+    const mid = Math.floor(n / 2) * 2;
+    const cobbled = oldCity !== null && insideRing(line[mid] * s, line[mid + 1] * s, oldCity);
+    const kind = cobbled ? GROUND_KIND.cobbles : FOOT_CLASSES.has(name) ? GROUND_KIND.paving : name === 'service' ? GROUND_KIND.service : GROUND_KIND.asphalt;
     builder.setColor(color);
+    builder.setSurface(kind, half);
     edge.length = 0;
+    let along = 0;
+    let prevAlong = 0;
 
     for (let i = 0; i < n; i++) {
       const x = line[i * 2] * s;
@@ -71,15 +93,18 @@ export function createRoads(data: CityData, terrain: Terrain): Mesh {
 
       edge.push(x + nx * miter, z + nz * miter, x - nx * miter, z - nz * miter);
       if (i > 0) {
-        // Quad between the previous left/right pair and this one.
+        along += Math.hypot(x - line[(i - 1) * 2] * s, z - line[(i - 1) * 2 + 1] * s);
+        // Quad between the previous left/right pair and this one, with (along, across) at its corners.
         const [l0x, l0z, r0x, r0z, l1x, l1z, r1x, r1z] = edge.slice(-8);
-        builder.triangle(l0x, l0z, l1x, l1z, r0x, r0z);
-        builder.triangle(r0x, r0z, l1x, l1z, r1x, r1z);
+        builder.roadTriangle(l0x, l0z, l1x, l1z, r0x, r0z, [prevAlong, 1, along, 1, prevAlong, -1]);
+        builder.roadTriangle(r0x, r0z, l1x, l1z, r1x, r1z, [prevAlong, -1, along, 1, along, -1]);
+        prevAlong = along;
       }
     }
   }
 
   const material = surfaceMaterial({ roughness: 0.9 });
+  addGroundDetail(material);
   addStreetGlow(material, STREET_GLOW);
   return surfaceMesh(builder.build(), material, LAYER.roads, 'roads');
 }

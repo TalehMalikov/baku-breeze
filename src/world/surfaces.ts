@@ -10,13 +10,16 @@ import {
 } from 'three';
 import { AREA_KINDS, type AreaKind, type CityData, type Polygon } from '../data/cityData';
 import { DrapeBuilder } from './drape';
+import { addGroundDetail, GROUND_KIND } from './groundDetail';
+import { addSeaWaves } from './sea';
 import type { Terrain } from './terrain';
 
 /**
  * Layers lying on the ground (sea, parks, plazas, roads) are drawn after the
  * land and buildings, in a fixed order, without writing depth. Each layer
  * simply paints over the previous one, so overlapping layers never z-fight.
- * Parks, plazas and roads are draped over the terrain; the sea is flat.
+ * Parks, plazas and roads are draped over the terrain; the sea is flat, with
+ * waves in its shading.
  */
 export const SURFACE_Y = 0.05; // the sea's surface, just above the flat ground outside the terrain
 export const DRAPE_LIFT = 0.03; // draped layers float this far above the land, which also has a polygon offset
@@ -41,6 +44,18 @@ export function surfaceMaterial(options: { roughness?: number; vertexColors?: bo
   });
 }
 
+function groundMaterial(): MeshStandardMaterial {
+  const material = surfaceMaterial();
+  addGroundDetail(material);
+  return material;
+}
+
+function seaMaterial(): MeshStandardMaterial {
+  const material = surfaceMaterial({ roughness: 0.2 });
+  addSeaWaves(material);
+  return material;
+}
+
 export function surfaceMesh(geometry: BufferGeometry, material: Material, layer: number, name: string): Mesh {
   const mesh = new Mesh(geometry, material);
   mesh.name = name;
@@ -60,10 +75,11 @@ function triangulate(polygon: Polygon, scale: number, out: (a: Vector2, b: Vecto
 }
 
 /** Triangulates polygons in order and drapes them over the terrain, with per-vertex colors. */
-function drapedGeometry(polygons: { polygon: Polygon; color: Color }[], scale: number, terrain: Terrain): BufferGeometry {
+function drapedGeometry(polygons: { polygon: Polygon; color: Color; kind: number }[], scale: number, terrain: Terrain): BufferGeometry {
   const builder = new DrapeBuilder(terrain, DRAPE_LIFT, true);
-  for (const { polygon, color } of polygons) {
+  for (const { polygon, color, kind } of polygons) {
     builder.setColor(color);
+    builder.setSurface(kind);
     triangulate(polygon, scale, (a, b, c) => builder.triangle(a.x, a.y, b.x, b.y, c.x, c.y));
   }
   return builder.build();
@@ -97,15 +113,17 @@ export function createSurfaces(data: CityData, terrain: Terrain): Mesh[] {
   const s = 1 / data.precision;
   const palette = Object.fromEntries(AREA_KINDS.map((k) => [k, new Color(AREA_COLORS[k])])) as Record<AreaKind, Color>;
   const sea: { polygon: Polygon; color: Color }[] = [];
-  const rest: { polygon: Polygon; color: Color }[] = [];
+  const rest: { polygon: Polygon; color: Color; kind: number }[] = [];
+  const kinds: Record<AreaKind, number> = { sea: GROUND_KIND.water, water: GROUND_KIND.water, green: GROUND_KIND.grass, plaza: GROUND_KIND.plaza };
   // Areas arrive largest first, so smaller ones draw on top within each mesh.
   for (const [kind, polygon] of data.areas) {
     const k = AREA_KINDS[kind];
-    (k === 'sea' ? sea : rest).push({ polygon, color: palette[k] });
+    if (k === 'sea') sea.push({ polygon, color: palette[k] });
+    else rest.push({ polygon, color: palette[k], kind: kinds[k] });
   }
   return [
-    // The sea is smoother: it reflects the sky and lays a path of light toward a low sun.
-    surfaceMesh(flatGeometry(sea, s), surfaceMaterial({ roughness: 0.28 }), LAYER.sea, 'sea'),
-    surfaceMesh(drapedGeometry(rest, s, terrain), surfaceMaterial(), LAYER.areas, 'areas'),
+    // The sea is smoother and wavy: it reflects the sky and breaks a path of light toward a low sun.
+    surfaceMesh(flatGeometry(sea, s), seaMaterial(), LAYER.sea, 'sea'),
+    surfaceMesh(drapedGeometry(rest, s, terrain), groundMaterial(), LAYER.areas, 'areas'),
   ];
 }

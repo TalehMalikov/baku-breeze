@@ -4,7 +4,7 @@ Every outside asset used in Baku Breeze, with its source and license.
 
 ## Map data
 
-- **OpenStreetMap**: buildings, roads, water, coastline, and parks in `public/data/area-a.json`, and the landmark footprints (Flame Towers, Maiden Tower, the İçərişəhər outline that traces the Old City walls, the Double Gates, and the Palace of the Shirvanshahs buildings and compound wall) in `public/data/landmarks-a.json`.
+- **OpenStreetMap**: buildings, roads, water, coastline, and parks in `public/data/area-a.json`, and the landmark footprints (Flame Towers, Maiden Tower, the İçərişəhər outline that traces the Old City walls, the Double Gates, and the Palace of the Shirvanshahs buildings and compound wall) in `public/data/landmarks-a.json`, and the mapped trees, tree rows, benches and fountains in `public/data/props-a.json` (which also holds trees, lamps and benches placed by rule along the OSM streets, paths and parks).
   - Source: https://www.openstreetmap.org, downloaded through the Overpass API (https://overpass-api.de) by `npm run data:fetch`.
   - License: Open Database License (ODbL) 1.0, https://opendatacommons.org/licenses/odbl/. The processed file in `public/data/` is a derived database and is also available under the ODbL.
   - Attribution: "© OpenStreetMap contributors", shown in the app at all times. See https://www.openstreetmap.org/copyright.
@@ -27,6 +27,10 @@ Shapes come from the OpenStreetMap footprints above. Heights, proportions, and d
 - Palace of the Shirvanshahs: https://en.wikipedia.org/wiki/Palace_of_the_Shirvanshahs (the palace's lancet portal and octagonal domed hall, the Divankhana rotunda with its faceted dome and arcade, the mausoleums, the mosque and minaret, Murad's Gate, and the bathhouse domes with lanterns).
 - Old City walls and gates: https://en.wikipedia.org/wiki/Old_City_(Baku), https://en.wikipedia.org/wiki/Baku_Fortress_Wall, https://en.wikipedia.org/wiki/Paired_Fortress_Gates.
 - The flag colors are the official values published for the flag of Azerbaijan: https://en.wikipedia.org/wiki/Flag_of_Azerbaijan.
+
+## City detail (M5)
+
+The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves and the Boulevard railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.
 
 ## Software
 

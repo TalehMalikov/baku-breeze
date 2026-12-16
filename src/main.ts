@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { loadCityData } from './data/cityData';
 import { loadLandmarkData, type LandmarkData } from './data/landmarkData';
+import { loadPropsData, type PropsData } from './data/propsData';
 import { loadTerrainData } from './data/terrainData';
 import { Input } from './player/input';
 import { Player } from './player/player';
@@ -27,6 +28,10 @@ import { createCity } from './world/city';
 import { createGround } from './world/ground';
 import { updateLandmarks } from './world/landmarks';
 import { Terrain } from './world/terrain';
+import { createStreetFurniture, updateStreetFurniture } from './world/streetFurniture';
+import { updateRooftops } from './world/rooftops';
+import { updateSea } from './world/sea';
+import { createTrees, updateTrees } from './world/trees';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
@@ -66,9 +71,10 @@ hud.setStatus('Loading Baku…');
 let data;
 let terrain;
 let landmarks: LandmarkData | null = null;
+let props: PropsData | null = null;
 try {
   const base = `${import.meta.env.BASE_URL}data/`;
-  const [cityData, terrainData, landmarkData] = await Promise.all([
+  const [cityData, terrainData, landmarkData, propsData] = await Promise.all([
     loadCityData(`${base}area-a.json`),
     loadTerrainData(`${base}terrain-a.bin`),
     // The city still works without the landmarks; they fall back to plain boxes.
@@ -76,7 +82,12 @@ try {
       console.warn('Landmarks unavailable:', err);
       return null;
     }),
+    loadPropsData(`${base}props-a.json`).catch((err: unknown) => {
+      console.warn('Trees and street furniture unavailable:', err);
+      return null;
+    }),
   ]);
+  props = propsData;
   data = cityData;
   landmarks = landmarkData;
   terrain = new Terrain(terrainData);
@@ -86,6 +97,7 @@ try {
 }
 const city = createCity(data, terrain, landmarks);
 scene.add(city.group);
+if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
 hud.setStatus(null);
 
 const input = new Input(renderer.domElement);
@@ -137,6 +149,10 @@ renderer.setAnimationLoop((timestamp) => {
   lighting.update(timestamp, camera.position);
   lighting.atmosphere.update(timer.getElapsed(), camera.position);
   updateLandmarks(timer.getElapsed());
+  updateTrees(camera, altitude);
+  updateStreetFurniture(camera, altitude, timer.getElapsed());
+  updateSea(timer.getElapsed());
+  updateRooftops(camera, altitude);
   renderer.toneMappingExposure = lighting.exposure;
   post.setBloom(lighting.exposure, lighting.darkness);
 

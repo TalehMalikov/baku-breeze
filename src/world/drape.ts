@@ -12,6 +12,14 @@ export class DrapeBuilder {
   readonly positions: number[] = [];
   readonly normals: number[] = [];
   readonly colors: number[] = [];
+  /** Per vertex: surface kind (see GROUND_KIND), meters along a road, -1..1 across it, half its width. */
+  readonly surface: number[] = [];
+  private kind = 0;
+  private half = 0;
+  /** The triangle being draped and its road coordinates, for interpolating them at every piece's corners. */
+  private readonly tri = new Float64Array(6);
+  private readonly triUV = new Float64Array(6);
+  private hasUV = false;
   private r = 1;
   private g = 1;
   private b = 1;
@@ -32,6 +40,21 @@ export class DrapeBuilder {
     this.r = c.r;
     this.g = c.g;
     this.b = c.b;
+  }
+
+  /** Surface kind for the following triangles, and the half width of the road they belong to. */
+  setSurface(kind: number, half = 0): void {
+    this.kind = kind;
+    this.half = half;
+  }
+
+  /** Drapes a road triangle with (along, across) coordinates at its corners. */
+  roadTriangle(ax: number, az: number, bx: number, bz: number, cx: number, cz: number, uv: readonly number[]): void {
+    this.tri.set([ax, az, bx, bz, cx, cz]);
+    this.triUV.set(uv);
+    this.hasUV = true;
+    this.triangle(ax, az, bx, bz, cx, cz);
+    this.hasUV = false;
   }
 
   /** Drapes one triangle (any winding); the result faces up. */
@@ -139,6 +162,22 @@ export class DrapeBuilder {
     t.normalIn(i, j, x, z, this.nrm, 0);
     this.normals.push(this.nrm[0], this.nrm[1], this.nrm[2]);
     if (this.withColors) this.colors.push(this.r, this.g, this.b);
+    let u = 0;
+    let v = 0;
+    if (this.hasUV) {
+      // Barycentric coordinates of (x, z) in the original triangle.
+      const [ax, az, bx, bz, cx, cz] = this.tri;
+      const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(det) > 1e-12) {
+        const wa = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+        const wb = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+        const wc = 1 - wa - wb;
+        const q = this.triUV;
+        u = wa * q[0] + wb * q[2] + wc * q[4];
+        v = wa * q[1] + wb * q[3] + wc * q[5];
+      }
+    }
+    this.surface.push(this.kind, u, v, this.half);
   }
 
   build(): BufferGeometry {
@@ -146,6 +185,7 @@ export class DrapeBuilder {
     g.setAttribute('position', new Float32BufferAttribute(this.positions, 3));
     g.setAttribute('normal', new Float32BufferAttribute(this.normals, 3));
     if (this.withColors) g.setAttribute('color', new Float32BufferAttribute(this.colors, 3));
+    g.setAttribute('surface', new Float32BufferAttribute(this.surface, 4));
     g.computeBoundingSphere();
     return g;
   }

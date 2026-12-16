@@ -1,5 +1,6 @@
 import {
   DataTexture,
+  LinearFilter,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   RepeatWrapping,
@@ -257,6 +258,7 @@ function makeTextures(style: StoneStyle): { map: Texture; normalMap: Texture } {
     const t = new DataTexture(data, SIZE, SIZE, RGBAFormat, UnsignedByteType);
     t.wrapS = t.wrapT = RepeatWrapping;
     t.minFilter = LinearMipmapLinearFilter;
+    t.magFilter = LinearFilter;
     t.generateMipmaps = true;
     t.anisotropy = 8;
     t.repeat.set(1 / style.meters, 1 / style.meters);

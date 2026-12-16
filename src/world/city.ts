@@ -23,7 +23,7 @@ export function createCity(
   group.add(
     ...createLand(terrain, data.land, s, bboxToWorld(data.context)),
     ...createSurfaces(data, terrain),
-    createRoads(data, terrain),
+    createRoads(data, terrain, landmarks?.oldCity ?? null),
     buildings,
   );
   if (landmarks) {

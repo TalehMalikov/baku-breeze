@@ -75,3 +75,21 @@ export function landmarksQuery(b: BBox): string {
 );
 out geom;`;
 }
+
+/**
+ * Street furniture and trees: single trees and tree rows, street lamps,
+ * benches and fountains, for scattering props along streets and parks.
+ */
+export function propsQuery(b: BBox): string {
+  const bb = bbox(b);
+  return `[out:json][timeout:120];
+(
+  node["natural"="tree"](${bb});
+  way["natural"="tree_row"](${bb});
+  node["highway"="street_lamp"](${bb});
+  node["amenity"~"^(bench|fountain|drinking_water)$"](${bb});
+  way["amenity"="fountain"](${bb});
+  node["leisure"="picnic_table"](${bb});
+);
+out geom;`;
+}

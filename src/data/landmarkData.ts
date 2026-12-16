@@ -45,6 +45,8 @@ export interface LandmarkData {
     /** Footprint including the buttress, for collision. */
     outline: number[];
   };
+  /** The Old City (Icherisheher) outline, a closed ring. */
+  oldCity: number[];
   oldCityWall: {
     thickness: number;
     /** The outer face of the wall, as an open polyline. */

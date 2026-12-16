@@ -9,12 +9,15 @@ import type { LandmarkData, WallOpening, WallTower } from '../../src/data/landma
 import { simplifyLine, type Pt } from './geometry.ts';
 import { parseLength, type OsmElement, type OverpassResult } from './osm.ts';
 
+/** The Old City (Icherisheher) outline, which runs along the walls and their towers. */
+export const OLD_CITY_ID = 152190481;
+
 /** OSM ids of the landmark features (stable; checked against the data on every run). */
 const IDS = {
   flameTowers: [253081850, 253082095, 253081914],
   maidenTower: 299418016,
   maidenTowerBody: 418164347,
-  oldCity: 152190481,
+  oldCity: OLD_CITY_ID,
   doubleGates: 4827120023,
   palaceEnclosure: 299450006,
   palace: {
@@ -248,7 +251,8 @@ export function processLandmarks(main: OverpassResult, extra: OverpassResult): L
   };
 
   // Old City wall.
-  const { line, towers } = wallFromOutline(ringOf(get(IDS.oldCity)));
+  const oldCity = ringOf(get(IDS.oldCity));
+  const { line, towers } = wallFromOutline(oldCity);
   const gateNode = get(IDS.doubleGates) as { lat?: number; lon?: number } | undefined;
   const openings: WallOpening[] = [];
   let gateS = -Infinity;
@@ -296,6 +300,7 @@ export function processLandmarks(main: OverpassResult, extra: OverpassResult): L
     replaces: [...replaced, ...parts.map((el) => el.id)],
     flameTowers,
     maidenTower,
+    oldCity: flat(simplifyLine(oldCity, 0.5)),
     oldCityWall: { thickness: WALL_THICKNESS, line: flat(line), towers: wallTowers, openings },
     palace: { enclosure: flat(enclosure), enclosureOpenings, buildings: palaceBuildings },
   };

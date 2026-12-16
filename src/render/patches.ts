@@ -59,63 +59,14 @@ export function addHaze(material: Material): void {
   });
 }
 
-/** Night-time light level shared by lit windows and streets: 0 by day, 1 at night. */
+/** Night-time light level shared by lit windows, streets and lamps: 0 by day, 1 at night. */
 export const cityLightUniforms = {
   cityLights: { value: 0 },
 };
 
 /**
- * Lit windows on building walls after dark, from a `facade` attribute:
- * x counts window bays along the wall, y is meters above the ground (negative
- * on roofs), z is a random seed per wall. Far away, where windows shrink below
- * a pixel, they blend into their average glow instead of shimmering.
- */
-export function addWindowLights(material: Material): void {
-  patchMaterial(material, 'windows', (shader) => {
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.vertexShader = replace(shader.vertexShader, '#include <common>', 'attribute vec3 facade;\nvarying vec3 vFacade;');
-    shader.vertexShader = replace(shader.vertexShader, '#include <begin_vertex>', 'vFacade = facade;');
-    shader.fragmentShader = replace(
-      shader.fragmentShader,
-      '#include <common>',
-      /* glsl */ `varying vec3 vFacade;
-uniform float cityLights;
-float windowHash( vec3 p ) {
-	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
-	p += dot( p, p.yzx + 33.33 );
-	return fract( ( p.x + p.y ) * p.z );
-}`,
-    );
-    shader.fragmentShader = replace(
-      shader.fragmentShader,
-      '#include <emissivemap_fragment>',
-      /* glsl */ `if ( cityLights > 0.0 && vFacade.y >= 0.0 ) {
-	const float FLOOR = 3.3;
-	vec2 cell = vec2( vFacade.x, vFacade.y / FLOOR );
-	vec2 f = fract( cell );
-	vec2 id = floor( cell );
-	// Window opening inside each bay, softened by the pixel footprint.
-	vec2 w = max( fwidth( cell ), vec2( 1e-4 ) );
-	vec2 lo = smoothstep( vec2( 0.2, 0.3 ) - w, vec2( 0.2, 0.3 ) + w, f );
-	vec2 hi = 1.0 - smoothstep( vec2( 0.8, 0.8 ) - w, vec2( 0.8, 0.8 ) + w, f );
-	float opening = lo.x * hi.x * lo.y * hi.y;
-	float r = windowHash( vec3( id, vFacade.z * 1000.0 ) );
-	float occupancy = id.y < 0.5 ? 0.7 : mix( 0.2, 0.5, fract( vFacade.z * 7.31 ) );
-	float lit = step( r, occupancy );
-	vec3 tint = mix( vec3( 1.0, 0.62, 0.32 ), vec3( 1.0, 0.86, 0.66 ), fract( r * 13.7 ) );
-	// Average over many windows (0.6 x 0.5 of each bay is glass), held back a little:
-	// a wall of sub-pixel lights should read as speckle, not as a glowing wall.
-	vec3 average = vec3( 1.0, 0.74, 0.48 ) * 0.3 * occupancy * 0.45;
-	float far = smoothstep( 0.25, 0.7, max( w.x, w.y ) );
-	totalEmissiveRadiance += mix( tint * opening * lit, average, far ) * cityLights;
-}`,
-    );
-  });
-}
-
-/**
- * A warm glow on streets after dark, standing in for street lamps until real
- * lamp posts arrive. `strength` is the glow at full night (linear, before exposure).
+ * A faint warm glow on streets after dark, the city's ambient spill between the
+ * lamps. `strength` is the glow at full night (linear, before exposure).
  */
 export function addStreetGlow(material: Material, strength: number): void {
   patchMaterial(material, `street-glow-${strength}`, (shader) => {

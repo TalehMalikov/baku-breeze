@@ -41,7 +41,7 @@ Each milestone ends with something you can open in a browser, plus a pull reques
 - [x] **M2: Getting around.** Walk and run, bike, car. Arcade handling, not a simulator. One key switches modes.
 - [x] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.
 - [x] **M4: Landmarks.** Flame Towers (with the LED fire facade at night), Maiden Tower, Old City walls and gates, Palace of the Shirvanshahs. Each one is sourced with a checked license or modeled, and listed in `CREDITS.md`.
-- [ ] **M5: Baku-style detail.** Facade styles by area (Old City limestone, oil-boom mansions, Soviet blocks, modern glass), the Boulevard promenade, trees, lamps, benches, fountains.
+- [x] **M5: Baku-style detail.** Facade styles by area (Old City limestone, oil-boom mansions, Soviet blocks, modern glass), the Boulevard promenade, trees, lamps, benches, fountains.
 - [ ] **M6: Performance and growth.** Level of detail, tiling, and streaming, then expand past Area A.
 
 Ideas for later: photoreal Gaussian-splat captures of hero spots, AI-generated facade textures, a GitHub Pages deploy, a desktop build.
@@ -65,7 +65,7 @@ npm install
 npm run dev
 ```
 
-The processed map and terrain data are committed, so this is all you need. To rebuild them, run `npm run data:fetch`: it downloads OpenStreetMap data (the city, plus the Old City walls and landmarks) and elevation tiles into `data/raw/` (only what's missing; add `-- --force` to refresh), then processes them. `npm run data:process` reprocesses what's already downloaded.
+The processed map and terrain data are committed, so this is all you need. To rebuild them, run `npm run data:fetch`: it downloads OpenStreetMap data (the city, the Old City walls and landmarks, and mapped trees, benches and fountains) and elevation tiles into `data/raw/` (only what's missing; add `-- --force` to refresh), then processes them. `npm run data:process` reprocesses what's already downloaded.
 
 ## Controls
 
@@ -80,6 +80,8 @@ Buildings and the shoreline block you in every mode except flying. The address b
 **Time of day** (top right): the clock is Baku local time and the sun, moon, and stars are where they really are for that date and time. Drag the slider, pick a date, or use the presets: **Now**, **Golden hour** (sun 4° up), **Blue hour** (5° below the horizon), and **Night**. **[** and **]** step the clock by 10 minutes.
 
 **Landmarks:** the Flame Towers (their LED facade runs a 140-second show after dark: flames, the flag, then water filling the towers), the Maiden Tower, the Old City walls with their towers and the Double Gates, and the Palace of the Shirvanshahs. All four are modeled in code from their OpenStreetMap footprints and published measurements, with no downloaded models; they are floodlit at night.
+
+**The city's look:** every building gets one of five facade styles, chosen from where it stands and how tall it is: rubble-stone Old City houses with wooden shah-nishin balconies and green shutters, oil-boom limestone mansions with arched shopfronts and balustrades in the center, Soviet blocks with glazed loggias, stone-clad modern buildings, and glass towers. Windows light up after dark. Roofs carry water tanks, air conditioners, satellite dishes and stair huts. Streets are asphalt with lane markings, the Old City lanes are cobbled, and paths and plazas are paved in limestone slabs. About 19,000 trees (plane trees, Eldar pines, cypresses and olives) line the streets and fill the parks, around 3,000 street lamps (cast-iron lanterns in the center and along the sea wall, tall poles elsewhere) light their pools at night, and the Boulevard has benches, fountains, an iron railing along a stone sea wall, and a wavy Caspian. Mapped trees, benches and fountains come from OpenStreetMap; the rest are placed by rule along streets, paths and parks.
 
 ## Notes
 

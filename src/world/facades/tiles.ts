@@ -1,0 +1,444 @@
+import type { FacadeStyle } from '../../data/cityData';
+import { GLASS, Painter, type Mat } from './painter';
+import { STYLE_SPECS } from './styles';
+
+/**
+ * The tiles of each style, in the order of the texture array layers:
+ * three upper-storey variants, two ground-floor variants, the top band,
+ * a blank wall, and the roof.
+ */
+export const LAYERS_PER_STYLE = 8;
+export const LAYER = { upper: 0, ground: 3, top: 5, blank: 6, roof: 7 } as const;
+export const ROOF_TILE = 8; // meters covered by the roof tile
+
+const WHITE_FRAME = '#e9e6df';
+const WOOD = '#5a3b24';
+const DARK_METAL = '#3c3f43';
+const ALUMINUM = '#a9adb0';
+
+const stone = (color: string, h = 0.5, rough = 0.85): Mat => ({ color, h, tint: 1, rough });
+
+type Draw = (p: Painter) => void;
+
+// ---------------------------------------------------------------------------
+// Limestone blocks of the oil boom and the Stalin era: tall windows in carved
+// surrounds with hoods, arched heads or balconies; a rusticated ground floor
+// with arched shopfronts; a heavy cornice with dentils.
+
+function classicWall(p: Painter): void {
+  p.fill(p.rect(0, 0, p.w, p.h), stone('#eeeeee'));
+  p.ashlar(0.45, 1.13, '#d6d6d6', 0.014);
+  // String course along the floor line.
+  p.fill(p.rect(0, 0, p.w, 0.2), stone('#f6f6f6', 0.68));
+  p.fill(p.rect(0, 0.2, p.w, 0.035), stone('#e4e4e4', 0.6));
+  p.shade(0, 0.235, p.w, 0.08, 0.25, 0);
+}
+
+function classicUpper(variant: number): Draw {
+  return (p) => {
+    classicWall(p);
+    const c = p.w / 2;
+    const ww = 1.32;
+    const top = 3.12;
+    const sill = variant === 2 ? 0.38 : 0.95;
+    const sw = 0.18;
+    const rise = variant === 1 ? ww / 2 : 0;
+    // Carved surround, with a stepped inner moulding.
+    if (rise) {
+      p.fill(p.arch(c - ww / 2 - sw, sill, ww + 2 * sw, top - sill + sw, rise + sw), stone('#f3f3f3', 0.6));
+      p.fill(p.arch(c - ww / 2 - 0.06, sill, ww + 0.12, top - sill + 0.06, rise + 0.06), stone('#e8e8e8', 0.55));
+    } else {
+      p.fill(p.rect(c - ww / 2 - sw, sill, ww + 2 * sw, top - sill + sw), stone('#f3f3f3', 0.6));
+      p.fill(p.rect(c - ww / 2 - 0.06, sill, ww + 0.12, top - sill + 0.06), stone('#e8e8e8', 0.55));
+    }
+    p.window(c - ww / 2, sill, ww, top - sill, {
+      frame: variant === 1 ? WOOD : WHITE_FRAME,
+      rise,
+      transom: (top - sill) * 0.7,
+      revealColor: '#9a9a9a',
+    });
+    if (variant === 0) {
+      // Frieze and a cornice hood on brackets.
+      p.fill(p.rect(c - ww / 2 - sw, top + sw, ww + 2 * sw, 0.2), stone('#efefef', 0.62));
+      p.fill(p.rect(c - ww / 2 - 0.34, top + sw + 0.2, ww + 0.68, 0.17), stone('#fafafa', 0.82));
+      p.shade(c - ww / 2 - 0.34, top + sw + 0.12, ww + 0.68, 0.08, 0, 0.4);
+      for (const s of [-1, 1]) p.fill(p.rect(c + s * (ww / 2 + sw + 0.07) - 0.07, top + 0.02, 0.14, sw + 0.18), stone('#f5f5f5', 0.72));
+    } else if (variant === 1) {
+      // Keystone.
+      const ky = top + sw - 0.06;
+      p.fill(p.poly([[c - 0.12, ky - 0.05], [c + 0.12, ky - 0.05], [c + 0.17, ky + 0.3], [c - 0.17, ky + 0.3]]), stone('#fbfbfb', 0.78));
+    }
+    if (variant === 2) {
+      // Balcony: slab on brackets and a stone balustrade in front of a French door.
+      const bw = 2.5;
+      p.fill(p.rect(c - bw / 2, 0.2, bw, 0.18), stone('#f7f7f7', 0.86));
+      p.shade(c - bw / 2, 0.05, bw, 0.15, 0.1, 0.45);
+      for (const s of [-1, 1]) p.fill(p.poly([[c + s * 0.95 - 0.08, 0.2], [c + s * 0.95 + 0.08, 0.2], [c + s * 0.95 + 0.04, 0.02], [c + s * 0.95 - 0.04, 0.02]]), stone('#f2f2f2', 0.8));
+      p.fill(p.rect(c - bw / 2, 0.38, bw, 0.09), stone('#f4f4f4', 0.84));
+      p.fill(p.rect(c - bw / 2 - 0.02, 1.2, bw + 0.04, 0.12), stone('#fbfbfb', 0.88));
+      const n = 11;
+      for (let k = 0; k < n; k++) {
+        const x = c - bw / 2 + 0.16 + (k * (bw - 0.32)) / (n - 1);
+        const end = k === 0 || k === n - 1;
+        if (end) {
+          p.fill(p.rect(x - 0.09, 0.47, 0.18, 0.73), stone('#f6f6f6', 0.86));
+        } else {
+          p.fill(p.rect(x - 0.03, 0.47, 0.06, 0.73), stone('#f2f2f2', 0.82));
+          p.fill(p.ellipse(x, 0.72, 0.065, 0.16), stone('#f2f2f2', 0.82));
+        }
+      }
+      p.shade(c - bw / 2, 0.47, bw, 0.73, 0.15, 0.05);
+    } else {
+      // Sill on two small corbels, and rain grime below it.
+      p.fill(p.rect(c - ww / 2 - 0.26, sill - 0.13, ww + 0.52, 0.13), stone('#f8f8f8', 0.8));
+      for (const s of [-1, 1]) p.fill(p.rect(c + s * (ww / 2 + 0.05) - 0.07, sill - 0.3, 0.14, 0.17), stone('#f1f1f1', 0.72));
+      p.shade(c - ww / 2, sill - 0.9, ww, 0.75, 0, 0.12);
+    }
+  };
+}
+
+function classicGround(variant: number): Draw {
+  return (p) => {
+    const c = p.w / 2;
+    p.fill(p.rect(0, 0, p.w, p.h), stone('#e6e6e6', 0.55));
+    // Rustication: deep horizontal channels.
+    const rows = 8;
+    const ch = (p.h - 0.6) / rows;
+    for (let r = 0; r <= rows; r++) {
+      p.fill(p.rect(0, 0.45 + r * ch - 0.025, p.w, 0.05), stone('#b8b8b8', 0.3, 0.95));
+      p.shade(0, 0.45 + r * ch + 0.025, p.w, 0.05, 0.25, 0);
+    }
+    // Plinth.
+    p.fill(p.rect(0, 0, p.w, 0.45), stone('#cfcfcf', 0.62, 0.8));
+    // Band below the first floor.
+    p.fill(p.rect(0, p.h - 0.32, p.w, 0.32), stone('#f4f4f4', 0.72));
+    p.shade(0, p.h - 0.4, p.w, 0.08, 0, 0.35);
+    if (variant === 0) {
+      // Arched shopfront with voussoirs and a keystone.
+      const ow = 2.2;
+      const oh = 3.55;
+      p.fill(p.arch(c - ow / 2 - 0.26, 0, ow + 0.52, oh + 0.26, ow / 2 + 0.26), stone('#ededed', 0.62));
+      p.window(c - ow / 2, 0.06, ow, oh - 0.06, { frame: DARK_METAL, rise: ow / 2, transom: 2.5, mullions: 2, revealColor: '#8c8c8c' });
+      p.fill(p.poly([[c - 0.14, oh - 0.08], [c + 0.14, oh - 0.08], [c + 0.2, oh + 0.3], [c - 0.2, oh + 0.3]]), stone('#fbfbfb', 0.8));
+      p.fill(p.rect(c - ow / 2, 0.06, ow, 0.5), { color: '#4a4c4f', h: 0.3, tint: 0, rough: 0.6 });
+    } else {
+      // Panelled double door under a fanlight, with pilasters.
+      const dw = 1.6;
+      const dh = 2.7;
+      for (const s of [-1, 1]) p.fill(p.rect(c + s * (dw / 2 + 0.2) - 0.2, 0, 0.4, 3.75), stone('#f2f2f2', 0.66));
+      p.window(c - dw / 2, 2.85, dw, 0.75, { frame: WOOD, rise: dw / 2, mullions: 2, revealColor: '#8c8c8c' });
+      p.fill(p.rect(c - dw / 2, 0, dw, dh), { color: '#4b3020', h: 0.3, tint: 0, rough: 0.7 });
+      const wood: Mat = { color: '#5e3d27', h: 0.36, tint: 0, rough: 0.65 };
+      for (const s of [-1, 1]) {
+        const x0 = c + (s < 0 ? -dw / 2 + 0.1 : 0.06);
+        p.fill(p.rect(x0, 0.2, dw / 2 - 0.16, 1.0), wood);
+        p.fill(p.rect(x0, 1.35, dw / 2 - 0.16, 1.2), wood);
+      }
+      p.fill(p.rect(c - 0.015, 0, 0.03, dh), { color: '#2e1d12', h: 0.25, tint: 0, rough: 0.7 });
+      p.fill(p.rect(c - dw / 2 - 0.1, dh, dw + 0.2, 0.15), stone('#f6f6f6', 0.75));
+    }
+  };
+}
+
+function classicTop(p: Painter): void {
+  p.fill(p.rect(0, 0, p.w, p.h), stone('#efefef', 0.5));
+  p.fill(p.rect(0, 0, p.w, 0.06), stone('#f4f4f4', 0.62));
+  // Dentils under the corona.
+  p.fill(p.rect(0, 0.36, p.w, 0.14), stone('#cfcfcf', 0.5));
+  const n = Math.round(p.w / 0.19);
+  for (let k = 0; k < n; k++) p.fill(p.rect((k + 0.25) * (p.w / n), 0.36, (p.w / n) * 0.55, 0.14), stone('#f6f6f6', 0.72));
+  p.fill(p.rect(0, 0.5, p.w, 0.05), stone('#e8e8e8', 0.78));
+  p.fill(p.rect(0, 0.55, p.w, 0.26), stone('#fbfbfb', 0.92));
+  p.shade(0, 0.3, p.w, 0.06, 0, 0.5);
+  // Parapet with recessed panels and a coping.
+  p.fill(p.rect(0, 0.81, p.w, p.h - 0.81), stone('#ececec', 0.55));
+  p.fill(p.rect(0.25, 0.95, p.w / 2 - 0.4, 0.38), stone('#e2e2e2', 0.48));
+  p.fill(p.rect(p.w / 2 + 0.15, 0.95, p.w / 2 - 0.4, 0.38), stone('#e2e2e2', 0.48));
+  p.fill(p.rect(0, p.h - 0.09, p.w, 0.09), stone('#f7f7f7', 0.7));
+}
+
+// ---------------------------------------------------------------------------
+// The Old City: irregular limestone courses, small deep windows (some with
+// pointed heads), wooden shah-nishin balconies, heavy wooden doors.
+
+function rubble(p: Painter, seed: number, y0 = 0, y1 = p.h): void {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  p.fill(p.rect(0, y0, p.w, y1 - y0), stone('#e9e4da', 0.42, 0.95));
+  let y = y0;
+  while (y < y1 - 0.05) {
+    const ch = Math.min(0.22 + rnd() * 0.2, y1 - y);
+    let x = -rnd() * 0.6;
+    while (x < p.w) {
+      const bw = 0.35 + rnd() * 0.6;
+      const v = 222 + Math.round((rnd() - 0.5) * 34);
+      const color = `rgb(${v},${v - 3},${v - 9})`;
+      const h = 0.5 + rnd() * 0.08;
+      const x0 = Math.max(x, 0) + 0.02;
+      const x1 = Math.min(x + bw, p.w) - 0.02;
+      if (x1 > x0) p.fill(p.rect(x0, y + 0.02, x1 - x0, ch - 0.04), stone(color, h, 0.9));
+      if (x + bw > p.w) {
+        // Wrap the block that crosses the right edge onto the left edge.
+        const over = x + bw - p.w - 0.02;
+        if (over > 0) p.fill(p.rect(0, y + 0.02, over, ch - 0.04), stone(color, h, 0.9));
+      }
+      x += bw;
+    }
+    y += ch;
+  }
+}
+
+function oldCityUpper(variant: number): Draw {
+  return (p) => {
+    rubble(p, 101 + variant * 7);
+    const c = p.w / 2;
+    if (variant === 0) {
+      p.window(c - 0.45, 1.05, 0.9, 1.25, { frame: WOOD, transom: 0.85, reveal: 0.1, revealColor: '#8f8a80' });
+      p.fill(p.rect(c - 0.62, 2.3, 1.24, 0.2), stone('#f2efe8', 0.66));
+      p.fill(p.rect(c - 0.55, 0.96, 1.1, 0.1), stone('#f0ede6', 0.66));
+    } else if (variant === 1) {
+      p.fill(p.arch(c - 0.58, 0.95, 1.16, 1.75, 0.7, true), stone('#efebe3', 0.58));
+      p.window(c - 0.42, 1.0, 0.84, 1.55, { frame: WOOD, rise: 0.56, pointed: true, transom: 0.9, reveal: 0.1, revealColor: '#8f8a80' });
+    } else {
+      // Shah-nishin: an enclosed wooden balcony with latticed windows.
+      const bw = 2.5;
+      const x0 = c - bw / 2;
+      const wood: Mat = { color: '#6a4529', h: 0.8, tint: 0, rough: 0.75 };
+      for (const s of [-1, 1]) p.fill(p.poly([[c + s * 1.0 - 0.07, 0.62], [c + s * 1.0 + 0.07, 0.62], [c + s * 1.0 + 0.03, 0.2], [c + s * 1.0 - 0.03, 0.2]]), { ...wood, h: 0.7 });
+      p.shade(x0, 0.1, bw, 0.55, 0.05, 0.4);
+      p.fill(p.rect(x0, 0.62, bw, 2.4), wood);
+      p.fill(p.rect(x0 - 0.08, 2.98, bw + 0.16, 0.16), { color: '#4b3020', h: 0.9, tint: 0, rough: 0.7 });
+      for (let k = 0; k < 3; k++) p.fill(p.rect(x0 + 0.12 + k * 0.78, 0.75, 0.66, 0.55), { color: '#5a3a22', h: 0.74, tint: 0, rough: 0.75 });
+      p.fill(p.rect(x0 + 0.1, 1.42, bw - 0.2, 1.42), GLASS);
+      const lattice: Mat = { color: '#5c3b23', h: 0.84, tint: 0, rough: 0.7 };
+      for (let k = 0; k <= 8; k++) p.fill(p.rect(x0 + 0.1 + (k * (bw - 0.2)) / 8 - 0.025, 1.42, 0.05, 1.42), lattice);
+      for (let k = 0; k <= 5; k++) p.fill(p.rect(x0 + 0.1, 1.42 + (k * 1.42) / 5 - 0.025, bw - 0.2, 0.05), lattice);
+    }
+  };
+}
+
+function oldCityGround(variant: number): Draw {
+  return (p) => {
+    rubble(p, 211 + variant * 5);
+    const c = p.w / 2;
+    p.fill(p.rect(0, 0, p.w, 0.3), stone('#d9d4ca', 0.56, 0.95));
+    if (variant === 0) {
+      // Arched wooden door with studs.
+      p.fill(p.arch(c - 0.85, 0, 1.7, 2.75, 0.85), stone('#f0ece4', 0.6));
+      p.fill(p.arch(c - 0.65, 0, 1.3, 2.55, 0.65), { color: '#563620', h: 0.24, tint: 0, rough: 0.75 });
+      p.fill(p.rect(c - 0.01, 0, 0.02, 1.9), { color: '#2d1c10', h: 0.2, tint: 0, rough: 0.8 });
+      for (let r = 0; r < 5; r++) {
+        for (const s of [-1, 1]) p.fill(p.ellipse(c + s * 0.35, 0.35 + r * 0.38, 0.025, 0.025), { color: '#2b2b2b', h: 0.3, tint: 0, rough: 0.4 });
+      }
+    } else {
+      // Small shop: a window with folded-back wooden shutters.
+      p.window(c - 0.7, 0.75, 1.4, 1.5, { frame: WOOD, mullions: 1, transom: 1.05, reveal: 0.08, revealColor: '#8f8a80' });
+      const shutter: Mat = { color: '#4f6b5c', h: 0.56, tint: 0, rough: 0.7 };
+      for (const s of [-1, 1]) {
+        p.fill(p.rect(c + s * 1.05 - 0.33, 0.75, 0.66, 1.5), shutter);
+        for (let k = 0; k < 6; k++) p.fill(p.rect(c + s * 1.05 - 0.28, 0.85 + k * 0.23, 0.56, 0.05), { ...shutter, color: '#3f584b', h: 0.52 });
+      }
+      p.fill(p.rect(c - 0.85, 2.25, 1.7, 0.18), stone('#f2efe8', 0.66));
+    }
+  };
+}
+
+function oldCityTop(p: Painter): void {
+  rubble(p, 307);
+  p.fill(p.rect(0, p.h - 0.16, p.w, 0.16), stone('#f1ede5', 0.7));
+  p.shade(0, p.h - 0.24, p.w, 0.08, 0, 0.3);
+}
+
+// ---------------------------------------------------------------------------
+// Soviet panel blocks: concrete panels, windows, and the glazed and open
+// balconies that residents have closed in every way imaginable.
+
+function panelWall(p: Painter): void {
+  p.fill(p.rect(0, 0, p.w, p.h), stone('#e6e4de', 0.5, 0.9));
+  p.fill(p.rect(0, 0, p.w, 0.035), stone('#9a9890', 0.4));
+  p.fill(p.rect(0, 0, 0.035, p.h), stone('#9a9890', 0.4));
+  p.fill(p.rect(p.w - 0.035, 0, 0.035, p.h), stone('#9a9890', 0.4));
+}
+
+function sovietUpper(variant: number): Draw {
+  return (p) => {
+    panelWall(p);
+    const c = p.w / 2;
+    if (variant === 0) {
+      p.window(c - 0.75, 0.85, 1.5, 1.45, { frame: WHITE_FRAME, transom: 1.0, mullions: 1, reveal: 0.06, revealColor: '#9a9a9a' });
+      p.fill(p.rect(c - 0.82, 0.78, 1.64, 0.07), { color: '#b9bcbd', h: 0.65, tint: 0, rough: 0.4 });
+      p.shade(c - 0.75, 0.15, 1.5, 0.63, 0, 0.18);
+    } else if (variant === 1) {
+      // Glazed-in loggia: cladding below, a ribbon of mismatched frames above.
+      const x0 = 0.18;
+      const x1 = p.w - 0.18;
+      p.fill(p.rect(x0, 0.05, x1 - x0, 2.75), { color: '#ffffff', h: 0.78, tint: 1, rough: 0.8 });
+      p.fill(p.rect(x0, 0.05, x1 - x0, 1.0), { color: '#d9d4c6', h: 0.8, tint: 0, rough: 0.7 });
+      for (let k = 0; k < 14; k++) p.fill(p.rect(x0 + k * ((x1 - x0) / 14), 0.05, 0.03, 1.0), { color: '#c4bfb1', h: 0.78, tint: 0, rough: 0.7 });
+      p.fill(p.rect(x0, 1.05, x1 - x0, 1.6), { color: ALUMINUM, h: 0.8, tint: 0, rough: 0.4 });
+      const panes = 4;
+      for (let k = 0; k < panes; k++) {
+        const pw = (x1 - x0) / panes;
+        p.fill(p.rect(x0 + k * pw + 0.05, 1.1, pw - 0.1, 1.5), { ...GLASS, h: 0.74 });
+      }
+      p.fill(p.rect(x0 - 0.04, 2.65, x1 - x0 + 0.08, 0.12), { color: '#8f8f8a', h: 0.85, tint: 0, rough: 0.5 });
+      p.shade(x0, 0.0, x1 - x0, 0.06, 0.4, 0);
+    } else {
+      // Open balcony: slab, a railing, and a door and window behind.
+      p.fill(p.rect(0.3, 0.05, p.w - 0.6, 2.6), { color: '#8e8c86', h: 0.3, tint: 1, rough: 0.9 });
+      p.window(0.55, 0.2, 0.8, 2.2, { frame: WHITE_FRAME, transom: 1.6, mullions: 0, reveal: 0.05 });
+      p.window(1.55, 1.0, 1.3, 1.4, { frame: WHITE_FRAME, transom: 1.0, mullions: 1, reveal: 0.05 });
+      p.shade(0.3, 1.9, p.w - 0.6, 0.75, 0, 0.5);
+      p.fill(p.rect(0.2, 0.05, p.w - 0.4, 0.14), stone('#dcdad4', 0.85));
+      const rail: Mat = { color: '#3a3c3e', h: 0.85, tint: 0, rough: 0.45 };
+      p.fill(p.rect(0.2, 1.05, p.w - 0.4, 0.05), rail);
+      for (let k = 0; k <= 18; k++) p.fill(p.rect(0.22 + (k * (p.w - 0.44)) / 18 - 0.012, 0.19, 0.024, 0.86), rail);
+    }
+  };
+}
+
+function sovietGround(variant: number): Draw {
+  return (p) => {
+    panelWall(p);
+    const c = p.w / 2;
+    p.fill(p.rect(0, 0, p.w, 0.35), stone('#c4c1b8', 0.55));
+    if (variant === 0) {
+      // Shopfront with a sign band.
+      p.window(0.25, 0.35, p.w - 0.5, 2.25, { frame: DARK_METAL, mullions: 1, transom: 1.9, reveal: 0.04 });
+      p.fill(p.rect(0.2, 2.68, p.w - 0.4, 0.5), { color: '#ffffff', h: 0.62, tint: 1, rough: 0.6 });
+    } else {
+      // Entrance with a canopy.
+      p.fill(p.rect(c - 0.6, 0.35, 1.2, 2.1), { color: '#56483a', h: 0.3, tint: 0, rough: 0.6 });
+      p.window(c - 0.55, 0.4, 1.1, 1.95, { frame: '#6b5a48', mullions: 1, transom: 1.4, reveal: 0.04 });
+      p.fill(p.rect(c - 1.0, 2.55, 2.0, 0.12), stone('#d8d6d0', 0.9));
+      p.shade(c - 1.0, 2.25, 2.0, 0.3, 0, 0.4);
+      p.window(c - 0.5, 2.85, 1.0, 0.45, { frame: WHITE_FRAME, mullions: 1, reveal: 0.04 });
+    }
+  };
+}
+
+function sovietTop(p: Painter): void {
+  panelWall(p);
+  p.fill(p.rect(0, p.h - 0.12, p.w, 0.12), { color: '#8b8d8e', h: 0.7, tint: 0, rough: 0.4 });
+  p.shade(0, 0, p.w, p.h - 0.12, 0.05, 0.2);
+}
+
+// ---------------------------------------------------------------------------
+// Glass curtain walls: vision glass between mullions, opaque spandrels at the
+// floor slabs. The building color tints the glass.
+
+function curtain(p: Painter, variant: number, spandrel = 0.95): void {
+  p.fill(p.rect(0, 0, p.w, spandrel), { color: '#9aa5ab', h: 0.5, tint: 1, rough: 0.2 });
+  p.fill(p.rect(0, spandrel, p.w, p.h - spandrel), { color: '#c9d6de', h: 0.48, glass: 1, tint: 1, rough: 0.04 });
+  const mullion: Mat = { color: '#8d9399', h: 0.62, tint: 0, rough: 0.35 };
+  const mw = variant === 1 ? 0.12 : 0.07;
+  p.fill(p.rect(0, 0, mw / 2, p.h), mullion);
+  p.fill(p.rect(p.w - mw / 2, 0, mw / 2, p.h), mullion);
+  p.fill(p.rect(0, spandrel - 0.03, p.w, 0.06), mullion);
+  p.fill(p.rect(0, 0, p.w, 0.04), mullion);
+  if (variant === 2) p.fill(p.rect(0.1, p.h - 0.85, p.w - 0.2, 0.05), mullion);
+}
+
+function glassUpper(variant: number): Draw {
+  return (p) => curtain(p, variant);
+}
+
+function glassGround(variant: number): Draw {
+  return (p) => {
+    curtain(p, 0, 0.0);
+    const frame: Mat = { color: '#6f757a', h: 0.62, tint: 0, rough: 0.35 };
+    p.fill(p.rect(0, 3.5, p.w, 0.08), frame);
+    if (variant === 1) {
+      p.fill(p.rect(0.18, 0, p.w - 0.36, 2.5), { color: '#5b6166', h: 0.4, tint: 0, rough: 0.3 });
+      p.fill(p.rect(0.25, 0, p.w - 0.5, 2.4), GLASS);
+      p.fill(p.rect(p.w / 2 - 0.02, 0, 0.04, 2.4), frame);
+    }
+    p.fill(p.rect(0, p.h - 0.3, p.w, 0.3), { color: '#7d8489', h: 0.66, tint: 0, rough: 0.3 });
+  };
+}
+
+function glassTop(p: Painter): void {
+  p.fill(p.rect(0, 0, p.w, p.h), { color: '#9aa5ab', h: 0.5, tint: 1, rough: 0.2 });
+  p.fill(p.rect(0, p.h - 0.15, p.w, 0.15), { color: '#7d8489', h: 0.7, tint: 0, rough: 0.3 });
+  p.fill(p.rect(0, 0, p.w, 0.05), { color: '#8d9399', h: 0.62, tint: 0, rough: 0.35 });
+}
+
+// ---------------------------------------------------------------------------
+// Modern stone-clad buildings: large smooth panels and tall framed windows.
+
+function cladding(p: Painter): void {
+  p.fill(p.rect(0, 0, p.w, p.h), stone('#efefef', 0.52, 0.7));
+  p.ashlar(p.h / 4, p.w / 2, '#cfcfcf', 0.012, 0, p.h, 0.47);
+}
+
+function modernUpper(variant: number): Draw {
+  return (p) => {
+    cladding(p);
+    const c = p.w / 2;
+    if (variant === 0) {
+      p.window(c - 0.62, 0.55, 1.24, 2.65, { frame: DARK_METAL, transom: 2.0, mullions: 0, reveal: 0.14, revealColor: '#9c9c9c' });
+    } else if (variant === 1) {
+      p.window(c - 0.75, 0.04, 1.5, 3.16, { frame: DARK_METAL, transom: 2.6, mullions: 1, reveal: 0.12, revealColor: '#9c9c9c' });
+      p.fill(p.rect(c - 0.75, 1.0, 1.5, 0.04), { color: '#55595d', h: 0.7, tint: 0, rough: 0.3 });
+      p.shade(c - 0.75, 0.04, 1.5, 0.96, 0.1, 0.1, '#9bb7c0');
+    } else {
+      p.window(c - 0.55, 0.55, 1.1, 2.65, { frame: DARK_METAL, transom: 2.0, mullions: 0, reveal: 0.12, revealColor: '#9c9c9c' });
+      for (const s of [-1, 1]) p.fill(p.rect(c + s * 0.9 - 0.1, 0, 0.2, p.h), stone('#f5f5f5', 0.8, 0.65));
+    }
+  };
+}
+
+function modernGround(variant: number): Draw {
+  return (p) => {
+    cladding(p);
+    const c = p.w / 2;
+    p.fill(p.rect(0, 0, 0.35, p.h), stone('#e9e9e9', 0.62, 0.65));
+    p.fill(p.rect(p.w - 0.35, 0, 0.35, p.h), stone('#e9e9e9', 0.62, 0.65));
+    p.window(0.35, 0, p.w - 0.7, 4.0, { frame: DARK_METAL, transom: variant ? 2.6 : 3.2, mullions: variant ? 2 : 1, reveal: 0.06, revealColor: '#9c9c9c' });
+    if (variant === 1) p.fill(p.rect(c - 1.2, 2.7, 2.4, 0.1), { color: '#3c3f43', h: 0.9, tint: 0, rough: 0.35 });
+    p.fill(p.rect(0, 4.0, p.w, 0.2), stone('#f4f4f4', 0.66, 0.65));
+  };
+}
+
+function modernTop(p: Painter): void {
+  cladding(p);
+  p.fill(p.rect(0, p.h - 0.14, p.w, 0.14), { color: '#8f9294', h: 0.7, tint: 0, rough: 0.35 });
+}
+
+// ---------------------------------------------------------------------------
+// Roofs: bitumen or gravel with patches and seams; the roof color tints them.
+
+function roof(seed: number, kind: 'kir' | 'membrane' | 'gravel'): Draw {
+  return (p) => {
+    let s = seed;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const base = kind === 'kir' ? '#e2e2e2' : '#ededed';
+    p.fill(p.rect(0, 0, p.w, p.h), { color: base, h: 0.5, tint: 1, rough: kind === 'kir' ? 0.55 : 0.92 });
+    for (let k = 0; k < 14; k++) {
+      const w = 0.8 + rnd() * 2.6;
+      const h = 0.6 + rnd() * 2.2;
+      const v = 205 + Math.round(rnd() * 45);
+      p.fill(p.rect(rnd() * p.w, rnd() * p.h, w, h), { color: `rgb(${v},${v},${v - 4})`, h: 0.5 + rnd() * 0.06, tint: 1, rough: kind === 'kir' ? 0.4 + rnd() * 0.3 : 0.92 });
+    }
+    if (kind === 'membrane') {
+      for (let k = 0; k < 8; k++) p.fill(p.rect(0, k, p.w, 0.03), { color: '#cfcfcf', h: 0.56, tint: 1, rough: 0.9 });
+    }
+  };
+}
+
+export const STYLE_TILES: Record<FacadeStyle, Draw[]> = {
+  classic: [classicUpper(0), classicUpper(1), classicUpper(2), classicGround(0), classicGround(1), classicTop, classicWall, roof(11, 'gravel')],
+  oldcity: [oldCityUpper(0), oldCityUpper(1), oldCityUpper(2), oldCityGround(0), oldCityGround(1), oldCityTop, (p) => rubble(p, 401), roof(23, 'kir')],
+  soviet: [sovietUpper(0), sovietUpper(1), sovietUpper(2), sovietGround(0), sovietGround(1), sovietTop, panelWall, roof(37, 'kir')],
+  glass: [glassUpper(0), glassUpper(1), glassUpper(2), glassGround(0), glassGround(1), glassTop, (p) => p.fill(p.rect(0, 0, p.w, p.h), { color: '#9aa5ab', h: 0.5, tint: 1, rough: 0.2 }), roof(41, 'membrane')],
+  modern: [modernUpper(0), modernUpper(1), modernUpper(2), modernGround(0), modernGround(1), modernTop, cladding, roof(53, 'membrane')],
+};
+
+/** Tile size in meters for each layer kind of a style. */
+export function tileMeters(style: FacadeStyle, layer: number): [number, number] {
+  const s = STYLE_SPECS[style];
+  if (layer === LAYER.roof) return [ROOF_TILE, ROOF_TILE];
+  if (layer === LAYER.top) return [s.bay, s.top];
+  if (layer === LAYER.ground || layer === LAYER.ground + 1) return [s.bay, s.ground];
+  return [s.bay, s.floor];
+}

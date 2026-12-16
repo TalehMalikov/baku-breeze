@@ -35,6 +35,12 @@ export interface LandmarkData {
   /** OSM building ids drawn by a landmark instead of the generic building code. */
   replaces: number[];
   flameTowers: { id: number; name: string; height: number; ring: number[] }[];
+  /** The terraced podium between the Flame Towers, which wraps around their feet. */
+  flamePodium: { ring: number[]; height: number };
+  /** Government House (Hokumet Evi): a U-shaped block opening toward Azadliq Square. */
+  governmentHouse: { ring: number[] };
+  /** The JW Marriott Absheron: a glass slab between two rounded wings. */
+  marriott: { ring: number[]; height: number };
   maidenTower: {
     center: [number, number];
     radius: number;

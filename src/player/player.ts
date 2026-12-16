@@ -12,7 +12,9 @@ const TURN_SPEED = 1.8; // radians per second, arrow keys when on foot or flying
 const MAX_PITCH = MathUtils.degToRad(89);
 const BASE_FOV = 60;
 
-const FLY = { speed: 30, minSpeed: 5, maxSpeed: 400, boost: 4, minHeight: 1.5, response: 6 };
+const FLY = { speed: 40, minSpeed: 5, maxSpeed: 400, boost: 4, minHeight: 1.5, response: 6 };
+/** Flying speeds up with height above the ground: x1 near the ground, up to x10 at about 600 m. */
+const FLY_ALTITUDE = { start: 20, per: 65, max: 10 };
 const WALK = { speed: 4, run: 8, eyeHeight: 1.7, radius: 0.35, gravity: 22, jump: 6, response: 10, stride: 1.5, stepDown: 0.6 };
 const FLAT: Ground = { heightAt: () => 0 };
 
@@ -56,6 +58,17 @@ export class Player {
   private chaseReady = false;
   private readonly tmp = new Vector3();
   private readonly feet = { x: 0, z: 0 };
+  private travel: {
+    from: Vector3;
+    to: Vector3;
+    fromYaw: number;
+    dyaw: number;
+    fromPitch: number;
+    toPitch: number;
+    lift: number;
+    t: number;
+    duration: number;
+  } | null = null;
 
   constructor(
     private readonly collision: CollisionWorld | null,
@@ -70,6 +83,53 @@ export class Player {
 
   private get vehicle(): Vehicle | null {
     return this.mode === 'car' ? this.car : this.mode === 'bike' ? this.bike : null;
+  }
+
+  /** Flying speed after the boost for height above the ground, m/s. */
+  get effectiveFlySpeed(): number {
+    const above = this.position.y - Math.max(this.ground.heightAt(this.position.x, this.position.z), 0);
+    return this.flySpeed * MathUtils.clamp(1 + (above - FLY_ALTITUDE.start) / FLY_ALTITUDE.per, 1, FLY_ALTITUDE.max);
+  }
+
+  /** True while flying to a place picked from the menu. */
+  get travelling(): boolean {
+    return this.travel !== null;
+  }
+
+  /**
+   * Flies smoothly to a view: (x, z), `eye` meters above the ground there,
+   * looking along yaw and pitch (radians). The path arcs up for long trips.
+   */
+  flyTo(x: number, z: number, eye: number, yaw: number, pitch: number): void {
+    this.setMode('fly');
+    const to = new Vector3(x, Math.max(this.ground.heightAt(x, z), 0) + eye, z);
+    const dist = to.distanceTo(this.position);
+    let dyaw = (yaw - this.yaw) % (Math.PI * 2);
+    if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.travel = {
+      from: this.position.clone(),
+      to,
+      fromYaw: this.yaw,
+      dyaw,
+      fromPitch: this.pitch,
+      toPitch: pitch,
+      lift: Math.min(dist * 0.22, 450),
+      t: 0,
+      duration: MathUtils.clamp(1.6 + dist / 1400, 1.6, 6),
+    };
+    this.velocity.set(0, 0, 0);
+  }
+
+  private updateTravel(dt: number): void {
+    const tr = this.travel!;
+    tr.t = Math.min(tr.t + dt / tr.duration, 1);
+    const k = tr.t * tr.t * tr.t * (tr.t * (tr.t * 6 - 15) + 10); // smootherstep
+    this.position.lerpVectors(tr.from, tr.to, k);
+    this.position.y += Math.sin(Math.PI * k) * tr.lift;
+    this.yaw = tr.fromYaw + tr.dyaw * k;
+    this.pitch = tr.fromPitch + (tr.toPitch - tr.fromPitch) * k;
+    if (tr.t >= 1) this.travel = null;
   }
 
   /** Speed for the HUD, m/s. */
@@ -91,6 +151,7 @@ export class Player {
 
   setMode(mode: Mode): void {
     if (mode === this.mode) return;
+    this.travel = null;
     const from = this.groundSpot();
     const previousVehicle = this.vehicle;
     const lookYaw = previousVehicle ? previousVehicle.heading + this.orbitYaw : this.yaw;
@@ -143,6 +204,14 @@ export class Player {
     const wheel = input.consumeWheel();
     const f = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) - (input.isDown('KeyS', 'ArrowDown') ? 1 : 0);
     const r = (input.isDown('KeyD') ? 1 : 0) - (input.isDown('KeyA') ? 1 : 0);
+    if (this.travel) {
+      // Any move key takes the controls back mid-flight.
+      if (f || r || input.isDown('KeyE', 'KeyQ', 'Space', 'KeyC', 'ArrowLeft', 'ArrowRight')) this.travel = null;
+      else {
+        this.updateTravel(dt);
+        return;
+      }
+    }
     const turn = (input.isDown('ArrowLeft') ? 1 : 0) - (input.isDown('ArrowRight') ? 1 : 0);
     const fast = input.isDown('ShiftLeft', 'ShiftRight');
 
@@ -197,7 +266,7 @@ export class Player {
     this.wish.set(0, 0, 0).addScaledVector(this.forward, f).addScaledVector(this.right, r);
     this.wish.y += u;
     if (this.wish.lengthSq() > 1) this.wish.normalize();
-    this.wish.multiplyScalar(this.flySpeed * (fast ? FLY.boost : 1));
+    this.wish.multiplyScalar(this.effectiveFlySpeed * (fast ? FLY.boost : 1));
 
     // Ease toward the wished velocity for smooth starts and stops.
     this.velocity.lerp(this.wish, 1 - Math.exp(-FLY.response * dt));
@@ -335,6 +404,7 @@ export class Player {
 
   /** Restores a view from a link. */
   restore(mode: Mode, x: number, y: number, z: number, yaw: number, pitch: number): void {
+    this.travel = null;
     this.mode = 'fly';
     this.position.set(x, y, z);
     this.yaw = yaw;

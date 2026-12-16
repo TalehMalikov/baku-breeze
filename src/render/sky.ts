@@ -19,8 +19,9 @@ import { Sky } from 'three/addons/objects/Sky.js';
 const SKY_SIZE = 10000; // box edge in meters; its corners must stay inside the camera's far plane
 export const HORIZON_SAMPLES = 64; // horizon colors around the compass, for the haze
 const HORIZON_ELEVATION = 1.5; // degrees: where the haze color is sampled
-const HAZE_GLOW_CAP = 1.8; // brightest haze, relative to the median horizon
+const HAZE_GLOW_CAP = 1.35; // brightest haze, relative to the median horizon
 const ENV_MAX_RADIANCE = 1.5; // linear cap on the sky while baking the environment map
+const SKY_DISPLAY_MAX = 10; // linear cap on screen: the sun still reads white, but its glow doesn't flood the bloom
 
 // Extra terms added to the Preetham sky: a night sky (deep blue overhead, the
 // city's glow near the horizon) and a tamer sun disc so bloom stays sane.
@@ -69,15 +70,15 @@ export class Atmosphere {
     const u = material.uniforms;
     u.turbidity.value = 4;
     u.rayleigh.value = 1.2;
-    u.mieCoefficient.value = 0.005;
-    u.mieDirectionalG.value = 0.8;
+    u.mieCoefficient.value = 0.0024;
+    u.mieDirectionalG.value = 0.76;
     u.cloudCoverage.value = 0.3;
     u.cloudDensity.value = 0.35;
     u.nightZenith = { value: new Color(0, 0, 0) };
     u.nightHorizon = { value: new Color(0, 0, 0) };
-    u.sunDiscScale = { value: 0.002 };
+    u.sunDiscScale = { value: 0.0011 };
     u.twilight = { value: 0 };
-    u.maxRadiance = { value: 1e6 };
+    u.maxRadiance = { value: SKY_DISPLAY_MAX };
     material.fragmentShader = material.fragmentShader
       .replace('uniform float time;', `uniform float time;\n${NIGHT_UNIFORMS}`)
       .replace(
@@ -139,7 +140,7 @@ ${TWILIGHT}`,
     previous?.dispose();
     this.bakeHorizon();
     u.showSunDisc.value = 1;
-    u.maxRadiance.value = 1e6;
+    u.maxRadiance.value = SKY_DISPLAY_MAX;
 
     return this.envTarget.texture;
   }

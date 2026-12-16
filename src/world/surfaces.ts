@@ -28,7 +28,7 @@ export const LAYER = { sea: 1, areas: 2, roads: 3 } as const;
 
 /** Gray-box palette for flat layers (placeholder until the style pass). */
 const AREA_COLORS: Record<AreaKind, string> = {
-  sea: '#3f6a86',
+  sea: '#25526d',
   water: '#4a7894',
   green: '#7d9568',
   plaza: '#bdb6a8',
@@ -51,7 +51,7 @@ function groundMaterial(): MeshStandardMaterial {
 }
 
 function seaMaterial(): MeshStandardMaterial {
-  const material = surfaceMaterial({ roughness: 0.2 });
+  const material = surfaceMaterial({ roughness: 0.045 });
   addSeaWaves(material);
   return material;
 }

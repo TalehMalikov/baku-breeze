@@ -23,6 +23,7 @@ import { addHaze } from './render/patches';
 import { PostProcessing } from './render/post';
 import { bakuNow } from './render/solar';
 import { Hud } from './ui/hud';
+import { PlacesMenu } from './ui/placesMenu';
 import { TimePanel } from './ui/timePanel';
 import { createCity } from './world/city';
 import { createGround } from './world/ground';
@@ -118,6 +119,7 @@ scene.traverse((o) => {
 });
 
 const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
+new PlacesMenu((place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch));
 const viewLink = new ViewLink(player, () => timePanel.value);
 
 // Handy in the browser console while developing.
@@ -159,7 +161,7 @@ renderer.setAnimationLoop((timestamp) => {
   hud.update({
     mode: player.mode,
     speed: player.speed,
-    flySpeed: player.flySpeed,
+    flySpeed: player.effectiveFlySpeed,
     running: player.isRunning,
     firstPerson: player.firstPersonInVehicles,
     locked: input.locked,

@@ -6,8 +6,10 @@ import { createCityWalls } from './cityWalls';
 import { createCrystalHall, crystalUniforms } from './crystalHall';
 import { createFlagSquare, flagUniforms } from './flagSquare';
 import { createFlameTowers, ledUniforms } from './flameTowers';
+import { createGovernmentHouse } from './governmentHouse';
 import { createHighlandPark, flameUniforms } from './highlandPark';
 import { createMaidenTower } from './maidenTower';
+import { createMarriott } from './marriott';
 import { createShirvanshahsPalace } from './shirvanshahs';
 import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
@@ -36,7 +38,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
   group.add(palace.group);
   footprints.push(...palace.footprints);
 
-  const flame = createFlameTowers(data.flameTowers, terrain);
+  const flame = createFlameTowers(data.flameTowers, data.flamePodium, terrain);
   group.add(flame.group);
   footprints.push(...flame.footprints);
 
@@ -48,6 +50,8 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createFlagSquare(data.flagSquare, terrain),
     createCrystalHall(data.crystalHall, terrain),
     createHighlandPark(data, terrain),
+    createGovernmentHouse(data.governmentHouse, terrain),
+    createMarriott(data.marriott, terrain),
   ]) {
     group.add(built.group);
     footprints.push(...built.footprints);

@@ -8,6 +8,9 @@ dist/
 # Raw OSM downloads (processed output in public/data/ is committed)
 data/raw/
 
+# The owner's reference photos (looked at while modeling, never shipped)
+images/
+
 # Logs and caches
 *.log
 .vite/

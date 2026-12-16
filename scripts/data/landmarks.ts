@@ -15,6 +15,10 @@ export const OLD_CITY_ID = 152190481;
 /** OSM ids of the landmark features (stable; checked against the data on every run). */
 const IDS = {
   flameTowers: [253081850, 253082095, 253081914],
+  /** The terraced podium between the Flame Towers. */
+  flamePodium: 687226634,
+  governmentHouse: 152809510,
+  marriott: 153128834,
   maidenTower: 299418016,
   maidenTowerBody: 418164347,
   oldCity: OLD_CITY_ID,
@@ -50,7 +54,7 @@ const IDS = {
  * Towers"; Crystal Hall 24 m in the middle, Wikipedia "Baku Crystal Hall";
  * the flagpole 195 m from its base, Wikipedia "State Flag Square (Baku)".
  */
-const HEIGHTS = { portBakuNorth: 167, portBakuSouth: 120, crystalHall: 24, flagpole: 195 };
+const HEIGHTS = { portBakuNorth: 167, portBakuSouth: 120, crystalHall: 24, flagpole: 195, flamePodium: 10.5 };
 const GRAVE_SPACING = 1.9; // meters between headstones along Martyrs' Lane
 const GRAVE_OFFSET = 1.1; // meters from the path's edge
 const FLAME_CLEARANCE = 28; // meters: the plaza around the Eternal Flame has no graves
@@ -329,6 +333,9 @@ export function processLandmarks(main: OverpassResult, extra: OverpassResult): L
   ].map((t) => ({ ...t, name: get(t.id)?.tags?.name ?? '', ring: flat(ringOf(get(t.id))) }));
   const crescentHotel = { ring: flat(ringOf(get(IDS.crescentHotel))), height: heightOf(IDS.crescentHotel) };
   const crystalHall = { ring: flat(ringOf(get(IDS.crystalHall))), height: HEIGHTS.crystalHall };
+  const flamePodium = { ring: flat(ringOf(get(IDS.flamePodium))), height: HEIGHTS.flamePodium };
+  const governmentHouse = { ring: flat(ringOf(get(IDS.governmentHouse))) };
+  const marriott = { ring: flat(ringOf(get(IDS.marriott))), height: heightOf(IDS.marriott) };
 
   // State Flag Square: the flagpole and the raised platform around it.
   const pole = get(IDS.flagpole) as { lat?: number; lon?: number } | undefined;
@@ -381,8 +388,11 @@ export function processLandmarks(main: OverpassResult, extra: OverpassResult): L
 
   return {
     version: 1,
-    replaces: [...replaced, ...parts.map((el) => el.id), IDS.crescentHotel, ...sculpted.map((t) => t.id), IDS.crystalHall, IDS.flagPlatform, IDS.eternalFlame],
+    replaces: [...replaced, ...parts.map((el) => el.id), IDS.crescentHotel, ...sculpted.map((t) => t.id), IDS.crystalHall, IDS.flagPlatform, IDS.eternalFlame, IDS.flamePodium, IDS.governmentHouse, IDS.marriott],
     flameTowers,
+    flamePodium,
+    governmentHouse,
+    marriott,
     maidenTower,
     oldCity: flat(simplifyLine(oldCity, 0.5)),
     oldCityWall: { thickness: WALL_THICKNESS, line: flat(line), towers: wallTowers, openings },

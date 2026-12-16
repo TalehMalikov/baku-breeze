@@ -32,10 +32,20 @@ Shapes come from the OpenStreetMap footprints above. Heights, proportions, and d
 - The Crescent development: https://en.wikipedia.org/wiki/The_Crescent_Development_project and https://www.skyscrapercenter.com/building/the-crescent-hotel/17802 (the hotel's 166 m crescent arch on an island with two support towers, a 90 m span and the hotel floors at the top; Crescent City's 210 m height and widening, notched top). Facts only.
 - Port Baku Towers: https://en.wikipedia.org/wiki/Port_Baku_Towers and https://www.chapmantaylor.com/projects/port-baku-tower (heights of 167 m and 120 m, the tapering shapes, blue glass). Facts only.
 - Highland Park: https://en.wikipedia.org/wiki/Eternal_Flame_(Azerbaijan) and https://en.wikipedia.org/wiki/Martyrs%27_Lane (the memorial's eight-pointed star, columns and gilded dome over the flame; the lane's black granite graves with portraits). Facts only.
+- Government House: https://en.wikipedia.org/wiki/Government_House,_Baku (built 1936-1952 to designs by Lev Rudnev and V. Munts, ten floors, facing the Boulevard). Facts only.
+- JW Marriott Absheron: https://en.wikipedia.org/wiki/JW_Marriott_Absheron_Baku_Hotel (ReardonSmith Architects, 2012, a central hotel slab framed by two rounded wings); its 84 m height and the footprint come from OpenStreetMap. Facts only.
+
+The shapes of the Flame Towers (the outer edge rising nearly straight to the tip, the dark plant-floor bands, the white podium with its pool), Government House (the corner towers with stacked arched loggias, the serrated parapets with spires, the window grid, the terrace and steps), the JW Marriott and the Boulevard's stepped terraces were checked against photos: the owner's own reference pictures and these Wikimedia Commons photos (CC BY-SA). The photos were only looked at; none of them is included in the app or the repository.
+
+- https://commons.wikimedia.org/wiki/File:Azadl%C4%B1q_meydan%C4%B1_-_panoramio.jpg (Farid Zeynalov, CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/File:Governement_house_-_panoramio.jpg (Marco Monelli, CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/File:Hilton_Hotel_and_Government_House,_Baku.jpg (Nemoralis, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:JW_Marriott_Absheron.jpg (Nemoralis, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Luke_Warm_-_panoramio.jpg (M. Pinarci, CC BY-SA 3.0)
 
 ## City detail (M5)
 
-The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves and the Boulevard railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.
+The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves, the Boulevard's stepped terraces, rocks and railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.
 
 ## Software
 

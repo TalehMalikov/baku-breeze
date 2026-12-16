@@ -42,6 +42,13 @@ export class MeshBuilder {
   ground = 0;
   /** Whether the vertices that follow are floodlit at night. */
   floodlit = true;
+  /**
+   * Extra data for the vertices that follow, for materials that draw facade
+   * details (written as a vec4 `tag` attribute if any vertex had one).
+   */
+  tag: [number, number, number, number] | null = null;
+  private readonly tags: number[] = [];
+  private tagged = false;
 
   get vertexCount(): number {
     return this.pos.length / 3;
@@ -52,6 +59,9 @@ export class MeshBuilder {
     this.nor.push(n[0], n[1], n[2]);
     this.uvs.push(u, v);
     this.glow.push(this.floodlit ? Math.max(p[1] - this.ground, 0) : -1);
+    const t = this.tag;
+    if (t) this.tagged = true;
+    this.tags.push(t ? t[0] : 0, t ? t[1] : 0, t ? t[2] : 0, t ? t[3] : 0);
   }
 
   /**
@@ -265,6 +275,7 @@ export class MeshBuilder {
     g.setAttribute('normal', new Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new Float32BufferAttribute(this.uvs, 2));
     g.setAttribute('glow', new Float32BufferAttribute(this.glow, 1));
+    if (this.tagged) g.setAttribute('tag', new Float32BufferAttribute(this.tags, 4));
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

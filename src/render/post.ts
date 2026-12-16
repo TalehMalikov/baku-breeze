@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 // Bloom catches only what would blow out on screen: the sun and its glint on the sea by day,
 // lit windows at night. Onset is the displayed brightness (after exposure) where glow starts;
 // by day it sits above the bright sky around the sun so the whole view doesn't haze over.
-const BLOOM_ONSET = { day: 3, night: 1.1 };
+const BLOOM_ONSET = { day: 4.5, night: 1.1 };
 const BLOOM_RADIUS = 0.45;
 
 /**
@@ -39,7 +39,7 @@ export class PostProcessing {
   /** Bloom tracks the exposure so the same on-screen brightness starts to glow, day or night. */
   setBloom(exposure: number, darkness: number): void {
     this.bloom.threshold = (BLOOM_ONSET.day + (BLOOM_ONSET.night - BLOOM_ONSET.day) * darkness) / exposure;
-    this.bloom.strength = 0.18 + 0.4 * darkness;
+    this.bloom.strength = 0.07 + 0.51 * darkness;
   }
 
   setSize(width: number, height: number): void {

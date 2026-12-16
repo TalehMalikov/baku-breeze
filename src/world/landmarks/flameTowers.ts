@@ -4,8 +4,8 @@ import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
-import { toV2, type V2 } from './meshBuilder';
-import { fixWinding, norm2, resample } from './towerKit';
+import { MeshBuilder, offsetRing, ringArea, toV2, type V2 } from './meshBuilder';
+import { ellipseRing, fixWinding, norm2, resample } from './towerKit';
 
 /**
  * The Flame Towers: three glass towers shaped like flames (182, 165 and 161 m)
@@ -13,9 +13,10 @@ import { fixWinding, norm2, resample } from './towerKit';
  * Azerbaijan and water filling the towers.
  *
  * Each tower rises from its OSM footprint. The footprints are flame-shaped in
- * plan with a flat side facing the other two; going up, the section shrinks
- * toward a point on that flat side, so the inner face stays nearly upright and
- * the outer face curves in to a tip.
+ * plan, with a flat side facing the other two and a pointed end facing out.
+ * Going up, the section swells a little, then shrinks toward a point just
+ * inside that pointed end, so the outer edge stays nearly upright and the face
+ * toward the other towers curves in to the tip, as in photos of the towers.
  */
 const COLUMN = 1.5; // meters between mullions at the base
 const FLOOR = 4.2; // meters per floor
@@ -28,24 +29,29 @@ export const ledUniforms = {
   ledTime: { value: 0 },
 };
 
-/** How much of the footprint's size is left at height fraction t (1 at the base, 0 at the tip). */
+/**
+ * How much of the footprint's size is left at height fraction t (1 at the base,
+ * 0 at the tip): the towers bulge slightly below the middle and keep most of
+ * their width up to about two thirds of their height before curving in.
+ */
 function shape(t: number): number {
-  return Math.pow(Math.max(1 - Math.pow(t, 2.2), 0), 0.75);
+  return (1 + 0.1 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 3.4), 0), 0.6);
 }
 
 function shapeSlope(t: number): number {
-  const tt = Math.min(t, 0.995);
-  const inner = 1 - Math.pow(tt, 2.2);
-  return 0.75 * Math.pow(inner, -0.25) * -2.2 * Math.pow(tt, 1.2);
+  const a = Math.min(t, 0.995);
+  const e = 1e-3;
+  return (shape(a + e) - shape(a - e)) / (2 * e);
 }
 
 function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): BufferGeometry {
   const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
   const cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
-  // Anchor: the footprint's edge point nearest the group's middle, nudged inside.
+  // Anchor (where the tip ends up): the footprint's edge point farthest from
+  // the group's middle, its pointed end, nudged inside.
   let ax = cx;
   let az = cz;
-  let bestD = Infinity;
+  let bestD = -Infinity;
   for (let i = 0; i < ring.length; i++) {
     const [px, pz] = ring[i];
     const [qx, qz] = ring[(i + 1) % ring.length];
@@ -53,15 +59,15 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
       const x = px + ((qx - px) * s) / 20;
       const z = pz + ((qz - pz) * s) / 20;
       const d = Math.hypot(x - groupCenter[0], z - groupCenter[1]);
-      if (d < bestD) {
+      if (d > bestD) {
         bestD = d;
         ax = x;
         az = z;
       }
     }
   }
-  ax += (cx - ax) * 0.12;
-  az += (cz - az) * 0.12;
+  ax += (cx - ax) * 0.16;
+  az += (cz - az) * 0.16;
 
   const bay: V2 = [Math.sin((BAY_BEARING * Math.PI) / 180), -Math.cos((BAY_BEARING * Math.PI) / 180)];
   const { pts, perimeter } = resample(ring, RING_SAMPLES, bay, [cx, cz]);
@@ -147,7 +153,7 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
 
 /** Glass by day (mullions, floor bands, reflections); an LED screen after dark. */
 function towerMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0x7f9fba, metalness: 0.74, roughness: 0.12 });
+  const material = new MeshStandardMaterial({ color: 0x78a4cc, metalness: 0.82, roughness: 0.08 });
   patchMaterial(material, 'flame-towers', (shader) => {
     shader.uniforms.ledTime = ledUniforms.ledTime;
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -177,11 +183,36 @@ function towerMaterial(): MeshStandardMaterial {
 	frame = max( frame, coarseLine * gridFar * ( 1.0 - coarseFar ) * 0.55 );
 	float pane = fract( sin( dot( floor( mix( cell, coarse, gridFar ) ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
 	diffuseColor.rgb *= 0.9 + 0.2 * pane * ( 1.0 - coarseFar );
-	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.46, 0.5 ), frame );`,
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.46, 0.5 ), frame );
+	// Plant floors: a pair of dark bands about three quarters of the way up, and
+	// a fainter pair lower down, the lines that stand out in photos by day.
+	float bandFw = max( fwidth( vFacade.y ), 1e-3 );
+	float bandW = max( 0.4, bandFw * 0.75 );
+	float bandK = 0.4 / bandW;
+	#define FT_BAND( c ) ( ( 1.0 - smoothstep( bandW, bandW + bandFw, abs( vFacade.y - ( c ) ) ) ) * bandK )
+	float plant = max( max( FT_BAND( 0.765 * vFacade.w ), FT_BAND( 0.765 * vFacade.w + 3.6 ) ),
+		0.7 * max( FT_BAND( 0.43 * vFacade.w ), FT_BAND( 0.43 * vFacade.w + 3.6 ) ) );
+	plant *= step( 0.0, vFacade.y );
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1, 0.12, 0.14 ), clamp( plant, 0.0, 1.0 ) );
+	frame = max( frame, clamp( plant, 0.0, 1.0 ) );`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\n\troughnessFactor = mix( roughnessFactor, 0.45, frame );',
+      )
+      .replace(
+        // Each pane sits at a slightly different angle, which breaks the
+        // reflections into the tiled-mirror look of real curtain walls.
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+	{
+		vec2 paneId = floor( cell );
+		vec3 tilt = vec3(
+			fract( sin( dot( paneId, vec2( 41.3, 17.9 ) ) ) * 24634.6 ),
+			fract( sin( dot( paneId, vec2( 13.1, 61.7 ) ) ) * 35791.3 ),
+			fract( sin( dot( paneId, vec2( 29.7, 7.3 ) ) ) * 12345.7 ) ) - 0.5;
+		normal = normalize( normal + tilt * 0.05 * ( 1.0 - gridFar ) );
+	}`,
       )
       .replace(
         '#include <lights_fragment_maps>',
@@ -260,7 +291,7 @@ vec3 ledFlag( float u, float h, float cols, float height, float t ) {
 	vec3 green = vec3( 0.08, 0.34, 0.028 );
 	vec3 c = hw > 0.62 ? blue : hw > 0.34 ? red : green;
 	// Crescent and star in meters on the facade, centered in the red band.
-	float s = pow( max( 1.0 - pow( h, 2.2 ), 0.0 ), 0.75 );
+	float s = ( 1.0 + 0.1 * sin( 3.14159 * h ) ) * pow( max( 1.0 - pow( h, 3.4 ), 0.0 ), 0.6 );
 	vec2 m = vec2( du * cols * ${COLUMN.toFixed(1)} * s, ( hw - 0.48 ) * height );
 	float band = 0.28 * height;
 	float outer = length( m - vec2( -0.02 * band, 0.0 ) ) - 0.3 * band;
@@ -311,8 +342,85 @@ vec3 ledScreen( vec4 f, float time ) {
 }
 `;
 
+/**
+ * The podium the towers stand on: white terraces of glass-fronted floors
+ * between the towers' feet, with a pool on the roof deck in the middle.
+ */
+function podiumMaterial(base: number): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ color: 0xeeebe4, roughness: 0.55, metalness: 0 });
+  patchMaterial(material, `flame-podium-${base.toFixed(2)}`, (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vPodium;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvPodium = vec2( uv.x, uv.y - ${base.toFixed(2)} );`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying vec2 vPodium;')
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+	// Each floor: a white parapet band over a strip of dark glass with mullions.
+	vec2 pw = max( fwidth( vPodium ), vec2( 1e-4 ) );
+	float fy = fract( vPodium.y / 3.5 ) * 3.5;
+	float podGlass = smoothstep( 1.1 - pw.y, 1.1 + pw.y, fy ) * ( 1.0 - smoothstep( 3.4 - pw.y, 3.4 + pw.y, fy ) );
+	podGlass *= 1.0 - 0.7 * ( 1.0 - smoothstep( 0.04, 0.04 + pw.x * 1.5, abs( fract( vPodium.x / 1.6 ) - 0.5 ) * -1.0 + 0.5 ) );
+	podGlass = mix( podGlass, 0.6, smoothstep( 0.2, 0.6, pw.y ) );
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.07, 0.09, 0.11 ), podGlass );`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = mix( roughnessFactor, 0.12, podGlass );')
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3( 1.0, 0.8, 0.55 ) * podGlass * 0.35 * clamp( cityLights / 0.5, 0.0, 1.0 );',
+      );
+  });
+  return material;
+}
+
+function createPodium(data: LandmarkData['flamePodium'], terrain: Terrain, middle: V2): Group {
+  let ring = toV2(data.ring);
+  if (ringArea(ring) < 0) ring = ring.slice().reverse();
+  const base = terrain.minHeightUnder(data.ring) - 0.3;
+  const top = base + data.height;
+  const walls = new MeshBuilder();
+  walls.floodlit = false;
+  walls.prism(ring, base, top);
+  // A slim white parapet around the roof deck.
+  const parapet = new MeshBuilder();
+  parapet.floodlit = false;
+  parapet.prism(offsetRing(ring, 0.25), top, top + 1.1);
+  parapet.cap(offsetRing(ring, 0.25), top + 1.1, true, [ring]);
+  parapet.cap(ring, top, true);
+  const group = new Group();
+  group.name = 'flame-podium';
+  const deck = new MeshStandardMaterial({ color: 0xd9d4ca, roughness: 0.8, metalness: 0 });
+  for (const [geometry, material] of [
+    [walls.build(), podiumMaterial(base)],
+    [parapet.build(), deck],
+  ] as const) {
+    const mesh = new Mesh(geometry, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  // The pool in the middle of the roof deck, if the deck reaches there.
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if (zi > middle[1] !== zj > middle[1] && middle[0] < ((xj - xi) * (middle[1] - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  if (inside) {
+    const pool = new MeshBuilder();
+    pool.floodlit = false;
+    pool.cap(ellipseRing(middle, [0.8, 0.6], 15, 7, 32), top + 0.06, true);
+    const water = new MeshStandardMaterial({ color: 0x2fa9c4, roughness: 0.06, metalness: 0.1, emissive: 0x05303a });
+    group.add(new Mesh(pool.build(), water));
+  }
+  return group;
+}
+
 export function createFlameTowers(
   towers: LandmarkData['flameTowers'],
+  podium: LandmarkData['flamePodium'],
   terrain: Terrain,
 ): { group: Group; footprints: Footprint[] } {
   const group = new Group();
@@ -331,5 +439,7 @@ export function createFlameTowers(
     group.add(mesh);
     footprints.push(footprintFromRing(rings[i]));
   });
+  group.add(createPodium(podium, terrain, middle));
+  footprints.push(footprintFromRing(toV2(podium.ring)));
   return { group, footprints };
 }

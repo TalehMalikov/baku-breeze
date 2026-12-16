@@ -9,7 +9,7 @@ export interface HudState {
   locked: boolean;
 }
 
-const MODE_KEYS = 'Tab next mode (1 walk · 2 bike · 3 car · 4 fly)';
+const MODE_KEYS = 'Tab next mode (1 walk · 2 bike · 3 car · 4 fly) · Go to menu top left';
 
 /** A small, quiet overlay: current mode, speed, and the controls. */
 export class Hud {
@@ -51,7 +51,7 @@ export class Hud {
       walk: 'WASD move · Shift run · Space jump',
       bike: `W/S pedal and brake · A/D steer · Shift sprint · Space brake · V ${s.firstPerson ? 'chase view' : 'first person'}`,
       car: `W/S drive and reverse · A/D steer · Shift boost · Space handbrake · V ${s.firstPerson ? 'chase view' : 'first person'}`,
-      fly: 'WASD move · E/Q up/down · Shift faster · wheel speed',
+      fly: 'WASD or arrows move · E/Q up/down · Shift 4x faster · wheel sets speed · faster the higher you fly',
     }[s.mode];
     const hint = `${look} · ${controls} · ${MODE_KEYS}`;
 

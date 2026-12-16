@@ -16,9 +16,9 @@ Every outside asset used in Baku Breeze, with its source and license.
   - Underlying data around Baku: SRTM (and, at coarser levels, GMTED2010), U.S. government works in the public domain. USGS asks for credit: "SRTM data courtesy of the U.S. Geological Survey". Shown in the app as "terrain: SRTM, courtesy of the U.S. Geological Survey".
   - Also credited as a courtesy: Terrain Tiles was accessed in December 2026 from https://registry.opendata.aws/terrain-tiles.
 
-## Vehicles, rider and trees
+## Vehicles, people and trees
 
-The car, the bike and its rider (`src/player/models/`) are modeled in code, as are the trees (`src/world/trees.ts`, `src/world/treeCrowns.ts`). Their leaf textures and the number plate are painted on a canvas at startup. No outside models, textures, or photos are used.
+The car, the bike and its rider (`src/player/models/`) are modeled in code, as are the traffic cars (`src/world/traffic.ts`, from the same car model), the pedestrians (`src/world/pedestrians.ts`) and the trees (`src/world/trees.ts`, `src/world/treeCrowns.ts`). Their leaf textures and the number plate are painted on a canvas at startup. No outside models, textures, or photos are used.
 
 ## Landmarks
 

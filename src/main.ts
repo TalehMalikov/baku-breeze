@@ -33,6 +33,8 @@ import { createStreetFurniture, updateStreetFurniture } from './world/streetFurn
 import { updateRooftops } from './world/rooftops';
 import { updateSea } from './world/sea';
 import { createTrees, updateTrees } from './world/trees';
+import { Traffic } from './world/traffic';
+import { Pedestrians } from './world/pedestrians';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
@@ -99,6 +101,9 @@ try {
 const city = createCity(data, terrain, landmarks);
 scene.add(city.group);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
+const traffic = new Traffic(data, terrain);
+const pedestrians = new Pedestrians(data, terrain);
+scene.add(traffic.group, pedestrians.group);
 hud.setStatus(null);
 
 const input = new Input(renderer.domElement);
@@ -123,9 +128,10 @@ new PlacesMenu((place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, 
 const viewLink = new ViewLink(player, () => timePanel.value);
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, pedestrians } });
 
 const lookDir = new Vector3();
+const playerSpot = new Vector3();
 const timer = new Timer();
 timer.connect(document);
 
@@ -152,6 +158,8 @@ renderer.setAnimationLoop((timestamp) => {
   lighting.atmosphere.update(timer.getElapsed(), camera.position);
   updateLandmarks(timer.getElapsed());
   updateTrees(camera, altitude);
+  traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);
+  pedestrians.update(dt, camera);
   updateStreetFurniture(camera, altitude, timer.getElapsed());
   updateSea(timer.getElapsed());
   updateRooftops(camera, altitude);

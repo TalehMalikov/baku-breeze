@@ -1,0 +1,543 @@
+import {
+  Color,
+  Euler,
+  Frustum,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  Quaternion,
+  Sphere,
+  Vector3,
+  type BufferGeometry,
+  type Camera,
+  type Material,
+} from 'three';
+import { laneCount, type CityData } from '../data/cityData';
+import { createTrafficCarGeometry } from '../player/models/car';
+import { InstanceRing } from '../render/instanceRing';
+import { cityLightUniforms, patchMaterial } from '../render/patches';
+import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
+import type { Terrain } from './terrain';
+
+/** Cruising speed (m/s) and how many cars a class gets per meter, relative to the others. */
+const CLASSES: Record<string, { speed: number; weight: number }> = {
+  trunk: { speed: 17, weight: 4 },
+  trunk_link: { speed: 11, weight: 1.5 },
+  primary: { speed: 14, weight: 3 },
+  primary_link: { speed: 10, weight: 1.5 },
+  secondary: { speed: 12, weight: 2 },
+  secondary_link: { speed: 9, weight: 1 },
+  tertiary: { speed: 10, weight: 1.5 },
+  tertiary_link: { speed: 8, weight: 1 },
+  residential: { speed: 7.5, weight: 0.5 },
+  unclassified: { speed: 7, weight: 0.5 },
+  living_street: { speed: 4, weight: 0.15 },
+};
+
+const COUNT = 600;
+const LIVE = 1300; // meters from the camera beyond which a car is moved somewhere closer
+const SPAWN_MIN = 250; // respawned cars appear on stretches this far away or more...
+const SPAWN_MAX = 1100; // ...and no further than this
+const NEAR = 115; // closer than this a car uses the detailed mesh...
+const MIDDLE = 300; // ...closer than this the simpler one, and beyond it a few blocks
+const CAR_LENGTH = 4.6;
+const JUNCTION_ZONE = 14; // meters before a junction where a car asks to cross it
+const GIVE_UP = 7; // seconds a car waits at a junction before going anyway
+
+// Intelligent driver model.
+const ACCEL = 1.8;
+const BRAKE = 2.6;
+const MIN_GAP = 2.2;
+const HEADWAY = 1.3;
+
+/** Baku's car colors: lots of white, black and silver, some dark blue, red and beige, and the odd aubergine London-style cab. */
+const PALETTE: [string, number][] = [
+  ['#e9eaeb', 26],
+  ['#101113', 16],
+  ['#9ea3a8', 14],
+  ['#5d6166', 10],
+  ['#1d2a44', 7],
+  ['#7d1317', 5],
+  ['#c9b99a', 5],
+  ['#2b3a2c', 2],
+  ['#4a2a4f', 4],
+];
+
+interface Car {
+  lane: number;
+  sub: number;
+  s: number;
+  seg: number;
+  v: number;
+  factor: number;
+  next: number;
+  claimed: number;
+  claimLane: number;
+  wait: number;
+  color: Color;
+  x: number;
+  z: number;
+  y: number;
+  heading: number;
+  pitch: number;
+}
+
+/** Where the lanes run, meters right of the lane's line: as many as the markings show. */
+function laneOffsets(lane: Lane): number[] {
+  const h = lane.half;
+  const n = laneCount(h, lane.oneway);
+  if (lane.oneway) return Array.from({ length: n }, (_, k) => -h + ((k + 0.5) * 2 * h) / n + lane.shift);
+  return Array.from({ length: n }, (_, k) => Math.max(((k + 0.5) * h) / n, 0.95));
+}
+
+/** Lamps that glow brighter after dark: emissive scaled from `day` to `night`. */
+function nightGlow(material: Material, day: number, night: number): void {
+  patchMaterial(material, `night-glow-${day}-${night}`, (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix( ${day.toFixed(2)}, ${night.toFixed(2)}, clamp( cityLights / 0.7, 0.0, 1.0 ) );`,
+      );
+  });
+}
+
+/** Only the paint takes the instance color. */
+function untinted(material: Material): Material {
+  patchMaterial(material, 'no-instance-color', (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '');
+  });
+  return material;
+}
+
+function createMaterials(): Material[] {
+  const paint = new MeshPhysicalMaterial({ color: '#ffffff', metalness: 0.25, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 });
+  const glass = new MeshPhysicalMaterial({ color: '#0b1015', metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03 });
+  const trim = new MeshStandardMaterial({ color: '#141516', roughness: 0.6 });
+  const lens = new MeshStandardMaterial({ color: '#22272d', metalness: 0.6, roughness: 0.15, emissive: '#fff1d6', emissiveIntensity: 1 });
+  nightGlow(lens, 0, 2.2);
+  const tail = new MeshStandardMaterial({ color: '#5e0a0a', emissive: '#c4120e', emissiveIntensity: 1, roughness: 0.15 });
+  nightGlow(tail, 0.6, 2.2);
+  const chrome = new MeshStandardMaterial({ color: '#c9cdd1', metalness: 1, roughness: 0.2 });
+  const plate = new MeshStandardMaterial({ color: '#e6e6e0', roughness: 0.5 });
+  const lamp = new MeshStandardMaterial({ color: '#ffffff', emissive: '#fff6e6', emissiveIntensity: 1, roughness: 0.2 });
+  nightGlow(lamp, 1.6, 4);
+  return [paint, ...[glass, trim, lens, tail, chrome, plate, lamp].map(untinted)];
+}
+
+function pickColor(rand: number): Color {
+  const total = PALETTE.reduce((t, [, w]) => t + w, 0);
+  let r = rand * total;
+  for (const [hex, w] of PALETTE) {
+    if ((r -= w) <= 0) return new Color(hex);
+  }
+  return new Color(PALETTE[0][0]);
+}
+
+/** One level of detail: an instanced mesh whose matrices and colors are rewritten every frame. */
+class CarLayer {
+  readonly mesh: InstancedMesh;
+  private readonly matrices = new InstanceRing(COUNT, 16);
+  private readonly colors = new InstanceRing(COUNT, 3);
+  count = 0;
+
+  constructor(geometry: BufferGeometry, materials: Material[], name: string, shadows: boolean) {
+    this.mesh = new InstancedMesh(geometry, materials, COUNT);
+    this.mesh.instanceMatrix = this.matrices.current;
+    this.mesh.instanceColor = this.colors.current;
+    this.mesh.frustumCulled = false; // cars are culled one by one
+    this.mesh.castShadow = shadows;
+    this.mesh.receiveShadow = true;
+    this.mesh.count = 0;
+    this.mesh.name = name;
+  }
+
+  add(matrix: Matrix4, color: Color): void {
+    matrix.toArray(this.matrices.array, this.count * 16);
+    color.toArray(this.colors.array, this.count * 3);
+    this.count++;
+  }
+
+  finish(): void {
+    this.mesh.count = this.count;
+    this.mesh.instanceMatrix = this.matrices.advance(this.count);
+    this.mesh.instanceColor = this.colors.advance(this.count);
+    this.count = 0;
+  }
+}
+
+/**
+ * City traffic: cars that follow the road network, keep to the right in
+ * marked lanes, respect one-way streets, keep their distance, slow for turns
+ * and take turns crossing junctions. They live around the camera; cars that
+ * fall too far behind reappear on roads ahead.
+ */
+export class Traffic {
+  readonly group = new Group();
+  private readonly lanes: Lane[];
+  private readonly offsets: number[][];
+  private readonly speeds: Float32Array;
+  private readonly weights: Float32Array;
+  private readonly degree: Int32Array;
+  /** Per lane: start direction x, z, end direction x, z. */
+  private readonly dirs: Float32Array;
+  private readonly cars: Car[] = [];
+  private readonly mid: CarLayer;
+  private readonly low: CarLayer;
+  private readonly far: CarLayer;
+
+  // Per-lane chains of the cars on it, rebuilt every frame.
+  private readonly head: Int32Array;
+  private readonly chain = new Int32Array(COUNT);
+  private readonly chainLane = new Int32Array(COUNT).fill(-1);
+
+  // Junction crossing: how many cars hold each node, from which lane, since when.
+  private readonly hold: Int16Array;
+  private readonly holdLane: Int32Array;
+  private readonly holdSince: Float32Array;
+
+  private readonly spawnLanes: number[] = [];
+  private readonly spawnCum: number[] = [];
+  private spawnAge = Infinity;
+  private time = 0;
+  private gap = Infinity;
+  private leadSpeed = 0;
+
+  private readonly frustum = new Frustum();
+  private readonly sphere = new Sphere();
+  private readonly projScreen = new Matrix4();
+  private readonly matrix = new Matrix4();
+  private readonly quat = new Quaternion();
+  private readonly euler = new Euler(0, 0, 0, 'YXZ');
+  private readonly pos = new Vector3();
+  private readonly one = new Vector3(1, 1, 1);
+  private readonly sample = { x: 0, z: 0, dx: 0, dz: 0 };
+
+  constructor(
+    data: CityData,
+    private readonly terrain: Terrain,
+  ) {
+    const network = buildNetwork(data, new Set(Object.keys(CLASSES)), true);
+    this.lanes = network.lanes;
+    this.degree = network.degree;
+    this.offsets = this.lanes.map(laneOffsets);
+    this.speeds = Float32Array.from(this.lanes, (l) => CLASSES[data.roadClasses[l.cls]].speed);
+    this.weights = Float32Array.from(this.lanes, (l, i) => CLASSES[data.roadClasses[l.cls]].weight * this.offsets[i].length);
+    this.dirs = new Float32Array(this.lanes.length * 4);
+    this.lanes.forEach((l, i) => this.dirs.set([...laneDirection(l, false), ...laneDirection(l, true)], i * 4));
+    this.head = new Int32Array(this.lanes.length).fill(-1);
+    const nodes = this.degree.length;
+    this.hold = new Int16Array(nodes);
+    this.holdLane = new Int32Array(nodes).fill(-1);
+    this.holdSince = new Float32Array(nodes);
+
+    const materials = createMaterials();
+    this.mid = new CarLayer(createTrafficCarGeometry('mid'), materials, 'traffic-near', true);
+    this.low = new CarLayer(createTrafficCarGeometry('low'), materials, 'traffic-middle', false);
+    this.far = new CarLayer(createTrafficCarGeometry('far'), materials, 'traffic-far', false);
+    this.group.add(this.mid.mesh, this.low.mesh, this.far.mesh);
+    this.group.name = 'traffic';
+  }
+
+  private refreshSpawnLanes(cx: number, cz: number, min: number, max: number): void {
+    this.spawnLanes.length = 0;
+    this.spawnCum.length = 0;
+    let total = 0;
+    this.lanes.forEach((lane, i) => {
+      const d = Math.hypot(lane.mx - cx, lane.mz - cz);
+      if (d < min || d > max || lane.length < 8) return;
+      total += this.weights[i] * lane.length;
+      this.spawnLanes.push(i);
+      this.spawnCum.push(total);
+    });
+  }
+
+  private randomLane(): number {
+    const cum = this.spawnCum;
+    if (!cum.length) return -1;
+    const r = Math.random() * cum[cum.length - 1];
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (cum[m] < r) lo = m + 1;
+      else hi = m;
+    }
+    return this.spawnLanes[lo];
+  }
+
+  /** Puts a car on a random free spot of a spawnable lane. */
+  private place(car: Car): boolean {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const lane = this.randomLane();
+      if (lane < 0) return false;
+      const l = this.lanes[lane];
+      const sub = Math.floor(Math.random() * this.offsets[lane].length);
+      const s = Math.random() * l.length;
+      if (this.cars.some((o) => o !== car && o.lane === lane && o.sub === sub && Math.abs(o.s - s) < CAR_LENGTH * 2.5)) continue;
+      this.release(car);
+      car.lane = lane;
+      car.sub = sub;
+      car.s = s;
+      car.seg = 0;
+      car.v = this.speeds[lane] * car.factor * 0.8;
+      car.next = -1;
+      car.wait = 0;
+      car.seg = sampleLane(l, s, this.offsets[lane][sub], 0, this.sample);
+      car.x = this.sample.x;
+      car.z = this.sample.z;
+      car.heading = Math.atan2(-this.sample.dx, -this.sample.dz);
+      car.y = this.terrain.heightAt(car.x, car.z);
+      car.pitch = 0;
+      return true;
+    }
+    return false;
+  }
+
+  private release(car: Car): void {
+    if (car.claimed >= 0 && this.hold[car.claimed] > 0) this.hold[car.claimed]--;
+    car.claimed = -1;
+  }
+
+  /** Asks to cross the junction at the end of the car's lane. */
+  private claim(car: Car, node: number): boolean {
+    if (car.claimed === node) return true;
+    const free = this.hold[node] === 0;
+    const sameFlow = this.holdLane[node] === car.lane && this.time - this.holdSince[node] < 6;
+    if (!free && !sameFlow && car.wait < GIVE_UP) return false;
+    this.release(car);
+    if (free) {
+      this.holdLane[node] = car.lane;
+      this.holdSince[node] = this.time;
+    }
+    this.hold[node]++;
+    car.claimed = node;
+    car.claimLane = car.lane;
+    return true;
+  }
+
+  /** A lane to turn into at the end of `lane`: mostly straight on, and onto bigger roads. */
+  private chooseNext(lane: number): number {
+    const l = this.lanes[lane];
+    if (!l.next.length) return -1;
+    if (l.next.length === 1) return l.next[0];
+    const d = this.dirs;
+    let total = 0;
+    const w = l.next.map((j) => {
+      const straight = d[lane * 4 + 2] * d[j * 4] + d[lane * 4 + 3] * d[j * 4 + 1];
+      const weight = this.weights[j] * (straight > 0.8 ? 3 : straight > -0.3 ? 1 : 0.15);
+      total += weight;
+      return weight;
+    });
+    let r = Math.random() * total;
+    for (let k = 0; k < w.length; k++) if ((r -= w[k]) <= 0) return l.next[k];
+    return l.next[l.next.length - 1];
+  }
+
+  /** The highest speed at which a car can still slow down for the turn at the end of its lane. */
+  private turnLimit(car: Car, toEnd: number): number {
+    if (car.next < 0) return Math.sqrt(2 * BRAKE * Math.max(toEnd - 2, 0));
+    const d = this.dirs;
+    const dot = d[car.lane * 4 + 2] * d[car.next * 4] + d[car.lane * 4 + 3] * d[car.next * 4 + 1];
+    const angle = Math.acos(Math.min(Math.max(dot, -1), 1));
+    const vTurn = Math.max(3.5, 9 / Math.max(angle, 0.01));
+    return Math.sqrt(vTurn * vTurn + 2 * BRAKE * Math.max(toEnd - 3, 0));
+  }
+
+  /** The car ahead in the same lane, or just past the junction in the lane it is turning into: gap and speed. */
+  private leader(i: number, car: Car): void {
+    let gap = Infinity;
+    let speed = 0;
+    for (let j = this.head[car.lane]; j >= 0; j = this.chain[j]) {
+      if (j === i) continue;
+      const o = this.cars[j];
+      if (o.sub !== car.sub || o.s <= car.s) continue;
+      const g = o.s - car.s - CAR_LENGTH;
+      if (g < gap) {
+        gap = g;
+        speed = o.v;
+      }
+    }
+    if (gap === Infinity && car.next >= 0) {
+      const toEnd = this.lanes[car.lane].length - car.s;
+      const sub = Math.min(car.sub, this.offsets[car.next].length - 1);
+      for (let j = this.head[car.next]; j >= 0; j = this.chain[j]) {
+        const o = this.cars[j];
+        if (o.sub !== sub) continue;
+        const g = toEnd + o.s - CAR_LENGTH;
+        if (g < gap) {
+          gap = g;
+          speed = o.v;
+        }
+      }
+    }
+    this.gap = gap;
+    this.leadSpeed = speed;
+  }
+
+  update(dt: number, camera: Camera, obstacle: Vector3 | null): void {
+    if (dt <= 0) return;
+    this.time += dt;
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    const altitude = camera.position.y - this.terrain.heightAt(cx, cz);
+
+    if (!this.cars.length) {
+      this.refreshSpawnLanes(cx, cz, 0, SPAWN_MAX);
+      for (let i = 0; i < COUNT; i++) {
+        const car: Car = {
+          lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: 0.85 + Math.random() * 0.25, next: -1, claimed: -1, claimLane: -1, wait: 0,
+          color: pickColor(Math.random()), x: 0, z: 0, y: 0, heading: 0, pitch: 0,
+        };
+        this.cars.push(car);
+        if (!this.place(car)) car.lane = -1;
+      }
+      this.spawnAge = 0;
+    }
+    if ((this.spawnAge += dt) > 1) {
+      this.refreshSpawnLanes(cx, cz, SPAWN_MIN, SPAWN_MAX);
+      this.spawnAge = 0;
+    }
+
+    // Who is on which lane.
+    for (let i = 0; i < COUNT; i++) if (this.chainLane[i] >= 0) this.head[this.chainLane[i]] = -1;
+    for (let i = 0; i < COUNT; i++) {
+      const lane = this.cars[i].lane;
+      this.chainLane[i] = lane;
+      if (lane < 0) continue;
+      this.chain[i] = this.head[lane];
+      this.head[lane] = i;
+    }
+
+    const smooth = 1 - Math.exp(-5 * dt);
+    const turn = 1 - Math.exp(-9 * dt);
+    for (let i = 0; i < COUNT; i++) {
+      const car = this.cars[i];
+      if (car.lane < 0) {
+        if (!this.place(car)) continue;
+      }
+      if (Math.hypot(car.x - cx, car.z - cz) > LIVE && !this.place(car)) continue;
+
+      let lane = this.lanes[car.lane];
+      if (car.next < 0) car.next = this.chooseNext(car.lane);
+      const toEnd = lane.length - car.s;
+      this.leader(i, car);
+      let gap = this.gap;
+      let leadSpeed = this.leadSpeed;
+
+      // Wait at the stop line until the junction ahead is clear.
+      if (toEnd < JUNCTION_ZONE && this.degree[lane.to] > 2) {
+        if (car.claimed >= 0 && car.claimed !== lane.to && car.lane !== car.claimLane) this.release(car);
+        if (!this.claim(car, lane.to)) {
+          car.wait += dt;
+          const stop = toEnd - 2.5;
+          if (stop < gap) {
+            gap = Math.max(stop, 0.1);
+            leadSpeed = 0;
+          }
+        } else car.wait = 0;
+      }
+
+      // Give way to the player when they're in the road ahead.
+      if (obstacle) {
+        const ox = obstacle.x - car.x;
+        const oz = obstacle.z - car.z;
+        const fx = -Math.sin(car.heading);
+        const fz = -Math.cos(car.heading);
+        const ahead = ox * fx + oz * fz;
+        const side = Math.abs(ox * fz - oz * fx);
+        if (ahead > 0 && ahead < 40 && side < 1.8 && ahead - CAR_LENGTH < gap) {
+          gap = Math.max(ahead - CAR_LENGTH, 0.1);
+          leadSpeed = 0;
+        }
+      }
+
+      const v0 = Math.max(Math.min(this.speeds[car.lane] * car.factor, this.turnLimit(car, toEnd)), 0.5);
+      const v = car.v;
+      const sStar = MIN_GAP + v * HEADWAY + (v * (v - leadSpeed)) / (2 * Math.sqrt(ACCEL * BRAKE));
+      const free = 1 - (v / v0) ** 4;
+      const interact = gap === Infinity ? 0 : (Math.max(sStar, 0) / Math.max(gap, 0.1)) ** 2;
+      const acc = Math.min(Math.max(ACCEL * (free - interact), -9), ACCEL);
+      car.v = Math.max(v + acc * dt, 0);
+      car.s += car.v * dt;
+
+      // On into the next lane.
+      while (car.s > lane.length) {
+        // A one-way street that just ends (mostly at the edge of the map): start over somewhere else.
+        if (car.next < 0) {
+          if (!this.place(car)) car.v = 0;
+          lane = this.lanes[car.lane];
+          break;
+        }
+        car.s -= lane.length;
+        const prevOffset = this.offsets[car.lane][car.sub];
+        car.lane = car.next;
+        lane = this.lanes[car.lane];
+        const offs = this.offsets[car.lane];
+        // Keep to the closest lane, with the odd lane change.
+        let best = 0;
+        for (let k = 1; k < offs.length; k++) if (Math.abs(offs[k] - prevOffset) < Math.abs(offs[best] - prevOffset)) best = k;
+        if (offs.length > 1 && Math.random() < 0.15) best = Math.min(Math.max(best + (Math.random() < 0.5 ? -1 : 1), 0), offs.length - 1);
+        car.sub = best;
+        car.seg = 0;
+        car.next = this.chooseNext(car.lane);
+      }
+      if (car.claimed >= 0 && car.lane !== car.claimLane && car.s > 6) this.release(car);
+
+      // Ease toward the lane so corners and lane changes are rounded off.
+      car.seg = sampleLane(lane, car.s, this.offsets[car.lane][car.sub], car.seg, this.sample);
+      const px = car.x;
+      const pz = car.z;
+      car.x += (this.sample.x - car.x) * smooth;
+      car.z += (this.sample.z - car.z) * smooth;
+      const mx = car.x - px;
+      const mz = car.z - pz;
+      if (mx * mx + mz * mz > 1e-6) {
+        let d = Math.atan2(-mx, -mz) - car.heading;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        car.heading += d * turn;
+      }
+    }
+
+    this.draw(camera, altitude);
+  }
+
+  private draw(camera: Camera, altitude: number): void {
+    camera.updateMatrixWorld();
+    this.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projScreen);
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    const near = NEAR + altitude * 0.5;
+    const middle = MIDDLE + altitude * 0.5;
+    for (const car of this.cars) {
+      if (car.lane < 0) continue;
+      const d = Math.hypot(car.x - cx, car.z - cz);
+      const fx = -Math.sin(car.heading);
+      const fz = -Math.cos(car.heading);
+      if (d < near) {
+        const front = this.terrain.heightAt(car.x + fx * 1.3, car.z + fz * 1.3);
+        const back = this.terrain.heightAt(car.x - fx * 1.3, car.z - fz * 1.3);
+        car.y = (front + back) / 2;
+        car.pitch = Math.atan2(front - back, 2.6);
+      } else {
+        car.y = this.terrain.heightAt(car.x, car.z);
+        car.pitch = 0;
+      }
+      this.sphere.center.set(car.x, car.y + 0.8, car.z);
+      this.sphere.radius = 2.6;
+      if (!this.frustum.intersectsSphere(this.sphere)) continue;
+      this.euler.set(car.pitch, car.heading, 0);
+      this.quat.setFromEuler(this.euler);
+      this.pos.set(car.x, car.y, car.z);
+      this.matrix.compose(this.pos, this.quat, this.one);
+      (d < near ? this.mid : d < middle ? this.low : this.far).add(this.matrix, car.color);
+    }
+    this.mid.finish();
+    this.low.finish();
+    this.far.finish();
+  }
+}

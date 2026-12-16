@@ -14,7 +14,7 @@ import { CITY_BOUNDS, ORIGIN, project } from '../../src/data/geo.ts';
 import { processBuildings } from './buildings.ts';
 import { CONTEXT, OUT_DIR, RAW_DIR } from './config.ts';
 import { cleanRing, joinWays, signedArea, simplifyLine, simplifyRing, type Pt } from './geometry.ts';
-import { elementPolygons, orient, parseLength, toPts, type OsmElement, type OverpassResult, type PolyPts, type Tags } from './osm.ts';
+import { elementPolygons, orient, parseLength, toPts, type OsmElement, type OsmWay, type OverpassResult, type PolyPts, type Tags } from './osm.ts';
 import { OLD_CITY_ID, processLandmarks } from './landmarks.ts';
 import { infillOldCity } from './infill.ts';
 import { classifyBuildings } from './styles.ts';
@@ -32,6 +32,10 @@ const ROAD_WIDTH: Record<string, number> = {
   unclassified: 6, residential: 6, living_street: 5, service: 4, track: 3,
   pedestrian: 6, footway: 2.5, path: 2, cycleway: 2, bridleway: 2, steps: 3,
 };
+
+/** Width of one traffic lane, m: roads tagged with a lane count are this wide per lane. */
+const LANE_WIDTH = 3.3;
+const LANE_CLASSES = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'motorway_link', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link', 'unclassified', 'residential']);
 
 const GREEN = {
   leisure: new Set(['park', 'garden', 'playground', 'pitch', 'dog_park']),
@@ -68,14 +72,37 @@ function toStored(poly: PolyPts, tolerance = 0): Polygon | null {
 
 function processRoads(elements: OsmElement[], classes: string[]): Road[] {
   const roads: Road[] = [];
+  const kept = (el: OsmElement): el is OsmElement & { type: 'way'; geometry: NonNullable<OsmWay['geometry']>; tags: Tags } => {
+    if (el.type !== 'way' || !el.tags?.highway || !el.geometry) return false;
+    const t = el.tags;
+    if (!(t.highway in ROAD_WIDTH)) return false; // skips raceway, proposed, construction, platform, ...
+    return !(t.area === 'yes' || t.tunnel === 'yes' || t.tunnel === 'building_passage' || t.indoor === 'yes');
+  };
+  // Nodes shared by two or more ways are junctions: simplification must keep
+  // them so traffic and pedestrians can find where streets and paths connect.
+  const uses = new Map<number, number>();
   for (const el of elements) {
-    if (el.type !== 'way' || !el.tags?.highway || !el.geometry) continue;
+    if (!kept(el)) continue;
+    for (const id of new Set(el.nodes ?? [])) uses.set(id, (uses.get(id) ?? 0) + 1);
+  }
+  for (const el of elements) {
+    if (!kept(el)) continue;
     const t = el.tags;
     const cls = t.highway;
-    if (!(cls in ROAD_WIDTH)) continue; // skips raceway, proposed, construction, platform, ...
-    if (t.area === 'yes' || t.tunnel === 'yes' || t.tunnel === 'building_passage' || t.indoor === 'yes') continue;
-    const width = Math.min(Math.max(parseLength(t.width) ?? ROAD_WIDTH[cls], 1), 40);
-    const pts = simplifyLine(toPts(el.geometry), 0.3);
+    const oneway = t.oneway === 'yes' || t.oneway === '1' || t.oneway === 'true' || t.junction === 'roundabout' || cls === 'motorway' ? 1 : t.oneway === '-1' ? -1 : 0;
+    const lanes = LANE_CLASSES.has(cls) ? Math.min(Number.parseInt(t.lanes ?? '', 10) || 0, oneway ? 6 : 8) : 0;
+    const width = Math.min(Math.max(parseLength(t.width) ?? (lanes ? lanes * LANE_WIDTH : ROAD_WIDTH[cls]), 1), 40);
+    const all = toPts(el.geometry);
+    const ids = el.nodes && el.nodes.length === all.length ? el.nodes : null;
+    // Simplify between junctions, so the junction points themselves survive.
+    const pts: Pt[] = [];
+    let start = 0;
+    for (let i = 1; i < all.length; i++) {
+      if (i < all.length - 1 && !(ids && (uses.get(ids[i]) ?? 0) > 1)) continue;
+      const piece = simplifyLine(all.slice(start, i + 1), 0.3);
+      pts.push(...(pts.length ? piece.slice(1) : piece));
+      start = i;
+    }
     const line: number[] = [];
     for (const [x, n] of pts) {
       const qx = Math.round(x * PRECISION);
@@ -86,10 +113,95 @@ function processRoads(elements: OsmElement[], classes: string[]): Road[] {
     if (line.length < 4) continue;
     let ci = classes.indexOf(cls);
     if (ci < 0) ci = classes.push(cls) - 1;
-    roads.push([ci, Math.round(width * PRECISION), line]);
+    roads.push(oneway ? [ci, Math.round(width * PRECISION), line, oneway] : [ci, Math.round(width * PRECISION), line]);
   }
+  fitDualCarriageways(roads);
   // Wide roads first so paths and crossings draw on top of them.
   return roads.sort((a, b) => b[1] - a[1]);
+}
+
+/**
+ * A dual carriageway is mapped as two one-way lines, often closer together
+ * than the roads are wide, so their surfaces would overlap and the opposing
+ * lanes cross. Each one is shifted sideways, away from its partner, until the
+ * two meet along the middle. The stored line keeps its junction points; the
+ * shift (to the right of the stored direction) is applied when drawing.
+ */
+function fitDualCarriageways(roads: Road[]): void {
+  interface Seg { r: number; ax: number; az: number; bx: number; bz: number; dx: number; dz: number }
+  const CELL = 300; // dm
+  const grid = new Map<string, Seg[]>();
+  const segsOf: Seg[][] = roads.map(() => []);
+  roads.forEach(([, , line, dir], r) => {
+    if (!dir) return;
+    for (let i = 0; i + 3 < line.length; i += 2) {
+      let [ax, az, bx, bz] = [line[i], line[i + 1], line[i + 2], line[i + 3]];
+      if (dir === -1) [ax, az, bx, bz] = [bx, bz, ax, az];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 1) continue;
+      const seg = { r, ax, az, bx, bz, dx: (bx - ax) / len, dz: (bz - az) / len };
+      segsOf[r].push(seg);
+      for (let cx = Math.floor(Math.min(ax, bx) / CELL); cx <= Math.floor(Math.max(ax, bx) / CELL); cx++) {
+        for (let cz = Math.floor(Math.min(az, bz) / CELL); cz <= Math.floor(Math.max(az, bz) / CELL); cz++) {
+          const key = `${cx},${cz}`;
+          const cell = grid.get(key);
+          if (cell) cell.push(seg);
+          else grid.set(key, [seg]);
+        }
+      }
+    }
+  });
+  const distance = (px: number, pz: number, o: Seg): number => {
+    const t = Math.max(0, Math.min(1, ((px - o.ax) * (o.bx - o.ax) + (pz - o.az) * (o.bz - o.az)) / ((o.bx - o.ax) ** 2 + (o.bz - o.az) ** 2)));
+    return Math.hypot(px - (o.ax + (o.bx - o.ax) * t), pz - (o.az + (o.bz - o.az) * t));
+  };
+  const shifts = roads.map(([, width, , dir], r) => {
+    const found: number[] = [];
+    let side = 0;
+    let samples = 0;
+    for (const s of segsOf[r]) {
+      const n = Math.max(1, Math.ceil(Math.hypot(s.bx - s.ax, s.bz - s.az) / 50));
+      for (let k = 0; k < n; k++) {
+        const px = s.ax + ((s.bx - s.ax) * (k + 0.5)) / n;
+        const pz = s.az + ((s.bz - s.az) * (k + 0.5)) / n;
+        samples++;
+        let best = Infinity;
+        let bestSide = 0;
+        const seen = new Set<Seg>();
+        for (let cx = Math.floor((px - width) / CELL); cx <= Math.floor((px + width) / CELL); cx++) {
+          for (let cz = Math.floor((pz - width) / CELL); cz <= Math.floor((pz + width) / CELL); cz++) {
+            for (const o of grid.get(`${cx},${cz}`) ?? []) {
+              if (o.r === r || seen.has(o) || s.dx * o.dx + s.dz * o.dz > -0.85) continue;
+              seen.add(o);
+              const d = distance(px, pz, o);
+              if (d < best) {
+                best = d;
+                // Which side of the direction of travel the partner is on: + right, - left.
+                bestSide = Math.sign(((o.ax + o.bx) / 2 - px) * -s.dz + ((o.az + o.bz) / 2 - pz) * s.dx);
+              }
+            }
+          }
+        }
+        if (best < width) {
+          found.push(best);
+          side += bestSide;
+        }
+      }
+    }
+    if (found.length < Math.max(3, samples * 0.3)) return 0;
+    found.sort((a, b) => a - b);
+    const gap = found[Math.floor(found.length / 2)];
+    // Away from the partner, in travel terms, then in terms of the stored point order.
+    const travel = (side > 0 ? -1 : 1) * Math.max(width / 2 - gap / 2, 0);
+    return Math.round(dir === -1 ? -travel : travel);
+  });
+  let shifted = 0;
+  roads.forEach((road, r) => {
+    if (!shifts[r]) return;
+    shifted++;
+    road[4] = shifts[r];
+  });
+  console.log(`  dual carriageways: ${shifted} one-way roads shifted away from their partner`);
 }
 
 function processAreas(elements: OsmElement[], coastline: OsmElement[]): { areas: Area[]; land: PolyPts[] } {

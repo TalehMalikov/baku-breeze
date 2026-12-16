@@ -13,6 +13,7 @@ export interface OsmWay {
   type: 'way';
   id: number;
   tags?: Tags;
+  nodes?: number[];
   geometry?: LatLonPt[];
 }
 

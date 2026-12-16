@@ -142,6 +142,14 @@ export class Player {
     return this.mode === 'walk' && this.running && this.speed > 1;
   }
 
+  /** Where the player is on the ground, for traffic to give way to; false while flying. */
+  groundPosition(out: Vector3): boolean {
+    if (this.mode === 'fly') return false;
+    const v = this.vehicle;
+    out.copy(v ? v.position : this.position);
+    return true;
+  }
+
   /** Where the player is on the ground (x, z) and which way they face, in any mode. */
   private groundSpot(): { x: number; z: number; heading: number } {
     const v = this.vehicle;

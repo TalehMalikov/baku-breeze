@@ -24,8 +24,22 @@ export type FacadeStyle = (typeof FACADE_STYLES)[number];
 /** [osmId, heightDm, minHeightDm, kindIndex, polygon, styleIndex] */
 export type Building = [number, number, number, number, Polygon, number];
 
-/** [classIndex, widthDm, polyline] */
-export type Road = [number, number, Ring];
+/**
+ * [classIndex, widthDm, polyline, oneway?, shiftDm?]: oneway is 1 along the
+ * polyline, -1 against it, absent for two-way. Junction points shared with
+ * other roads and paths are kept exactly, so the network can be rebuilt by
+ * matching them. One half of a dual carriageway is drawn shiftDm to the right
+ * of its polyline (in point order) so it meets the other half in the middle.
+ */
+export type Road = [number, number, Ring, (1 | -1)?, number?];
+
+/** Width of one traffic lane in meters; markings and traffic agree on lanes this way. */
+export const LANE_WIDTH = 3.3;
+
+/** Traffic lanes per direction on a road of half width `half`: all of them on a one-way road. */
+export function laneCount(half: number, oneway: boolean): number {
+  return Math.max(1, Math.floor(((oneway ? 2 : 1) * half) / LANE_WIDTH + 0.25));
+}
 
 export const AREA_KINDS = ['sea', 'water', 'green', 'plaza'] as const;
 export type AreaKind = (typeof AREA_KINDS)[number];

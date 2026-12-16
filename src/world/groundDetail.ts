@@ -1,4 +1,5 @@
 import { Vector4, type Material } from 'three';
+import { LANE_WIDTH } from '../data/cityData';
 import { bboxToWorld, CITY_AREAS } from '../data/geo';
 import { patchMaterial } from '../render/patches';
 
@@ -91,6 +92,7 @@ float gLine( float x, float hw, float w ) {
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
 float gKind = floor( vSurface.x + 0.5 );
+bool gOneway = vSurface.x - gKind > 0.1; // one-way roads carry kind + 0.25
 vec2 gp = vGroundXZ;
 vec2 gw = fwidth( gp );
 vec2 gRoad = vec2( vSurface.y, vSurface.z * vSurface.w ); // meters along, meters across (left +)
@@ -109,17 +111,26 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 	float across = abs( gRoad.y );
 	if ( gKind == 1.0 && half_ >= 3.0 ) {
 		float paint = 0.0;
-		// Centre line: dashed on ordinary streets, double solid on wide avenues.
-		if ( half_ < 6.0 ) {
-			float dash = step( 0.5, fract( gRoad.x / 9.0 ) );
-			paint = gLine( gRoad.y, 0.06, grw.y ) * mix( dash, 0.5, clamp( grw.x * 0.5, 0.0, 1.0 ) );
+		// Lanes as many as fit (the same count traffic uses), dashed lines between them.
+		float lanes = max( 1.0, floor( ( gOneway ? 2.0 : 1.0 ) * half_ / ${LANE_WIDTH.toFixed(2)} + 0.25 ) );
+		float dash6 = mix( step( 0.5, fract( gRoad.x / 6.0 ) ), 0.5, clamp( grw.x * 0.4, 0.0, 1.0 ) );
+		float laneW;
+		float pos;
+		if ( gOneway ) {
+			laneW = 2.0 * half_ / lanes;
+			pos = gRoad.y + half_;
 		} else {
-			paint = max( paint, max( gLine( gRoad.y - 0.15, 0.06, grw.y ), gLine( gRoad.y + 0.15, 0.06, grw.y ) ) );
-			// Lane lines, dashed.
-			float lane = half_ / 2.0;
-			float dash = step( 0.5, fract( gRoad.x / 6.0 ) );
-			paint = max( paint, gLine( across - lane, 0.05, grw.y ) * mix( dash, 0.5, clamp( grw.x * 0.4, 0.0, 1.0 ) ) );
+			// Centre line: dashed with one lane each way, double solid with more.
+			if ( lanes < 1.5 ) {
+				paint = gLine( gRoad.y, 0.06, grw.y ) * mix( step( 0.5, fract( gRoad.x / 9.0 ) ), 0.5, clamp( grw.x * 0.5, 0.0, 1.0 ) );
+			} else {
+				paint = max( gLine( gRoad.y - 0.15, 0.06, grw.y ), gLine( gRoad.y + 0.15, 0.06, grw.y ) );
+			}
+			laneW = half_ / lanes;
+			pos = across;
 		}
+		float k = floor( pos / laneW + 0.5 );
+		if ( k > 0.5 && k < lanes - 0.5 ) paint = max( paint, gLine( pos - k * laneW, 0.05, grw.y ) * dash6 );
 		// Edge lines.
 		paint = max( paint, gLine( across - ( half_ - 0.45 ), 0.05, grw.y ) );
 		gc = mix( gc, vec3( 0.55, 0.55, 0.52 ) * ( 0.8 + 0.2 * gFine ), paint * 0.85 );

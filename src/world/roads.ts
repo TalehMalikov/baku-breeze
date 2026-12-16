@@ -13,6 +13,7 @@ const SERVICE = new Color('#6a6c70');
 const FOOT_CLASSES = new Set(['footway', 'pedestrian', 'steps', 'path', 'cycleway', 'bridleway', 'living_street', 'track']);
 
 const STREET_GLOW = 0.005; // lamp light on the streets at night, before exposure
+const ONEWAY = 0.25; // added to a road's surface kind so the markings know it's one-way
 const MAX_MITER = 2.5; // limit on how far a sharp corner's miter may stick out, in half-widths
 
 function insideRing(x: number, z: number, ring: readonly number[]): boolean {
@@ -27,6 +28,33 @@ function insideRing(x: number, z: number, ring: readonly number[]): boolean {
   return hit;
 }
 
+/** A polyline moved sideways by `d` (to the right of its point order), mitered at the corners. */
+function offsetLine(line: readonly number[], d: number): number[] {
+  const n = line.length / 2;
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(i - 1, 0);
+    const b = Math.min(i + 1, n - 1);
+    let dx0 = line[i * 2] - line[a * 2];
+    let dz0 = line[i * 2 + 1] - line[a * 2 + 1];
+    let dx1 = line[b * 2] - line[i * 2];
+    let dz1 = line[b * 2 + 1] - line[i * 2 + 1];
+    const l0 = Math.hypot(dx0, dz0) || 1;
+    const l1 = Math.hypot(dx1, dz1) || 1;
+    [dx0, dz0, dx1, dz1] = [dx0 / l0, dz0 / l0, dx1 / l1, dz1 / l1];
+    if (i === 0) [dx0, dz0] = [dx1, dz1];
+    if (i === n - 1) [dx1, dz1] = [dx0, dz0];
+    let tx = dx0 + dx1;
+    let tz = dz0 + dz1;
+    const tl = Math.hypot(tx, tz) || 1;
+    tx /= tl;
+    tz /= tl;
+    const cos = Math.max(-tz * -dz1 + tx * dx1, 0.4);
+    out.push(line[i * 2] - (tz * d) / cos, line[i * 2 + 1] + (tx * d) / cos);
+  }
+  return out;
+}
+
 /**
  * Road centerlines as ribbons draped on the terrain, one mesh. Roads arrive widest first, so paths draw on top.
  * Streets inside the Old City ring (closed, flat x/z) are cobbled.
@@ -36,7 +64,8 @@ export function createRoads(data: CityData, terrain: Terrain, oldCity: readonly 
   const builder = new DrapeBuilder(terrain, DRAPE_LIFT, true);
   const edge: number[] = []; // left x, z, right x, z per centerline point
 
-  for (const [cls, widthDm, line] of data.roads) {
+  for (const [cls, widthDm, stored, oneway, shiftDm] of data.roads) {
+    const line = shiftDm ? offsetLine(stored, shiftDm) : stored;
     const name = data.roadClasses[cls];
     const color = FOOT_CLASSES.has(name) ? PAVING : name === 'service' ? SERVICE : ASPHALT;
     const half = (widthDm * s) / 2;
@@ -45,7 +74,7 @@ export function createRoads(data: CityData, terrain: Terrain, oldCity: readonly 
     const cobbled = oldCity !== null && insideRing(line[mid] * s, line[mid + 1] * s, oldCity);
     const kind = cobbled ? GROUND_KIND.cobbles : FOOT_CLASSES.has(name) ? GROUND_KIND.paving : name === 'service' ? GROUND_KIND.service : GROUND_KIND.asphalt;
     builder.setColor(color);
-    builder.setSurface(kind, half);
+    builder.setSurface(kind + (oneway ? ONEWAY : 0), half);
     edge.length = 0;
     let along = 0;
     let prevAlong = 0;

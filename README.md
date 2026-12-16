@@ -30,7 +30,12 @@ It covers the central Boulevard, Icherisheher (the Old City) with the Maiden Tow
 | Flame Towers | 40.3594 | 49.8267 |
 | Nizami Street | 40.3729 | 49.8404 |
 
-Later areas: Heydar Aliyev Center (40.3953, 49.8669), State Flag Square and Crystal Hall (around 40.344, 49.845).
+Two more boxes extend the map (M6):
+
+- **Bayil cape** `40.338, 49.832, 40.354, 49.857`: State Flag Square and Baku Crystal Hall.
+- **East seafront** `40.366, 49.848, 40.381, 49.869`: Port Baku and the Crescent development.
+
+Later areas: Heydar Aliyev Center (40.3953, 49.8669).
 
 ## Roadmap
 
@@ -42,7 +47,8 @@ Each milestone ends with something you can open in a browser, plus a pull reques
 - [x] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.
 - [x] **M4: Landmarks.** Flame Towers (with the LED fire facade at night), Maiden Tower, Old City walls and gates, Palace of the Shirvanshahs. Each one is sourced with a checked license or modeled, and listed in `CREDITS.md`.
 - [x] **M5: Baku-style detail.** Facade styles by area (Old City limestone, oil-boom mansions, Soviet blocks, modern glass), the Boulevard promenade, trees, lamps, benches, fountains.
-- [ ] **M6: Performance and growth.** Level of detail, tiling, and streaming, then expand past Area A.
+- [x] **M6: More landmarks.** The map grows past Area A to the Bayil cape and the east seafront. New hand-built landmarks: State Flag Square (the 195 m pole with a waving flag, the star-shaped museum), Baku Crystal Hall (faceted, with an LED show at night), the Crescent Hotel arch, Crescent City, the Port Baku Towers, and Highland Park with the Eternal Flame and Martyrs' Lane. The Flame Towers get a finer glass facade; the Old City's unmapped gaps fill with houses, and its mosques get domes and minarets.
+- [ ] **M7: Performance and growth.** Level of detail, tiling, and streaming, then expand further.
 
 Ideas for later: photoreal Gaussian-splat captures of hero spots, AI-generated facade textures, a GitHub Pages deploy, a desktop build.
 

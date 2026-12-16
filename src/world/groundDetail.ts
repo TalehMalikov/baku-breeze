@@ -1,5 +1,14 @@
-import type { Material } from 'three';
+import { Vector4, type Material } from 'three';
+import { bboxToWorld, CITY_AREAS } from '../data/geo';
 import { patchMaterial } from '../render/patches';
+
+/** The city's boxes in world x/z (minX, minZ, maxX, maxZ): paving inside them, soil far outside. */
+const cityRects = {
+  value: CITY_AREAS.map((b) => {
+    const r = bboxToWorld(b);
+    return new Vector4(r.minX, r.minZ, r.maxX, r.maxZ);
+  }),
+};
 
 /** Surface kinds carried by draped ground geometry (the `surface` attribute's x). */
 export const GROUND_KIND = {
@@ -25,6 +34,7 @@ export const GROUND_KIND = {
  */
 export function addGroundDetail(material: Material): void {
   patchMaterial(material, 'ground-detail', (shader) => {
+    shader.uniforms.cityRects = cityRects;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 surface;\nvarying vec4 vSurface;\nvarying vec2 vGroundXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;\nvGroundXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
@@ -34,6 +44,16 @@ export function addGroundDetail(material: Material): void {
         /* glsl */ `#include <common>
 varying vec4 vSurface;
 varying vec2 vGroundXZ;
+uniform vec4 cityRects[ ${CITY_AREAS.length} ];
+// Distance to the nearest of the city's boxes (0 inside one).
+float cityDistance( vec2 p ) {
+	float d = 1e9;
+	for ( int i = 0; i < ${CITY_AREAS.length}; i++ ) {
+		vec2 q = max( max( cityRects[ i ].xy - p, p - cityRects[ i ].zw ), 0.0 );
+		d = min( d, length( q ) );
+	}
+	return d;
+}
 float gHash( vec2 p ) {
 	vec3 q = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) );
 	q += dot( q, q.yzx + 33.33 );
@@ -152,7 +172,7 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 	paving = mix( paving * 0.7, paving, s.x );
 	vec3 soil = mix( vec3( 0.36, 0.3, 0.21 ), vec3( 0.44, 0.38, 0.27 ), gMid );
 	soil = mix( soil, vec3( 0.17, 0.17, 0.09 ), smoothstep( 0.55, 0.75, gNoise( gp * 0.02 + 1.7 ) * 0.7 + gMid * 0.3 ) * 0.7 );
-	float town = 1.0 - smoothstep( 1500.0, 2400.0, length( gp - vec2( -150.0, -80.0 ) ) );
+	float town = 1.0 - smoothstep( 250.0, 1100.0, cityDistance( gp ) );
 	gc = mix( soil, paving, town ) * ( 0.85 + 0.3 * gBig );
 	gRough = 0.9;
 }

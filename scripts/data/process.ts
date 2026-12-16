@@ -10,16 +10,17 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AREA_KINDS, type Area, type AreaKind, type Building, type CityData, type Polygon, type Road } from '../../src/data/cityData.ts';
-import { AREA_A, ORIGIN, project } from '../../src/data/geo.ts';
+import { CITY_BOUNDS, ORIGIN, project } from '../../src/data/geo.ts';
 import { processBuildings } from './buildings.ts';
 import { CONTEXT, OUT_DIR, RAW_DIR } from './config.ts';
 import { cleanRing, joinWays, signedArea, simplifyLine, simplifyRing, type Pt } from './geometry.ts';
 import { elementPolygons, orient, parseLength, toPts, type OsmElement, type OverpassResult, type PolyPts, type Tags } from './osm.ts';
 import { OLD_CITY_ID, processLandmarks } from './landmarks.ts';
+import { infillOldCity } from './infill.ts';
 import { classifyBuildings } from './styles.ts';
 import { processProps } from './props.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
-import { buildTerrain } from './terrain.ts';
+import { buildTerrain, type Flat } from './terrain.ts';
 
 const PRECISION = 10; // decimeters
 const SEA_EXTENSION = 15000; // meters past the sea context box
@@ -133,6 +134,35 @@ export async function processAll(): Promise<void> {
   const { buildings: raw, stats } = processBuildings(features.elements);
   const outline = extra?.elements.find((e) => e.id === OLD_CITY_ID);
   const oldCity = outline?.type === 'way' && outline.geometry ? toPts(outline.geometry).slice(0, -1) : null;
+
+  const roadClasses: string[] = [];
+  const roads = processRoads(features.elements, roadClasses);
+  const { areas, land } = processAreas(features.elements, coast.elements);
+  const landmarks = extra ? processLandmarks(features, extra) : null;
+
+  // Fill the Old City's unmapped gaps with houses (see infill.ts).
+  let infillCount = 0;
+  if (oldCity) {
+    const flatToPts = (flat: number[], scale = 1): Pt[] => {
+      const pts: Pt[] = [];
+      for (let i = 0; i < flat.length; i += 2) pts.push([flat[i] * scale, -flat[i + 1] * scale]);
+      return pts;
+    };
+    const infill = infillOldCity({
+      oldCity,
+      buildings: raw,
+      roads: roads.map(([, width, line]) => ({ width: width / PRECISION, pts: flatToPts(line, 1 / PRECISION) })),
+      open: areas.filter(([kind]) => AREA_KINDS[kind] !== 'sea').map(([, poly]) => flatToPts(poly[0], 1 / PRECISION)),
+      keepOut: landmarks
+        ? [
+            { ring: flatToPts(landmarks.palace.enclosure), margin: 1 },
+            { ring: flatToPts(landmarks.maidenTower.outline), margin: 8 },
+          ]
+        : [],
+    });
+    raw.push(...infill);
+    infillCount = infill.length;
+  }
   const { styles, counts } = classifyBuildings(raw, oldCity);
   const kinds: string[] = [];
   const buildings: Building[] = [];
@@ -144,9 +174,6 @@ export async function processAll(): Promise<void> {
     buildings.push([b.id, Math.round(b.height * PRECISION), Math.round(b.minHeight * PRECISION), ki, poly, styles[i]]);
   }
 
-  const roadClasses: string[] = [];
-  const roads = processRoads(features.elements, roadClasses);
-  const { areas, land } = processAreas(features.elements, coast.elements);
   const landStored = land.flatMap((poly) => {
     const stored = toStored(orient(poly), 0.3);
     return stored ? [stored] : [];
@@ -156,7 +183,7 @@ export async function processAll(): Promise<void> {
     version: 3,
     precision: PRECISION,
     origin: ORIGIN,
-    bbox: AREA_A,
+    bbox: CITY_BOUNDS,
     context: CONTEXT,
     generated: new Date().toISOString().slice(0, 10),
     kinds,
@@ -171,7 +198,8 @@ export async function processAll(): Promise<void> {
   await writeFile(file, json);
 
   console.log(`  buildings: ${buildings.length} (height tag ${stats.height}, levels ${stats.levels}, ` +
-    `neighborhood estimate ${stats.neighbors}, type estimate ${stats.type}; ${stats.hiddenOutlines} outlines replaced by parts)`);
+    `neighborhood estimate ${stats.neighbors}, type estimate ${stats.type}; ${stats.hiddenOutlines} outlines replaced by parts; ` +
+    `${infillCount} Old City infill houses)`);
   console.log(`  facade styles: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}${oldCity ? '' : ' (no Old City outline: run data:fetch)'}`);
   console.log(`  roads: ${roads.length}, areas: ${areas.length}, land polygons: ${landStored.length}`);
   console.log(`- wrote ${file} (${(json.length / 1024).toFixed(0)} KB)`);
@@ -187,13 +215,18 @@ export async function processAll(): Promise<void> {
     console.warn('- no data/raw/props-a.json; run npm run data:fetch for trees and street furniture');
   }
 
-  if (extra) {
-    const landmarks = processLandmarks(features, extra);
+  const flats: Flat[] = [];
+  if (landmarks) {
+    const platform: Pt[] = [];
+    for (let i = 0; i < landmarks.flagSquare.platform.length; i += 2) {
+      platform.push([landmarks.flagSquare.platform[i], -landmarks.flagSquare.platform[i + 1]]);
+    }
+    flats.push({ name: 'State Flag Square', ring: platform });
     const landmarksFile = join(OUT_DIR, 'landmarks-a.json');
     const landmarksJson = JSON.stringify(landmarks);
     await writeFile(landmarksFile, landmarksJson);
     const wall = landmarks.oldCityWall;
-    console.log(`  landmarks: ${landmarks.flameTowers.length} Flame Towers, Old City wall with ${wall.towers.length} towers and ` +
+    console.log(`  landmarks: ${landmarks.flameTowers.length} Flame Towers, ${landmarks.sculpted.length} skyline towers, ${landmarks.martyrsGraves.length / 3} graves on Martyrs' Lane, Old City wall with ${wall.towers.length} towers and ` +
       `${wall.openings.length} openings, ${landmarks.palace.buildings.length} palace buildings`);
     console.log(`- wrote ${landmarksFile} (${(landmarksJson.length / 1024).toFixed(0)} KB)`);
   } else {
@@ -211,6 +244,7 @@ export async function processAll(): Promise<void> {
       for (let i = 0; i < ring.length; i += 2) pts.push([ring[i] / PRECISION, -ring[i + 1] / PRECISION]);
       return pts;
     })),
+    flats,
   );
   const terrainFile = join(OUT_DIR, 'terrain-a.bin');
   await writeFile(terrainFile, terrain.bytes);

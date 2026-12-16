@@ -3,9 +3,13 @@ import type { LandmarkData } from '../../data/landmarkData';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
 import { createCityWalls } from './cityWalls';
+import { createCrystalHall, crystalUniforms } from './crystalHall';
+import { createFlagSquare, flagUniforms } from './flagSquare';
 import { createFlameTowers, ledUniforms } from './flameTowers';
+import { createHighlandPark, flameUniforms } from './highlandPark';
 import { createMaidenTower } from './maidenTower';
 import { createShirvanshahsPalace } from './shirvanshahs';
+import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
 
 /**
@@ -36,10 +40,26 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
   group.add(flame.group);
   footprints.push(...flame.footprints);
 
+  const skyline = createSkyline(data, terrain, limestone);
+  group.add(skyline.group);
+  footprints.push(...skyline.footprints);
+
+  for (const built of [
+    createFlagSquare(data.flagSquare, terrain),
+    createCrystalHall(data.crystalHall, terrain),
+    createHighlandPark(data, terrain),
+  ]) {
+    group.add(built.group);
+    footprints.push(...built.footprints);
+  }
+
   return { group, footprints };
 }
 
-/** Advances animated landmarks (the Flame Towers' LED show); `seconds` since the page loaded. */
+/** Advances animated landmarks (LED shows, the flag, the Eternal Flame); `seconds` since the page loaded. */
 export function updateLandmarks(seconds: number): void {
   ledUniforms.ledTime.value = seconds;
+  crystalUniforms.crystalTime.value = seconds;
+  flagUniforms.flagTime.value = seconds;
+  flameUniforms.flameTime.value = seconds;
 }

@@ -18,29 +18,33 @@ export const TERRAIN_ZOOM = 13; // about 15 m per pixel here; the underlying SRT
 
 const bbox = (b: BBox) => `${b.south},${b.west},${b.north},${b.east}`;
 
+/** Repeats each filter line (written with BB where the box goes) for every box; Overpass merges the results. */
+const each = (boxes: readonly BBox[], lines: string[]) => boxes.flatMap((b) => lines.map((l) => l.replace('BB', bbox(b)))).join('\n');
+
 /**
- * Buildings, roads, water and green areas inside a bounding box.
+ * Buildings, roads, water and green areas inside the city's boxes.
  * The Caspian is mapped as a huge natural=water relation (place=sea); it is
  * excluded here because the sea is built from the coastline instead.
  */
-export function featuresQuery(b: BBox): string {
-  const bb = bbox(b);
-  return `[out:json][timeout:180];
+export function featuresQuery(boxes: readonly BBox[]): string {
+  return `[out:json][timeout:240];
 (
-  way["building"](${bb});
-  relation["building"]["type"="multipolygon"](${bb});
-  way["building:part"](${bb});
-  relation["building:part"]["type"="multipolygon"](${bb});
-  way["highway"](${bb});
-  way["natural"="water"](${bb});
-  relation["natural"="water"]["place"!="sea"](${bb});
-  way["waterway"="riverbank"](${bb});
-  way["leisure"~"^(park|garden|playground|pitch|dog_park)$"](${bb});
-  relation["leisure"~"^(park|garden)$"](${bb});
-  way["landuse"~"^(grass|recreation_ground|forest|village_green|cemetery|meadow)$"](${bb});
-  way["natural"~"^(wood|scrub|grassland)$"](${bb});
-  way["place"="square"](${bb});
-  way["area:highway"](${bb});
+${each(boxes, [
+    'way["building"](BB);',
+    'relation["building"]["type"="multipolygon"](BB);',
+    'way["building:part"](BB);',
+    'relation["building:part"]["type"="multipolygon"](BB);',
+    'way["highway"](BB);',
+    'way["natural"="water"](BB);',
+    'relation["natural"="water"]["place"!="sea"](BB);',
+    'way["waterway"="riverbank"](BB);',
+    'way["leisure"~"^(park|garden|playground|pitch|dog_park)$"](BB);',
+    'relation["leisure"~"^(park|garden)$"](BB);',
+    'way["landuse"~"^(grass|recreation_ground|forest|village_green|cemetery|meadow)$"](BB);',
+    'way["natural"~"^(wood|scrub|grassland)$"](BB);',
+    'way["place"="square"](BB);',
+    'way["area:highway"](BB);',
+  ])}
 );
 out geom;`;
 }
@@ -57,8 +61,9 @@ export const OLD_CITY: BBox = { south: 40.362, west: 49.829, north: 40.37, east:
 
 /**
  * Features the hand-built landmarks need beyond the main query: the Old City
- * walls and gates, the outline of the Palace of the Shirvanshahs, and the Old
- * City outline (wikidata Q344569), which is drawn along the walls and their towers.
+ * walls and gates, the outline of the Palace of the Shirvanshahs, the Old
+ * City outline (wikidata Q344569), which is drawn along the walls and their
+ * towers, and the State Flag Square flagpole.
  */
 export function landmarksQuery(b: BBox): string {
   const bb = bbox(b);
@@ -72,6 +77,7 @@ export function landmarksQuery(b: BBox): string {
   nwr["defensive_works"](${bb});
   way["man_made"="tower"](${bb});
   wr["wikidata"="Q344569"](${bb});
+  node(2632141262); // the State Flag Square flagpole
 );
 out geom;`;
 }
@@ -80,16 +86,17 @@ out geom;`;
  * Street furniture and trees: single trees and tree rows, street lamps,
  * benches and fountains, for scattering props along streets and parks.
  */
-export function propsQuery(b: BBox): string {
-  const bb = bbox(b);
+export function propsQuery(boxes: readonly BBox[]): string {
   return `[out:json][timeout:120];
 (
-  node["natural"="tree"](${bb});
-  way["natural"="tree_row"](${bb});
-  node["highway"="street_lamp"](${bb});
-  node["amenity"~"^(bench|fountain|drinking_water)$"](${bb});
-  way["amenity"="fountain"](${bb});
-  node["leisure"="picnic_table"](${bb});
+${each(boxes, [
+    'node["natural"="tree"](BB);',
+    'way["natural"="tree_row"](BB);',
+    'node["highway"="street_lamp"](BB);',
+    'node["amenity"~"^(bench|fountain|drinking_water)$"](BB);',
+    'way["amenity"="fountain"](BB);',
+    'node["leisure"="picnic_table"](BB);',
+  ])}
 );
 out geom;`;
 }

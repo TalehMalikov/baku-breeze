@@ -9,7 +9,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AREA_A } from '../../src/data/geo.ts';
+import { CITY_AREAS } from '../../src/data/geo.ts';
 import { coastlineQuery, CONTEXT, featuresQuery, landmarksQuery, OLD_CITY, OVERPASS_URL, propsQuery, RAW_DIR } from './config.ts';
 import { processAll } from './process.ts';
 import { fetchTerrainTiles } from './terrain.ts';
@@ -53,9 +53,9 @@ async function download(name: string, query: string): Promise<void> {
 }
 
 await mkdir(RAW_DIR, { recursive: true });
-await download('area-a.json', featuresQuery(AREA_A));
+await download('area-a.json', featuresQuery(CITY_AREAS));
 await download('context-coastline.json', coastlineQuery(CONTEXT));
 await download('landmarks.json', landmarksQuery(OLD_CITY));
-await download('props-a.json', propsQuery(AREA_A));
+await download('props-a.json', propsQuery(CITY_AREAS));
 await fetchTerrainTiles(force);
 await processAll();

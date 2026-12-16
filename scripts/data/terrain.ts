@@ -11,7 +11,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AREA_A, bboxToWorld, project, unproject } from '../../src/data/geo.ts';
+import { bboxToWorld, CITY_BOUNDS, project, unproject } from '../../src/data/geo.ts';
 import { encodeTerrain } from '../../src/data/terrainData.ts';
 import { CONTEXT, RAW_DIR, TERRAIN_TILE_URL, TERRAIN_ZOOM } from './config.ts';
 import type { Pt } from './geometry.ts';
@@ -72,7 +72,7 @@ function axis(min: number, max: number, coreMin: number, coreMax: number): numbe
 
 function domain(): Domain {
   const ctx = bboxToWorld(CONTEXT);
-  const area = bboxToWorld(AREA_A);
+  const area = bboxToWorld(CITY_BOUNDS);
   const xs = axis(ctx.minX - DOMAIN_MARGIN, ctx.maxX + DOMAIN_MARGIN, area.minX - CORE_MARGIN, area.maxX + CORE_MARGIN);
   const zs = axis(ctx.minZ - DOMAIN_MARGIN, ctx.maxZ + DOMAIN_MARGIN, area.minZ - CORE_MARGIN, area.maxZ + CORE_MARGIN);
   return { xs, zs, minX: xs[0], maxX: xs[xs.length - 1], minZ: zs[0], maxZ: zs[zs.length - 1] };
@@ -262,7 +262,18 @@ function landBlur(src: Float32Array, land: Uint8Array, w: number, h: number, sig
  * Builds the heightfield. `land` holds the land polygons inside the context box
  * as [x, north] rings, the same ones written to the city data.
  */
-export async function buildTerrain(land: Pt[][][]): Promise<{ bytes: Uint8Array; summary: string[] }> {
+/**
+ * A paved area to level: heights inside the ring are set to a low percentile
+ * of what was there, easing back to the surroundings over FLAT_BLEND.
+ */
+export interface Flat {
+  name: string;
+  ring: Pt[];
+}
+const FLAT_BLEND = 80; // meters
+const FLAT_PERCENTILE = 0.25;
+
+export async function buildTerrain(land: Pt[][][], flats: Flat[] = []): Promise<{ bytes: Uint8Array; summary: string[] }> {
   const d = domain();
   const elevation = await loadElevation(d);
   const w = Math.ceil((d.maxX - d.minX) / RASTER);
@@ -313,6 +324,38 @@ export async function buildTerrain(land: Pt[][][]): Promise<{ bytes: Uint8Array;
   hf = landFilter(hf, isLand, w, h, OPENING_RADIUS, 'min');
   hf = landFilter(hf, isLand, w, h, OPENING_RADIUS, 'max');
   hf = landBlur(hf, isLand, w, h, BLUR_SIGMA);
+
+  const flatLines: string[] = [];
+  for (const flat of flats) {
+    const mask = rasterize([[flat.ring]], w, h, d.minX, d.minZ);
+    const inside: number[] = [];
+    for (let i = 0; i < w * h; i++) if (mask[i]) inside.push(hf[i]);
+    if (!inside.length) continue;
+    inside.sort((a, b) => a - b);
+    const level = inside[Math.floor(inside.length * FLAT_PERCENTILE)];
+    // Distance in cells from the flat (breadth-first), for the blend.
+    const far = Math.ceil(FLAT_BLEND / RASTER);
+    const steps = new Int16Array(w * h).fill(-1);
+    const queue: number[] = [];
+    for (let i = 0; i < w * h; i++) if (mask[i]) (steps[i] = 0), queue.push(i);
+    for (let q = 0; q < queue.length; q++) {
+      const i = queue[q];
+      if (steps[i] >= far) continue;
+      const c = i % w;
+      for (const j of [c > 0 ? i - 1 : -1, c < w - 1 ? i + 1 : -1, i - w, i + w]) {
+        if (j < 0 || j >= w * h || steps[j] >= 0) continue;
+        steps[j] = steps[i] + 1;
+        queue.push(j);
+      }
+    }
+    for (let i = 0; i < w * h; i++) {
+      if (steps[i] < 0) continue;
+      const t = steps[i] / far;
+      const k = 1 - t * t * (3 - 2 * t);
+      hf[i] = hf[i] + (level - hf[i]) * k;
+    }
+    flatLines.push(`${flat.name} leveled at ${level.toFixed(1)} m`);
+  }
 
   const ctx = bboxToWorld(CONTEXT);
   for (let row = 0; row < h; row++) {
@@ -371,6 +414,7 @@ export async function buildTerrain(land: Pt[][][]): Promise<{ bytes: Uint8Array;
       `terrain: ${nx} x ${nz} grid, sea level ${seaLevel.toFixed(1)} m (geoid), highest ${max.toFixed(0)} m above the sea`,
       `  heights above the sea: Maiden Tower ${at(40.3661, 49.8372)} m, Shirvanshahs Palace ${at(40.3665, 49.8333)} m, ` +
         `Flame Towers ${at(40.3594, 49.8263)} m, Martyrs' Lane ${at(40.3558, 49.8289)} m`,
+      ...flatLines.map((l) => `  ${l}`),
     ],
   };
 }

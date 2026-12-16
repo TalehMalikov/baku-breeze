@@ -6,6 +6,7 @@ import { createBuildings } from './buildings';
 import { CollisionWorld, footprintFromPolygon } from './collision';
 import { createLand } from './land';
 import { createLandmarks } from './landmarks';
+import { createMosques } from './mosques';
 import { createRoads } from './roads';
 import { createSurfaces } from './surfaces';
 import type { Terrain } from './terrain';
@@ -19,12 +20,14 @@ export function createCity(
   const group = new Group();
   group.name = 'city';
   const s = 1 / data.precision;
-  const { group: buildings, footprints } = createBuildings(data, terrain, new Set(landmarks?.replaces));
+  const skip = new Set(landmarks?.replaces);
+  const { group: buildings, footprints } = createBuildings(data, terrain, skip);
   group.add(
     ...createLand(terrain, data.land, s, bboxToWorld(data.context)),
     ...createSurfaces(data, terrain),
     createRoads(data, terrain, landmarks?.oldCity ?? null),
     buildings,
+    createMosques(data, terrain, skip, landmarks?.oldCity ?? null),
   );
   if (landmarks) {
     const built = createLandmarks(landmarks, terrain);

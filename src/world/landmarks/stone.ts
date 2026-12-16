@@ -72,6 +72,36 @@ const STYLES = {
     pitting: 1.2,
     stains: 0.35,
   },
+  /** Big polished paving and cladding slabs of grey-pink granite, as on the State Flag Square. */
+  granite: {
+    seed: 37,
+    meters: 6,
+    course: [0.9, 1.3],
+    block: [0.9, 1.5],
+    joint: 0.005,
+    bevel: 0.008,
+    color: [0.55, 0.5, 0.48],
+    jointColor: [0.38, 0.35, 0.33],
+    tone: 0.07,
+    banding: 0,
+    pitting: 0.15,
+    stains: 0.04,
+  },
+  /** White marble cladding with hairline joints. */
+  marble: {
+    seed: 41,
+    meters: 6,
+    course: [0.9, 1.3],
+    block: [1.2, 2.0],
+    joint: 0.004,
+    bevel: 0.006,
+    color: [0.88, 0.86, 0.82],
+    jointColor: [0.74, 0.72, 0.68],
+    tone: 0.04,
+    banding: 0.01,
+    pitting: 0.08,
+    stains: 0.03,
+  },
 } satisfies Record<string, StoneStyle>;
 
 export type StoneKind = keyof typeof STYLES;

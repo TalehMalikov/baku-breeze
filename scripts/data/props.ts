@@ -17,12 +17,14 @@ import { TREE_SPECIES } from '../../src/data/propsData.ts';
 import type { BuildingOut } from './buildings.ts';
 import { pointInRing, type Pt } from './geometry.ts';
 import { elementPolygons, toPts, type OsmElement, type PolyPts } from './osm.ts';
-import { project } from '../../src/data/geo.ts';
+import { bboxToWorld, CITY_AREAS, project } from '../../src/data/geo.ts';
 import { CORE, CORE_RADIUS } from './styles.ts';
 
 const CELL = 24; // meters, spatial index cell
-const TOWN_CENTER: Pt = [-150, 80]; // [x, north]
-const TOWN_RADIUS = 1900;
+/** The city's boxes in world x/z; street trees and lamps go inside them (with a margin). */
+const CITY_RECTS = CITY_AREAS.map(bboxToWorld);
+const TOWN_MARGIN = 150;
+const inTown = (p: Pt) => CITY_RECTS.some((r) => p[0] > r.minX - TOWN_MARGIN && p[0] < r.maxX + TOWN_MARGIN && -p[1] > r.minZ - TOWN_MARGIN && -p[1] < r.maxZ + TOWN_MARGIN);
 /** Promenade lanterns along the sea wall within this distance of the Maiden Tower. */
 const SHORE_RADIUS = 3200;
 const SHORE_LAMP_SPACING = 24;
@@ -219,7 +221,7 @@ export function processProps(features: OsmElement[], extra: OsmElement[], buildi
     if (!STREET_CLASSES.has(road.cls)) continue;
     const pts = road.pts;
     const mid = pts[Math.floor(pts.length / 2)];
-    if (Math.hypot(mid[0] - TOWN_CENTER[0], mid[1] - TOWN_CENTER[1]) > TOWN_RADIUS) continue;
+    if (!inTown(mid)) continue;
     if (oldCity && pointInRing(mid, oldCity)) continue;
     const offset = road.half + 1.7;
     const spacing = road.cls === 'pedestrian' ? 11 : 8.5;
@@ -254,7 +256,7 @@ export function processProps(features: OsmElement[], extra: OsmElement[], buildi
     const spec = LAMPS[road.cls];
     if (!spec) continue;
     const mid = road.pts[Math.floor(road.pts.length / 2)];
-    if (Math.hypot(mid[0] - TOWN_CENTER[0], mid[1] - TOWN_CENTER[1]) > TOWN_RADIUS) continue;
+    if (!inTown(mid)) continue;
     const path = road.cls === 'footway' || road.cls === 'path';
     if (path && !inPark(mid)) continue; // sidewalks are already lit by their streets
     const classic = path || road.cls === 'pedestrian' || Math.hypot(mid[0] - CORE[0], mid[1] - CORE[1]) < CORE_RADIUS || (oldCity !== null && pointInRing(mid, oldCity));

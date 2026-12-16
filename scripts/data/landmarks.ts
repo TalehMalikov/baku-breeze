@@ -7,7 +7,7 @@
 import { project } from '../../src/data/geo.ts';
 import type { LandmarkData, WallOpening, WallTower } from '../../src/data/landmarkData.ts';
 import { simplifyLine, type Pt } from './geometry.ts';
-import { parseLength, type OsmElement, type OverpassResult } from './osm.ts';
+import { elementPolygons, parseLength, type OsmElement, type OverpassResult } from './osm.ts';
 
 /** The Old City (Icherisheher) outline, which runs along the walls and their towers. */
 export const OLD_CITY_ID = 152190481;
@@ -32,7 +32,28 @@ const IDS = {
   } as Record<string, number>,
   /** The north wall is also mapped as two long thin buildings; the wall model replaces them. */
   wallBuildings: [1502989778, 1502989779],
+  crescentHotel: 901738189,
+  crescentCity: 1067699501,
+  portBakuNorth: 997697649,
+  portBakuSouth: 152193991,
+  crystalHall: 249204041,
+  /** State Flag Square's raised upper section, mapped as one big building. */
+  flagPlatform: 152301644,
+  flagpole: 2632141262,
+  eternalFlame: 249230198,
+  martyrsLane: 8708379,
 };
+
+/**
+ * Heights from published figures where OSM's are missing or out of date:
+ * Port Baku Towers 167 m (North) and 120 m (South), Wikipedia "Port Baku
+ * Towers"; Crystal Hall 24 m in the middle, Wikipedia "Baku Crystal Hall";
+ * the flagpole 195 m from its base, Wikipedia "State Flag Square (Baku)".
+ */
+const HEIGHTS = { portBakuNorth: 167, portBakuSouth: 120, crystalHall: 24, flagpole: 195 };
+const GRAVE_SPACING = 1.9; // meters between headstones along Martyrs' Lane
+const GRAVE_OFFSET = 1.1; // meters from the path's edge
+const FLAME_CLEARANCE = 28; // meters: the plaza around the Eternal Flame has no graves
 
 const WALL_THICKNESS = 3.5; // meters (Baku Fortress Wall: "a width of 3.5 meters")
 const DOUBLE_GATES_WIDTH = 16; // the recess between the two flanking towers
@@ -295,13 +316,82 @@ export function processLandmarks(main: OverpassResult, extra: OverpassResult): L
     return replacedRings.some((ring) => inside(c, ring));
   });
 
+  // The skyline towers east of the center, each with its own shape.
+  const heightOf = (id: number, fallback?: number) => {
+    const h = fallback ?? parseLength(get(id)?.tags?.height);
+    if (!h) throw new Error(`Landmark ${id} has no height`);
+    return h;
+  };
+  const sculpted = [
+    { id: IDS.crescentCity, kind: 'crescent-city' as const, height: heightOf(IDS.crescentCity) },
+    { id: IDS.portBakuNorth, kind: 'port-baku-north' as const, height: HEIGHTS.portBakuNorth },
+    { id: IDS.portBakuSouth, kind: 'port-baku-south' as const, height: HEIGHTS.portBakuSouth },
+  ].map((t) => ({ ...t, name: get(t.id)?.tags?.name ?? '', ring: flat(ringOf(get(t.id))) }));
+  const crescentHotel = { ring: flat(ringOf(get(IDS.crescentHotel))), height: heightOf(IDS.crescentHotel) };
+  const crystalHall = { ring: flat(ringOf(get(IDS.crystalHall))), height: HEIGHTS.crystalHall };
+
+  // State Flag Square: the flagpole and the raised platform around it.
+  const pole = get(IDS.flagpole) as { lat?: number; lon?: number } | undefined;
+  if (pole?.lat === undefined || pole.lon === undefined) throw new Error('The State Flag Square flagpole is missing from the raw data');
+  const polePos = project(pole.lat, pole.lon);
+  const flagSquare = {
+    pole: [round(polePos.x), round(polePos.z)] as [number, number],
+    poleHeight: HEIGHTS.flagpole,
+    platform: flat(simplifyLine(ringOf(get(IDS.flagPlatform)), 0.4)),
+  };
+
+  // Highland Park: the Eternal Flame memorial and the graves along Martyrs' Lane.
+  const flame = ringOf(get(IDS.eternalFlame));
+  const flameCenter: XZ = [flame.reduce((a, p) => a + p[0], 0) / flame.length, flame.reduce((a, p) => a + p[1], 0) / flame.length];
+  const lane = get(IDS.martyrsLane);
+  const laneRings: XZ[][] = lane ? elementPolygons(lane).map((poly) => poly[0].map(([x, n]) => [x, -n] as XZ)) : [];
+  const graves: number[] = [];
+  const placed: XZ[] = [];
+  for (const el of main.elements) {
+    const cls = el.tags?.highway;
+    if (el.type !== 'way' || !el.geometry || !cls || !['footway', 'pedestrian', 'path'].includes(cls)) continue;
+    const pts = wayPoints(el);
+    const inLane = pts.filter((p) => laneRings.some((r) => inside(p, r))).length;
+    if (inLane < pts.length * 0.8) continue;
+    const half = (parseLength(el.tags?.width) ?? ROAD_DEFAULT_WIDTH[cls] ?? 2.5) / 2;
+    let carry = GRAVE_SPACING / 2;
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 1e-6) continue;
+      const ux = (b[0] - a[0]) / len;
+      const uz = (b[1] - a[1]) / len;
+      let d = carry;
+      for (; d < len; d += GRAVE_SPACING) {
+        for (const side of [1, -1]) {
+          const off = half + GRAVE_OFFSET;
+          const g: XZ = [a[0] + ux * d - uz * off * side, a[1] + uz * d + ux * off * side];
+          if (!laneRings.some((r) => inside(g, r))) continue;
+          if (Math.hypot(g[0] - flameCenter[0], g[1] - flameCenter[1]) < FLAME_CLEARANCE) continue;
+          if (placed.some((q) => Math.hypot(q[0] - g[0], q[1] - g[1]) < GRAVE_SPACING * 0.8)) continue;
+          // Headstones face the path: heading turns local +Z toward it.
+          const heading = Math.round((Math.atan2(uz * side, -ux * side) * 180) / Math.PI);
+          graves.push(round(g[0]), round(g[1]), heading);
+          placed.push(g);
+        }
+      }
+      carry = d - len;
+    }
+  }
+
   return {
     version: 1,
-    replaces: [...replaced, ...parts.map((el) => el.id)],
+    replaces: [...replaced, ...parts.map((el) => el.id), IDS.crescentHotel, ...sculpted.map((t) => t.id), IDS.crystalHall, IDS.flagPlatform, IDS.eternalFlame],
     flameTowers,
     maidenTower,
     oldCity: flat(simplifyLine(oldCity, 0.5)),
     oldCityWall: { thickness: WALL_THICKNESS, line: flat(line), towers: wallTowers, openings },
     palace: { enclosure: flat(enclosure), enclosureOpenings, buildings: palaceBuildings },
+    sculpted,
+    crescentHotel,
+    crystalHall,
+    flagSquare,
+    eternalFlame: { center: [round(flameCenter[0]), round(flameCenter[1])] as [number, number], ring: flat(flame) },
+    martyrsGraves: graves,
   };
 }

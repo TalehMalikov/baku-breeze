@@ -5,6 +5,7 @@ import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
 import { toV2, type V2 } from './meshBuilder';
+import { fixWinding, norm2, resample } from './towerKit';
 
 /**
  * The Flame Towers: three glass towers shaped like flames (182, 165 and 161 m)
@@ -36,42 +37,6 @@ function shapeSlope(t: number): number {
   const tt = Math.min(t, 0.995);
   const inner = 1 - Math.pow(tt, 2.2);
   return 0.75 * Math.pow(inner, -0.25) * -2.2 * Math.pow(tt, 1.2);
-}
-
-/** Resamples a closed ring to n points evenly spaced along it, starting nearest `start`. */
-function resample(ring: V2[], n: number, startDir: V2, center: V2): { pts: V2[]; perimeter: number } {
-  // Start at the vertex reaching farthest toward startDir, so u = 0 faces the bay.
-  let best = 0;
-  let bestDot = -Infinity;
-  ring.forEach(([x, z], i) => {
-    const d = (x - center[0]) * startDir[0] + (z - center[1]) * startDir[1];
-    if (d > bestDot) {
-      bestDot = d;
-      best = i;
-    }
-  });
-  const r = ring.slice(best).concat(ring.slice(0, best));
-  const lens: number[] = [];
-  let perimeter = 0;
-  for (let i = 0; i < r.length; i++) {
-    const [ax, az] = r[i];
-    const [bx, bz] = r[(i + 1) % r.length];
-    const l = Math.hypot(bx - ax, bz - az);
-    lens.push(l);
-    perimeter += l;
-  }
-  const pts: V2[] = [];
-  let seg = 0;
-  let acc = 0;
-  for (let k = 0; k < n; k++) {
-    const target = (k / n) * perimeter;
-    while (acc + lens[seg] < target && seg < r.length - 1) acc += lens[seg++];
-    const t = lens[seg] > 0 ? (target - acc) / lens[seg] : 0;
-    const [ax, az] = r[seg];
-    const [bx, bz] = r[(seg + 1) % r.length];
-    pts.push([ax + (bx - ax) * t, az + (bz - az) * t]);
-  }
-  return { pts, perimeter };
 }
 
 function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): BufferGeometry {
@@ -180,32 +145,9 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
   return g;
 }
 
-function norm2(v: V2): V2 {
-  const l = Math.hypot(v[0], v[1]) || 1;
-  return [v[0] / l, v[1] / l];
-}
-
-function fixWinding(index: number[], p: number[], n: number[]): void {
-  for (let i = 0; i < index.length; i += 3) {
-    const [a, b, c] = [index[i], index[i + 1], index[i + 2]];
-    const e1 = [p[b * 3] - p[a * 3], p[b * 3 + 1] - p[a * 3 + 1], p[b * 3 + 2] - p[a * 3 + 2]];
-    const e2 = [p[c * 3] - p[a * 3], p[c * 3 + 1] - p[a * 3 + 1], p[c * 3 + 2] - p[a * 3 + 2]];
-    const cx = e1[1] * e2[2] - e1[2] * e2[1];
-    const cy = e1[2] * e2[0] - e1[0] * e2[2];
-    const cz = e1[0] * e2[1] - e1[1] * e2[0];
-    const nx = n[a * 3] + n[b * 3] + n[c * 3];
-    const ny = n[a * 3 + 1] + n[b * 3 + 1] + n[c * 3 + 1];
-    const nz = n[a * 3 + 2] + n[b * 3 + 2] + n[c * 3 + 2];
-    if (cx * nx + cy * ny + cz * nz < 0) {
-      index[i + 1] = c;
-      index[i + 2] = b;
-    }
-  }
-}
-
 /** Glass by day (mullions, floor bands, reflections); an LED screen after dark. */
 function towerMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0x5a7d9c, metalness: 0.8, roughness: 0.16 });
+  const material = new MeshStandardMaterial({ color: 0x7f9fba, metalness: 0.74, roughness: 0.12 });
   patchMaterial(material, 'flame-towers', (shader) => {
     shader.uniforms.ledTime = ledUniforms.ledTime;
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -224,11 +166,26 @@ function towerMaterial(): MeshStandardMaterial {
 	float mullion = 1.0 - smoothstep( 0.04, 0.04 + cw.x * 1.5, abs( fract( cell.x ) - 0.5 ) * -1.0 + 0.5 );
 	float spandrel = 1.0 - smoothstep( 0.16, 0.16 + cw.y * 1.5, fract( cell.y ) );
 	float frame = mix( max( mullion * 0.8, spandrel ), 0.3, gridFar );
-	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.4, 0.45 ), frame );`,
+	// From farther off, every third floor and fourth column still reads, and
+	// panes vary a little in tone, so the towers never look like smooth shells.
+	vec2 coarse = cell / vec2( 4.0, 3.0 );
+	vec2 kw = max( fwidth( coarse ), vec2( 1e-4 ) );
+	float coarseFar = smoothstep( 0.25, 0.7, max( kw.x, kw.y ) );
+	float coarseLine = max(
+		1.0 - smoothstep( 0.02, 0.02 + kw.x * 1.5, 0.5 - abs( fract( coarse.x ) - 0.5 ) ),
+		1.0 - smoothstep( 0.05, 0.05 + kw.y * 1.5, fract( coarse.y ) ) );
+	frame = max( frame, coarseLine * gridFar * ( 1.0 - coarseFar ) * 0.55 );
+	float pane = fract( sin( dot( floor( mix( cell, coarse, gridFar ) ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+	diffuseColor.rgb *= 0.9 + 0.2 * pane * ( 1.0 - coarseFar );
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.46, 0.5 ), frame );`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\n\troughnessFactor = mix( roughnessFactor, 0.45, frame );',
+      )
+      .replace(
+        '#include <lights_fragment_maps>',
+        '#include <lights_fragment_maps>\n\tradiance *= mix( 1.0, 0.1, clamp( cityLights / 0.6, 0.0, 1.0 ) );\n\tiblIrradiance *= mix( 1.0, 0.4, clamp( cityLights / 0.6, 0.0, 1.0 ) );',
       )
       .replace(
         '#include <emissivemap_fragment>',

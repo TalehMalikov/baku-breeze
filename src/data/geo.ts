@@ -24,6 +24,23 @@ export const ORIGIN: LatLon = { lat: 40.3661, lon: 49.8372 };
 /** Area A, the first build area (see README). */
 export const AREA_A: BBox = { south: 40.354, west: 49.82, north: 40.375, east: 49.848 };
 
+/** Bayil, south of Area A along the bay: State Flag Square and Baku Crystal Hall. */
+export const AREA_BAYIL: BBox = { south: 40.338, west: 49.832, north: 40.354, east: 49.857 };
+
+/** The eastern seafront past Area A: the Crescent Development and Port Baku. */
+export const AREA_EAST: BBox = { south: 40.366, west: 49.848, north: 40.381, east: 49.869 };
+
+/** Every box the city is built in. */
+export const CITY_AREAS: readonly BBox[] = [AREA_A, AREA_BAYIL, AREA_EAST];
+
+/** The smallest box around all of {@link CITY_AREAS}. */
+export const CITY_BOUNDS: BBox = {
+  south: Math.min(...CITY_AREAS.map((b) => b.south)),
+  west: Math.min(...CITY_AREAS.map((b) => b.west)),
+  north: Math.max(...CITY_AREAS.map((b) => b.north)),
+  east: Math.max(...CITY_AREAS.map((b) => b.east)),
+};
+
 const DEG = Math.PI / 180;
 const phi = ORIGIN.lat * DEG;
 

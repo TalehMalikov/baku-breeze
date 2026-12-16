@@ -60,7 +60,24 @@ export interface LandmarkData {
     enclosureOpenings: WallOpening[];
     buildings: { id: number; role: string; ring: number[] }[];
   };
+  /** Skyline towers east of the center, each drawn with its own profile. */
+  sculpted: { id: number; name: string; kind: SculptedKind; height: number; ring: number[] }[];
+  /** The Crescent Hotel's footprint (the arch's long side runs along it). */
+  crescentHotel: { ring: number[]; height: number };
+  crystalHall: { ring: number[]; height: number };
+  flagSquare: {
+    pole: [number, number];
+    /** Meters from the pole's base. */
+    poleHeight: number;
+    /** The raised upper section of the square. */
+    platform: number[];
+  };
+  eternalFlame: { center: [number, number]; ring: number[] };
+  /** Headstones along Martyrs' Lane: flat [x, z, heading in degrees], heading turns +Z toward the path. */
+  martyrsGraves: number[];
 }
+
+export type SculptedKind = 'crescent-city' | 'port-baku-north' | 'port-baku-south';
 
 export async function loadLandmarkData(url: string): Promise<LandmarkData> {
   const res = await fetch(url);

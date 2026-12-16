@@ -4,7 +4,7 @@ Breathe in Baku. A close-to-real 3D city in the browser: walk the Boulevard, bik
 
 A hobby project built with Claude. No missions, no scores. Just the city.
 
-**Try it:** https://tmalikov.org/baku-breeze/ (every push to `main` rebuilds and publishes it through GitHub Pages).
+**Try it:** https://baku.tmalikov.com (every push to `main` rebuilds and publishes it through GitHub Pages).
 
 ## Goal
 

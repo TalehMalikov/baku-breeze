@@ -21,7 +21,7 @@ const FLAT: Ground = { heightAt: () => 0 };
 /** Chase camera per vehicle: distance behind, pivot height, default pitch (down is negative). */
 const CHASE = {
   car: { distance: 7.5, height: 1.6, pitch: -0.2, eye: new Vector3(-0.37, 1.22, 0.15) },
-  bike: { distance: 4.5, height: 1.4, pitch: -0.18, eye: new Vector3(0, 1.66, -0.1) },
+  bike: { distance: 4.5, height: 1.4, pitch: -0.18, eye: new Vector3(0, 1.68, -0.15) },
 };
 
 /**

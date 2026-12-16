@@ -16,6 +16,10 @@ Every outside asset used in Baku Breeze, with its source and license.
   - Underlying data around Baku: SRTM (and, at coarser levels, GMTED2010), U.S. government works in the public domain. USGS asks for credit: "SRTM data courtesy of the U.S. Geological Survey". Shown in the app as "terrain: SRTM, courtesy of the U.S. Geological Survey".
   - Also credited as a courtesy: Terrain Tiles was accessed in December 2026 from https://registry.opendata.aws/terrain-tiles.
 
+## Vehicles, rider and trees
+
+The car, the bike and its rider (`src/player/models/`) are modeled in code, as are the trees (`src/world/trees.ts`, `src/world/treeCrowns.ts`). Their leaf textures and the number plate are painted on a canvas at startup. No outside models, textures, or photos are used.
+
 ## Landmarks
 
 The landmarks (M4 and M6) are modeled in code (`src/world/landmarks/`), as are the mosque domes and minarets (`src/world/mosques.ts`). No outside models, textures, or photos are used. The stone masonry textures, the glass facades, the flag, the Flame Towers and Crystal Hall LED shows, and the Eternal Flame are generated procedurally at startup.

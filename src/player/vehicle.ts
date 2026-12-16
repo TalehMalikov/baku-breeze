@@ -215,6 +215,7 @@ export class Vehicle {
       }
     }
     m.body.rotation.set(this.pitch, 0, this.roll);
+    m.animate?.(dt, this.speed, steerAngle);
   }
 
   /** Lean angle for the camera (bikes tilt the horizon a little). */

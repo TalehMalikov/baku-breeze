@@ -16,9 +16,10 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { TREE_SPECIES, type PropsData, type TreeSpecies } from '../data/propsData';
 import { patchMaterial } from '../render/patches';
 import type { Terrain } from './terrain';
+import { CROWNS, leafGeometry, leafMaterial, woodGeometry, woodMaterial } from './treeCrowns';
 
 const CHUNK = 250; // meters; trees are instanced per chunk so off-screen chunks get culled
-const NEAR = 170; // meters from the camera to a chunk's edge within which trees get the detailed mesh
+const NEAR = 170; // meters from the camera to a chunk's edge within which trees get the detailed mesh (branches and leaf cards)
 const FAR = 2200; // beyond this, trees are lost in the haze and not drawn at all
 
 /** One crown blob: center and radii, before the instance's scale. */
@@ -36,57 +37,6 @@ interface SpeciesShape {
   leaf: string;
   bark: string;
 }
-
-/**
- * The four tree types of Baku's streets and parks: broad plane trees and
- * mulberries, Eldar pines, columnar cypresses, and small grey-green olives.
- * Sizes are for an average tree in meters; each instance is scaled.
- */
-const SHAPES: Record<TreeSpecies, SpeciesShape> = {
-  broadleaf: {
-    trunk: { height: 3.6, radius: 0.2 },
-    blobs: [
-      { x: 0, y: 5.6, z: 0, r: 2.5 },
-      { x: 1.5, y: 4.9, z: 0.6, r: 1.8 },
-      { x: -1.3, y: 5.0, z: -0.9, r: 1.9 },
-      { x: 0.3, y: 4.7, z: -1.6, r: 1.6 },
-      { x: -0.5, y: 6.7, z: 0.9, r: 1.7 },
-      { x: 0.8, y: 4.4, z: 1.6, r: 1.5 },
-    ],
-    leaf: '#4f6b2a',
-    bark: '#5a4a3a',
-  },
-  pine: {
-    trunk: { height: 4.2, radius: 0.22 },
-    blobs: [
-      { x: 0, y: 4.6, z: 0, r: 2.6, ry: 1.5 },
-      { x: 0.4, y: 6.4, z: 0.2, r: 2.0, ry: 1.4 },
-      { x: -0.2, y: 8.0, z: -0.3, r: 1.4, ry: 1.2 },
-      { x: 0.1, y: 9.2, z: 0.1, r: 0.8, ry: 0.9 },
-    ],
-    leaf: '#2f4a2c',
-    bark: '#5b4636',
-  },
-  cypress: {
-    trunk: { height: 1.0, radius: 0.15 },
-    blobs: [
-      { x: 0, y: 4.6, z: 0, r: 0.95, ry: 3.9 },
-      { x: 0.15, y: 3.0, z: 0.1, r: 1.05, ry: 2.2 },
-    ],
-    leaf: '#26381f',
-    bark: '#4d3d30',
-  },
-  olive: {
-    trunk: { height: 1.4, radius: 0.14 },
-    blobs: [
-      { x: 0, y: 2.7, z: 0, r: 1.4 },
-      { x: 0.8, y: 2.4, z: 0.4, r: 1.0 },
-      { x: -0.7, y: 2.5, z: -0.5, r: 1.05 },
-    ],
-    leaf: '#6b7a4a',
-    bark: '#6a5a48',
-  },
-};
 
 /**
  * The far level of detail: one lumpy crown on a stub of trunk, shared by all
@@ -272,12 +222,15 @@ export function createTrees(props: PropsData, terrain: Terrain): Group {
   group.name = 'trees';
   const s = 1 / props.precision;
   const material = foliageMaterial();
-  const nearGeometries = TREE_SPECIES.map((sp) => treeGeometry(SHAPES[sp], 1));
+  const leaves = leafMaterial();
+  const wood = woodMaterial();
+  const nearLeaves = TREE_SPECIES.map((sp, k) => leafGeometry(CROWNS[sp], 11 + k));
+  const nearWood = TREE_SPECIES.map((sp, k) => woodGeometry(CROWNS[sp], 31 + k));
   const farGeometry = treeGeometry(FAR_SHAPE, 0);
   const farLeaf = new Color(FAR_SHAPE.leaf);
   // Per-species color multipliers that turn the far crown's green into each species' own.
   const farTint = TREE_SPECIES.map((sp) => {
-    const c = new Color(SHAPES[sp].leaf);
+    const c = new Color(CROWNS[sp].leaf);
     // A single blob is lit all round, so it reads lighter than a clump of them: darken it to match.
     return new Color(c.r / farLeaf.r, c.g / farLeaf.g, c.b / farLeaf.b).multiplyScalar(0.78);
   });
@@ -306,7 +259,8 @@ export function createTrees(props: PropsData, terrain: Terrain): Group {
     let f = 0;
     perSpecies.forEach((list, sp) => {
       if (!list.length) return;
-      const near = new InstancedMesh(nearGeometries[sp], material, list.length);
+      const near = new InstancedMesh(nearLeaves[sp], leaves, list.length);
+      const trunks = new InstancedMesh(nearWood[sp], wood, list.length);
       const [bottom, height, radius] = FAR_FIT[TREE_SPECIES[sp]];
       list.forEach((i, k) => {
         const x = t[i] * s;
@@ -318,6 +272,7 @@ export function createTrees(props: PropsData, terrain: Terrain): Group {
         q.setFromAxisAngle(up, r * Math.PI * 2);
         m.compose(pos.set(x, ground, z), q, scale.set(sc, sc * stretch, sc));
         near.setMatrixAt(k, m);
+        trunks.setMatrixAt(k, m);
         // The far crown spans 0.5..1.5 in its own units: fit it to the species' crown.
         const sy = height * sc * stretch;
         m.compose(pos.set(x, ground + bottom * sc * stretch - 0.5 * sy, z), q, scale.set(radius * 2 * sc, sy, radius * 2 * sc));
@@ -325,13 +280,17 @@ export function createTrees(props: PropsData, terrain: Terrain): Group {
         // Each tree a slightly different green.
         color.setRGB(0.88 + 0.24 * ((r * 3.7) % 1), 0.9 + 0.2 * ((r * 5.1) % 1), 0.85 + 0.2 * ((r * 2.3) % 1));
         near.setColorAt(k, color);
+        trunks.setColorAt(k, color);
         far.setColorAt(f++, color.multiply(farTint[sp]));
       });
-      near.computeBoundingSphere();
-      near.receiveShadow = near.castShadow = true;
+      for (const mesh of [near, trunks]) {
+        mesh.computeBoundingSphere();
+        mesh.receiveShadow = mesh.castShadow = true;
+        group.add(mesh);
+        chunk.near.push(mesh);
+      }
       near.name = `trees-${key}-${TREE_SPECIES[sp]}`;
-      group.add(near);
-      chunk.near.push(near);
+      trunks.name = `trunks-${key}-${TREE_SPECIES[sp]}`;
     });
     far.computeBoundingSphere();
     far.receiveShadow = far.castShadow = true;

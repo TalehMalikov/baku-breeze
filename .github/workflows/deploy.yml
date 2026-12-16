@@ -1,10 +1,12 @@
-# Builds main on every push and publishes the result straight to GitHub Pages
-# (Settings > Pages > Source: GitHub Actions). No branch holds the built files.
+# Builds the production branch on every push and publishes the result straight
+# to GitHub Pages (Settings > Pages > Source: GitHub Actions), served at
+# baku.tmalikov.com. Work happens on branches merged into main; production only
+# moves when a version is ready to go live. No branch holds the built files.
 name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [production]
   workflow_dispatch:
 
 permissions:

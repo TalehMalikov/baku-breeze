@@ -4,7 +4,8 @@ Baku Breeze is an explorable 3D Baku in the browser (three.js + Vite + TypeScrip
 
 ## How to work
 
-- One milestone, or one clearly scoped task, per branch and pull request. Base new work on `main`. The owner merges after looking at the result in a browser, so wait for the previous milestone's PR to be merged before starting the next one unless told otherwise.
+- One milestone, or one clearly scoped task, per branch and pull request. Base new work on `main`.
+- `production` is the live site at https://baku.tmalikov.com: every push to it deploys. Only move it to `main` when the owner says to deploy. The owner merges after looking at the result in a browser, so wait for the previous milestone's PR to be merged before starting the next one unless told otherwise.
 - In each PR, include what changed, a screenshot of the result if you can capture one, how to review it (`npm install && npm run dev`, then what to look at), and what you'd do next.
 - Tick the milestone's checkbox in README.md in the same PR.
 - Make small technical decisions yourself and note them in the PR. Ask first about anything that changes how the city looks (style direction, palette, which landmarks come first) or adds a heavy dependency.

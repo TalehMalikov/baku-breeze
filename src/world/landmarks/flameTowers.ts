@@ -49,6 +49,7 @@ const ahead = (t: number) => (1 + 0.25 * Math.sin(Math.PI * 0.9 * t)) * Math.max
 const across = (t: number) => (1 + 0.09 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 4), 0), 0.9);
 const TIP_INSET = 0.2; // the tip sits this share of the way from the pointed end to the middle
 const BLEND = 8; // meters over which the front and back profiles meet
+const REFLECTION = 0.85; // how bright the sky looks in the glass, relative to the sky itself
 
 function slope(f: (t: number) => number, t: number): number {
   const a = Math.min(t, 0.995);
@@ -203,10 +204,13 @@ function towerMaterial(): MeshStandardMaterial {
 	// Facade grid: mullions every column, a spandrel band at every floor.
 	vec2 cell = vec2( vFacade.x, vFacade.y / ${FLOOR.toFixed(1)} );
 	vec2 cw = max( fwidth( cell ), vec2( 1e-4 ) );
-	float gridFar = smoothstep( 0.2, 0.6, max( cw.x, cw.y ) );
-	float mullion = 1.0 - smoothstep( 0.04, 0.04 + cw.x * 1.5, abs( fract( cell.x ) - 0.5 ) * -1.0 + 0.5 );
-	float spandrel = 1.0 - smoothstep( 0.16, 0.16 + cw.y * 1.5, fract( cell.y ) );
-	float frame = mix( max( mullion * 0.8, spandrel ), 0.3, gridFar );
+	// Lines stay until they're thinner than a pixel, then fade to their average
+	// coverage, so the facade keeps its weave from far away instead of going flat.
+	float gridFar = smoothstep( 0.45, 0.9, cw.x );
+	float floorFar = smoothstep( 0.55, 1.1, cw.y );
+	float mullion = mix( 0.8 * ( 1.0 - smoothstep( 0.04, 0.04 + cw.x * 1.5, abs( fract( cell.x ) - 0.5 ) * -1.0 + 0.5 ) ), 0.065, gridFar );
+	float spandrel = mix( 1.0 - smoothstep( 0.16, 0.16 + cw.y * 1.5, fract( cell.y ) ), 0.16, floorFar );
+	float frame = 1.0 - ( 1.0 - mullion ) * ( 1.0 - spandrel );
 	// From farther off, every third floor and fourth column still reads, and
 	// panes vary a little in tone, so the towers never look like smooth shells.
 	vec2 coarse = cell / vec2( 4.0, 3.0 );
@@ -247,11 +251,44 @@ function towerMaterial(): MeshStandardMaterial {
 			fract( sin( dot( paneId, vec2( 13.1, 61.7 ) ) ) * 35791.3 ),
 			fract( sin( dot( paneId, vec2( 29.7, 7.3 ) ) ) * 12345.7 ) ) - 0.5;
 		normal = normalize( normal + tilt * 0.05 * ( 1.0 - gridFar ) );
+		// Whole rows of panes sit at slightly different pitches, which bands the
+		// reflections floor by floor; it reads from much farther than single panes.
+		float rowTilt = fract( sin( floor( cell.y ) * 12.9898 + floor( cell.x / 7.0 ) * 4.137 ) * 43758.5453 ) - 0.5;
+		normal = normalize( normal + ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz * rowTilt * 0.045 * ( 1.0 - floorFar ) );
 	}`,
       )
       .replace(
         '#include <lights_fragment_maps>',
-        '#include <lights_fragment_maps>\n\tradiance *= mix( 1.0, 0.1, clamp( cityLights / 0.6, 0.0, 1.0 ) );\n\tiblIrradiance *= mix( 1.0, 0.4, clamp( cityLights / 0.6, 0.0, 1.0 ) );',
+        /* glsl */ `#include <lights_fragment_maps>
+	{
+		// The glass mirrors the city around it, not just the sky: from the lower
+		// floors the nearby blocks rise above the horizon, higher up they sink
+		// below it, and toward the bay (south-east) the ground is the sea.
+		vec3 rw = inverseTransformDirection( reflect( -geometryViewDir, geometryNormal ), viewMatrix );
+		float bearing = atan( rw.x, -rw.z );
+		float b1 = fract( sin( floor( bearing * 24.0 ) * 91.73 ) * 4375.85 );
+		float b2 = fract( sin( floor( bearing * 67.0 + 3.0 ) * 37.13 ) * 2531.77 );
+		float skyline = ( 24.0 + 46.0 * b1 * b1 + 14.0 * b2 - vFacade.y ) / 320.0;
+		float bay = smoothstep( 0.3, 0.7, dot( normalize( rw.xz + vec2( 1e-5 ) ), vec2( 0.7071, 0.7071 ) ) );
+		skyline = mix( skyline, -0.03 - vFacade.y / 1500.0, bay );
+		float edge = max( fwidth( rw.y ), 2e-3 );
+		float ground = 1.0 - smoothstep( skyline - edge, skyline + edge, rw.y );
+		vec3 lit = iblIrradiance * RECIPROCAL_PI;
+		#if NUM_DIR_LIGHTS > 0
+			lit += directionalLights[ 0 ].color * 0.28;
+		#endif
+		vec2 win = vec2( bearing * 150.0, rw.y * 120.0 );
+		float winFar = smoothstep( 0.3, 1.0, max( fwidth( win.x ), fwidth( win.y ) ) );
+		float w = mix( fract( sin( dot( floor( win ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), 0.5, winFar );
+		vec3 city = lit * mix( vec3( 0.44, 0.39, 0.31 ), vec3( 0.16, 0.17, 0.17 ), w * 0.7 ) * ( 0.75 + 0.5 * b2 );
+		vec3 sea = radiance * vec3( 0.42, 0.52, 0.6 );
+		radiance = mix( radiance, mix( city, sea, bay * step( rw.y, 0.0 ) ), ground );
+	}
+	// The scene's environment is dimmed to suit ambient light; a mirror should
+	// show the sky as bright as it looks, so the glass undoes most of that.
+	radiance *= clamp( ${REFLECTION.toFixed(2)} / max( envMapIntensity, 1e-3 ), 1.0, 3.0 );
+	radiance *= mix( 1.0, 0.1, clamp( cityLights / 0.6, 0.0, 1.0 ) );
+	iblIrradiance *= mix( 1.0, 0.4, clamp( cityLights / 0.6, 0.0, 1.0 ) );`,
       )
       .replace(
         '#include <emissivemap_fragment>',

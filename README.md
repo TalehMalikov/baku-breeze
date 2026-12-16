@@ -37,7 +37,7 @@ Later areas: Heydar Aliyev Center (40.3953, 49.8669), State Flag Square and Crys
 Each milestone ends with something you can open in a browser, plus a pull request that says what changed, how to look at it, and what's next.
 
 - [x] **M0: Skeleton.** Vite + three.js + TypeScript app with a full-screen canvas, sky, sun, and ground. `npm run dev` and `npm run build` work. Add `.gitignore`.
-- [ ] **M1: Gray-box Area A.** A script fetches Area A from Overpass (buildings, roads, water and coastline, parks) and writes compact JSON to `public/data/`. The app extrudes buildings to real heights (`height`, then `building:levels`, then a fallback by building type), draws roads and the sea, and lets you fly around or walk in first person with building collision.
+- [x] **M1: Gray-box Area A.** A script fetches Area A from Overpass (buildings, roads, water and coastline, parks) and writes compact JSON to `public/data/`. The app extrudes buildings to real heights (`height`, then `building:levels`, then a fallback by building type), draws roads and the sea, and lets you fly around or walk in first person with building collision.
 - [ ] **M2: Getting around.** Walk and run, bike, car. Arcade handling, not a simulator. One key switches modes.
 - [ ] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.
 - [ ] **M4: Landmarks.** Flame Towers (with the LED fire facade at night), Maiden Tower, Old City walls and gates, Palace of the Shirvanshahs. Each one is sourced with a checked license or modeled, and listed in `CREDITS.md`.
@@ -64,6 +64,19 @@ Visual references: pale Absheron limestone in the Old City, the Caspian's haze, 
 npm install
 npm run dev
 ```
+
+The processed map data is committed, so this is all you need. To rebuild it from OpenStreetMap, run `npm run data:fetch` (it downloads into `data/raw/` only if that's empty; add `-- --force` to refresh), or `npm run data:process` to reprocess what's already downloaded.
+
+## Controls
+
+Click the view to look around with the mouse (Esc frees it).
+
+- **WASD** or arrow keys: move. **Shift**: faster.
+- **F**: switch between flying and walking.
+- Flying: **E**/**Space** up, **Q** down, mouse wheel changes speed.
+- Walking: **Space** jumps. Buildings and the shoreline block you.
+
+The address bar keeps your current view, so you can share a link to the exact spot.
 
 ## Notes
 

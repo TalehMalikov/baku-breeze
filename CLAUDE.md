@@ -14,7 +14,8 @@ Baku Breeze is an explorable 3D Baku in the browser (three.js + Vite + TypeScrip
 - `npm install`
 - `npm run dev`: local dev server
 - `npm run build`: production build. It must pass, along with the TypeScript check, before every PR.
-- `npm run data:fetch`: fetch and process OSM data (created in M1)
+- `npm run data:fetch`: fetch OSM data into `data/raw/` (skipped if present; `-- --force` refreshes), then process it
+- `npm run data:process`: reprocess `data/raw/` into `public/data/`
 
 ## Conventions
 

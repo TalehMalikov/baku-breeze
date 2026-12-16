@@ -1,23 +1,21 @@
 import './style.css';
-import {
-  ACESFilmicToneMapping,
-  FogExp2,
-  PCFShadowMap,
-  PerspectiveCamera,
-  Scene,
-  Timer,
-  WebGLRenderer,
-} from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { ACESFilmicToneMapping, FogExp2, MathUtils, PCFShadowMap, PerspectiveCamera, Scene, Timer, WebGLRenderer } from 'three';
+import { loadCityData } from './data/cityData';
+import { Input } from './player/input';
+import { Player } from './player/player';
+import { readViewFromHash, ViewLink } from './player/viewLink';
 import { Atmosphere } from './render/sky';
 import { Sun } from './render/sun';
+import { Hud } from './ui/hud';
+import { createCity } from './world/city';
 import { createGround } from './world/ground';
-import { createOriginMarker } from './world/originMarker';
-import { createSurveyGrid } from './world/surveyGrid';
 
 // Placeholder sun until M3 computes the real position for Baku: late afternoon, from the southwest.
-const SUN_ELEVATION = 20;
+const SUN_ELEVATION = 24;
 const SUN_AZIMUTH = 235;
+
+// Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
+const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
 
 const container = document.getElementById('app');
 if (!container) throw new Error('Missing #app container');
@@ -36,26 +34,14 @@ const scene = new Scene();
 // Fog color is applied after tone mapping, so it is matched by eye to the sky's horizon.
 scene.fog = new FogExp2(0xe1e5e7, 0.0002);
 
-const camera = new PerspectiveCamera(55, window.innerWidth / window.innerHeight, 1, 40000);
-// Start north-northeast of the Maiden Tower, looking south-southwest toward the sun.
-camera.position.set(50, 20, -95);
-
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 16, 0);
-controls.enableDamping = true;
-controls.screenSpacePanning = false; // pan along the ground
-controls.minDistance = 10;
-controls.maxDistance = 6000;
-controls.maxPolarAngle = Math.PI / 2 - 0.03; // stay above the ground
-controls.update();
+const camera = new PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 40000);
 
 const atmosphere = new Atmosphere(renderer);
 const sun = new Sun();
 sun.setAngles(SUN_ELEVATION, SUN_AZIMUTH);
 scene.environment = atmosphere.setSunDirection(sun.direction);
-scene.environmentIntensity = 0.5;
-
-scene.add(atmosphere.sky, sun.light, createGround(), createSurveyGrid(), createOriginMarker());
+scene.environmentIntensity = 0.32;
+scene.add(atmosphere.sky, sun.light, sun.light.target, createGround());
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -63,12 +49,47 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
+const hud = new Hud();
+hud.setStatus('Loading Baku…');
+
+let data;
+try {
+  data = await loadCityData(`${import.meta.env.BASE_URL}data/area-a.json`);
+} catch (err) {
+  hud.setStatus('Could not load the city data. Run npm run data:fetch, then reload.');
+  throw err;
+}
+const city = createCity(data);
+scene.add(city.group);
+hud.setStatus(null);
+
+const input = new Input(renderer.domElement);
+const player = new Player(city.collision);
+if (!readViewFromHash(player)) {
+  player.position.set(START.x, START.y, START.z);
+  player.yaw = MathUtils.degToRad(START.yaw);
+  player.pitch = MathUtils.degToRad(START.pitch);
+}
+const viewLink = new ViewLink(player);
+
 const timer = new Timer();
 timer.connect(document);
 
 renderer.setAnimationLoop((timestamp) => {
   timer.update(timestamp);
-  controls.update(timer.getDelta());
+  const dt = Math.min(timer.getDelta(), 0.1);
+
+  player.update(dt, input);
+  input.endFrame();
+  player.applyTo(camera);
+
+  // Keep the shadowed area just ahead of the camera, sized to how much ground is in view.
+  sun.setShadowExtent(MathUtils.clamp(player.position.y * 1.6 + 60, 80, 500));
+  const ahead = sun.shadowExtent * 0.6;
+  sun.follow(player.position.x - Math.sin(player.yaw) * ahead, player.position.z - Math.cos(player.yaw) * ahead);
+
   atmosphere.update(timer.getElapsed(), camera.position);
+  hud.update(player.mode, player.flySpeed, input.locked);
+  viewLink.update(dt);
   renderer.render(scene, camera);
 });

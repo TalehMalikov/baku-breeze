@@ -1,0 +1,158 @@
+/**
+ * Turns the raw Overpass downloads in data/raw/ into public/data/area-a.json.
+ * Run on its own with `npm run data:process`.
+ */
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { AREA_KINDS, type Area, type AreaKind, type Building, type CityData, type Polygon, type Road } from '../../src/data/cityData.ts';
+import { AREA_A, ORIGIN, project } from '../../src/data/geo.ts';
+import { processBuildings } from './buildings.ts';
+import { OUT_DIR, RAW_DIR, SEA_CONTEXT } from './config.ts';
+import { cleanRing, joinWays, signedArea, simplifyLine, simplifyRing, type Pt } from './geometry.ts';
+import { elementPolygons, orient, parseLength, toPts, type OsmElement, type OverpassResult, type PolyPts, type Tags } from './osm.ts';
+import { buildSea, extendPastBoundary } from './sea.ts';
+
+const PRECISION = 10; // decimeters
+const SEA_EXTENSION = 15000; // meters past the sea context box
+
+/** Default carriageway widths in meters by highway class. */
+const ROAD_WIDTH: Record<string, number> = {
+  motorway: 16, trunk: 14, primary: 12, secondary: 10, tertiary: 8,
+  motorway_link: 7, trunk_link: 7, primary_link: 7, secondary_link: 6, tertiary_link: 6,
+  unclassified: 6, residential: 6, living_street: 5, service: 4, track: 3,
+  pedestrian: 6, footway: 2.5, path: 2, cycleway: 2, bridleway: 2, steps: 3,
+};
+
+const GREEN = {
+  leisure: new Set(['park', 'garden', 'playground', 'pitch', 'dog_park']),
+  landuse: new Set(['grass', 'recreation_ground', 'forest', 'village_green', 'cemetery', 'meadow']),
+  natural: new Set(['wood', 'scrub', 'grassland']),
+};
+
+function areaKind(t: Tags): AreaKind | null {
+  if (t.natural === 'water' || t.waterway === 'riverbank') return 'water';
+  if (GREEN.leisure.has(t.leisure) || GREEN.landuse.has(t.landuse) || GREEN.natural.has(t.natural)) return 'green';
+  if (t.place === 'square' || t['area:highway'] || (t.highway && t.area === 'yes')) return 'plaza';
+  return null;
+}
+
+/**
+ * Converts an oriented [x, north] polygon to stored world x/z decimeter rings,
+ * optionally simplified to the given tolerance in meters.
+ */
+function toStored(poly: PolyPts, tolerance = 0): Polygon | null {
+  const rings: Polygon = [];
+  for (const [i, ring] of poly.entries()) {
+    // Flipping north to +Z mirrors the winding, so reverse to keep outer rings positive in x/z.
+    let world: Pt[] = ring.map(([x, n]) => [x, -n] as Pt).reverse();
+    if (tolerance > 0) world = simplifyRing(world, tolerance);
+    const clean = cleanRing(world, PRECISION);
+    if (!clean) {
+      if (i === 0) return null;
+      continue;
+    }
+    rings.push(clean.flat());
+  }
+  return rings;
+}
+
+function processRoads(elements: OsmElement[], classes: string[]): Road[] {
+  const roads: Road[] = [];
+  for (const el of elements) {
+    if (el.type !== 'way' || !el.tags?.highway || !el.geometry) continue;
+    const t = el.tags;
+    const cls = t.highway;
+    if (!(cls in ROAD_WIDTH)) continue; // skips raceway, proposed, construction, platform, ...
+    if (t.area === 'yes' || t.tunnel === 'yes' || t.tunnel === 'building_passage' || t.indoor === 'yes') continue;
+    const width = Math.min(Math.max(parseLength(t.width) ?? ROAD_WIDTH[cls], 1), 40);
+    const pts = simplifyLine(toPts(el.geometry), 0.3);
+    const line: number[] = [];
+    for (const [x, n] of pts) {
+      const qx = Math.round(x * PRECISION);
+      const qz = Math.round(-n * PRECISION);
+      if (line.length && line[line.length - 2] === qx && line[line.length - 1] === qz) continue;
+      line.push(qx, qz);
+    }
+    if (line.length < 4) continue;
+    let ci = classes.indexOf(cls);
+    if (ci < 0) ci = classes.push(cls) - 1;
+    roads.push([ci, Math.round(width * PRECISION), line]);
+  }
+  // Wide roads first so paths and crossings draw on top of them.
+  return roads.sort((a, b) => b[1] - a[1]);
+}
+
+function processAreas(elements: OsmElement[], coastline: OsmElement[]): Area[] {
+  const areas: { kind: AreaKind; poly: Polygon; size: number }[] = [];
+  const add = (kind: AreaKind, poly: PolyPts) => {
+    const stored = toStored(orient(poly), 0.3);
+    if (stored) areas.push({ kind, poly: stored, size: Math.abs(signedArea(poly[0])) });
+  };
+
+  for (const el of elements) {
+    if (!el.tags || el.type === 'node' || el.tags.building || el.tags['building:part'] || el.tags.place === 'sea') continue;
+    const kind = areaKind(el.tags);
+    if (!kind) continue;
+    for (const poly of elementPolygons(el)) add(kind, poly);
+  }
+
+  const coastWays = coastline.flatMap((el) => (el.type === 'way' && el.geometry ? [toPts(el.geometry)] : []));
+  const { closed, open } = joinWays(coastWays);
+  const sw = project(SEA_CONTEXT.south, SEA_CONTEXT.west);
+  const ne = project(SEA_CONTEXT.north, SEA_CONTEXT.east);
+  const rect = { minX: sw.x, minY: -sw.z, maxX: ne.x, maxY: -ne.z };
+  const sea = buildSea(open, closed, rect);
+  extendPastBoundary(sea, rect, SEA_EXTENSION);
+  for (const poly of sea) add('sea', poly);
+  console.log(`  coastline: ${coastWays.length} ways -> ${open.length} open chains, ${closed.length} closed rings -> ${sea.length} sea polygons`);
+
+  // Largest first: smaller areas (a pond in a park, a lawn on a square) draw on top.
+  areas.sort((a, b) => b.size - a.size);
+  return areas.map((a) => [AREA_KINDS.indexOf(a.kind), a.poly]);
+}
+
+export async function processAll(): Promise<void> {
+  console.log('- processing');
+  const features = JSON.parse(await readFile(join(RAW_DIR, 'area-a.json'), 'utf8')) as OverpassResult;
+  const coast = JSON.parse(await readFile(join(RAW_DIR, 'coastline.json'), 'utf8')) as OverpassResult;
+
+  const { buildings: raw, stats } = processBuildings(features.elements);
+  const kinds: string[] = [];
+  const buildings: Building[] = [];
+  for (const b of raw) {
+    const poly = toStored(b.poly);
+    if (!poly) continue;
+    let ki = kinds.indexOf(b.kind);
+    if (ki < 0) ki = kinds.push(b.kind) - 1;
+    buildings.push([b.id, Math.round(b.height * PRECISION), Math.round(b.minHeight * PRECISION), ki, poly]);
+  }
+
+  const roadClasses: string[] = [];
+  const roads = processRoads(features.elements, roadClasses);
+  const areas = processAreas(features.elements, coast.elements);
+
+  const data: CityData = {
+    version: 1,
+    precision: PRECISION,
+    origin: ORIGIN,
+    bbox: AREA_A,
+    generated: new Date().toISOString().slice(0, 10),
+    kinds,
+    buildings,
+    roadClasses,
+    roads,
+    areas,
+  };
+  const file = join(OUT_DIR, 'area-a.json');
+  const json = JSON.stringify(data);
+  await writeFile(file, json);
+
+  console.log(`  buildings: ${buildings.length} (height tag ${stats.height}, levels ${stats.levels}, ` +
+    `neighborhood estimate ${stats.neighbors}, type estimate ${stats.type}; ${stats.hiddenOutlines} outlines replaced by parts)`);
+  console.log(`  roads: ${roads.length}, areas: ${areas.length}`);
+  console.log(`- wrote ${file} (${(json.length / 1024).toFixed(0)} KB)`);
+}
+
+// Allow running this file directly: node scripts/data/process.ts
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await processAll();

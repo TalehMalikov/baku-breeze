@@ -6,10 +6,12 @@ import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 // Bloom catches only what would blow out on screen: the sun and its glint on the sea by day,
-// lit windows at night. Onset is the displayed brightness (after exposure) where glow starts;
-// by day it sits above the bright sky around the sun so the whole view doesn't haze over.
-const BLOOM_ONSET = { day: 4.5, night: 1.1 };
-const BLOOM_RADIUS = 0.45;
+// lamps and headlights at night. Onset is the displayed brightness (after exposure) where glow
+// starts; by day it sits above the bright sky around the sun so the whole view doesn't haze over.
+const BLOOM_ONSET = { day: 4.5, night: 1.5 };
+// Weights of the five blur levels, finest first. By day the glow is broad and soft; at night it
+// hugs each light (a lens glow, not fog), so the wide levels nearly drop out.
+const BLOOM_LEVELS = { day: [0.64, 0.62, 0.6, 0.58, 0.56], night: [1.0, 0.42, 0.16, 0.06, 0.02] };
 
 /**
  * Renders the scene in HDR (half-float), adds bloom, tone maps (ACES) and
@@ -26,7 +28,7 @@ export class PostProcessing {
     const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType });
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.bloom = new UnrealBloomPass(size.clone(), 0.3, BLOOM_RADIUS, 2);
+    this.bloom = new UnrealBloomPass(size.clone(), 0.3, 0, 2);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.composer.addPass(new FXAAPass());
@@ -39,7 +41,9 @@ export class PostProcessing {
   /** Bloom tracks the exposure so the same on-screen brightness starts to glow, day or night. */
   setBloom(exposure: number, darkness: number): void {
     this.bloom.threshold = (BLOOM_ONSET.day + (BLOOM_ONSET.night - BLOOM_ONSET.day) * darkness) / exposure;
-    this.bloom.strength = 0.07 + 0.51 * darkness;
+    this.bloom.strength = 0.07 + 0.33 * darkness;
+    const levels = this.bloom.compositeMaterial.uniforms.bloomFactors.value as number[];
+    for (let k = 0; k < levels.length; k++) levels[k] = BLOOM_LEVELS.day[k] + (BLOOM_LEVELS.night[k] - BLOOM_LEVELS.day[k]) * darkness;
   }
 
   setSize(width: number, height: number): void {

@@ -20,8 +20,8 @@ const MOON_COLOR = new Color(0.62, 0.72, 1.0);
 const SKYGLOW_INTENSITY = 0.04; // no moon: a faint light from overhead so shapes still read
 
 // Night sky (linear, before exposure): deep blue overhead, and the city's own glow on the horizon.
-const NIGHT_ZENITH = new Color(0.0012, 0.0024, 0.0075);
-const CITY_GLOW = new Color(0.0065, 0.004, 0.0024);
+const NIGHT_ZENITH = new Color(0.0007, 0.0015, 0.0052);
+const CITY_GLOW = new Color(0.0058, 0.0034, 0.0018);
 const WINDOW_BRIGHTNESS = 0.7;
 
 // Exposure in stops above daytime, by sun elevation: eyes adjusting as it gets dark.
@@ -32,9 +32,14 @@ const EXPOSURE_STOPS: [number, number][] = [
   [3, 1.3],
   [0, 1.7],
   [-4, 2.2],
-  [-8, 2.7],
-  [-14, 3.0],
+  [-8, 2.5],
+  [-14, 2.6],
 ];
+// Extra skylight at night, so unlit streets aren't pitch black. Kept small: at night most of
+// what you see should be lit by the city's own lamps and windows, not by a gray glow.
+const NIGHT_SKYLIGHT = 0.45;
+// In the blue hour the glowing sky is the main light: more of it, so dusk isn't darker than night.
+const TWILIGHT_SKYLIGHT = 0.6;
 
 /** Smooth 0..1 ramp as x goes from a to b (either direction). */
 function ramp(x: number, a: number, b: number): number {
@@ -132,14 +137,15 @@ export class Lighting {
 
     // Sky and the ambient light baked from it. Twilight keeps the sky blue, glowing
     // toward where the sun went down, until it is fully dark.
-    this.atmosphere.setTwilight(ramp(el, 1.5, -2) * ramp(el, -13, -5));
+    const twilight = ramp(el, 1.5, -2) * ramp(el, -13, -5);
+    this.atmosphere.setTwilight(twilight);
     this.atmosphere.setNight(
       this.color.copy(NIGHT_ZENITH).multiplyScalar(night * (1 + moonlight * 2)),
       new Color().copy(CITY_GLOW).multiplyScalar(night),
     );
     this.scene.environment = this.atmosphere.setSunDirection(this.sunDir);
     // Skylight matters more when the sun is low; at night it is all there is.
-    this.scene.environmentIntensity = 0.32 * (1 + 0.6 * ramp(el, 12, 0)) * (1 + night);
+    this.scene.environmentIntensity = 0.32 * (1 + 0.6 * ramp(el, 12, 0)) * (1 + NIGHT_SKYLIGHT * night + TWILIGHT_SKYLIGHT * twilight);
     (this.scene.fog as FogExp2).color.copy(this.atmosphere.horizonAverage);
 
     // Direct light: the sun while it is up, then the moon, or a faint glow from overhead.

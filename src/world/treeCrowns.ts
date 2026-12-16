@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TreeSpecies } from '../data/propsData';
+import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
 
 /**
@@ -220,13 +221,19 @@ export function leafMaterial(): MeshStandardMaterial {
 #endif`,
       );
   });
+  // Crowns over a lit street glow from below.
+  addLampLight(m, { perVertex: true, strength: 0.5 });
   leafMat = m;
   return m;
 }
 
 let woodMat: MeshStandardMaterial | null = null;
 export function woodMaterial(): MeshStandardMaterial {
-  return (woodMat ??= new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }));
+  if (!woodMat) {
+    woodMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+    addLampLight(woodMat, { perVertex: true, strength: 0.8 });
+  }
+  return woodMat;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { Color, type Mesh } from 'three';
 import type { CityData } from '../data/cityData';
-import { addStreetGlow } from '../render/patches';
+import { addLampLight } from '../render/lampLight';
 import { DrapeBuilder } from './drape';
 import { addGroundDetail, GROUND_KIND } from './groundDetail';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from './surfaces';
@@ -12,7 +12,6 @@ const ASPHALT = new Color('#56585c');
 const SERVICE = new Color('#6a6c70');
 const FOOT_CLASSES = new Set(['footway', 'pedestrian', 'steps', 'path', 'cycleway', 'bridleway', 'living_street', 'track']);
 
-const STREET_GLOW = 0.005; // lamp light on the streets at night, before exposure
 const ONEWAY = 0.25; // added to a road's surface kind so the markings know it's one-way
 const MAX_MITER = 2.5; // limit on how far a sharp corner's miter may stick out, in half-widths
 
@@ -134,6 +133,6 @@ export function createRoads(data: CityData, terrain: Terrain, oldCity: readonly 
 
   const material = surfaceMaterial({ roughness: 0.9 });
   addGroundDetail(material);
-  addStreetGlow(material, STREET_GLOW);
+  addLampLight(material);
   return surfaceMesh(builder.build(), material, LAYER.roads, 'roads');
 }

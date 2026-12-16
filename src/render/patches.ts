@@ -65,22 +65,6 @@ export const cityLightUniforms = {
 };
 
 /**
- * A faint warm glow on streets after dark, the city's ambient spill between the
- * lamps. `strength` is the glow at full night (linear, before exposure).
- */
-export function addStreetGlow(material: Material, strength: number): void {
-  patchMaterial(material, `street-glow-${strength}`, (shader) => {
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.fragmentShader = replace(shader.fragmentShader, '#include <common>', 'uniform float cityLights;');
-    shader.fragmentShader = replace(
-      shader.fragmentShader,
-      '#include <emissivemap_fragment>',
-      `totalEmissiveRadiance += vec3( 1.0, 0.66, 0.34 ) * ${strength.toFixed(4)} * cityLights;`,
-    );
-  });
-}
-
-/**
  * Warm floodlighting on landmark stone after dark, from a `glow` attribute:
  * meters above the ground (negative for unlit parts). Uplights are brightest at
  * the foot of a wall and fade with height; tops and roofs catch less of it.

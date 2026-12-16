@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TREE_SPECIES, type PropsData, type TreeSpecies } from '../data/propsData';
+import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
 import type { Terrain } from './terrain';
 import { CROWNS, leafGeometry, leafMaterial, woodGeometry, woodMaterial } from './treeCrowns';
@@ -204,6 +205,7 @@ if ( vLeafy > 0.5 ) {
 }`,
       );
   });
+  addLampLight(material, { perVertex: true, strength: 0.5 });
   return material;
 }
 

@@ -17,6 +17,7 @@ import {
 import { laneCount, type CityData } from '../data/cityData';
 import { createTrafficCarGeometry } from '../player/models/car';
 import { InstanceRing } from '../render/instanceRing';
+import { addLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
 import type { Terrain } from './terrain';
@@ -92,7 +93,11 @@ function laneOffsets(lane: Lane): number[] {
   return Array.from({ length: n }, (_, k) => Math.max(((k + 0.5) * h) / n, 0.95));
 }
 
-/** Lamps that glow brighter after dark: emissive scaled from `day` to `night`. */
+/**
+ * Lamps that glow brighter after dark: emissive scaled from `day` to `night`.
+ * Far away they dim, so a queue of headlights in the distance stays a row of
+ * points instead of blooming into a blob.
+ */
 function nightGlow(material: Material, day: number, night: number): void {
   patchMaterial(material, `night-glow-${day}-${night}`, (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -100,7 +105,7 @@ function nightGlow(material: Material, day: number, night: number): void {
       .replace('#include <common>', '#include <common>\nuniform float cityLights;')
       .replace(
         '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix( ${day.toFixed(2)}, ${night.toFixed(2)}, clamp( cityLights / 0.7, 0.0, 1.0 ) );`,
+        `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix( ${day.toFixed(2)}, ${night.toFixed(2)}, clamp( cityLights / 0.7, 0.0, 1.0 ) ) * mix( 1.0, 0.25, smoothstep( 120.0, 600.0, length( vViewPosition ) ) );`,
       );
   });
 }
@@ -125,6 +130,7 @@ function createMaterials(): Material[] {
   const plate = new MeshStandardMaterial({ color: '#e6e6e0', roughness: 0.5 });
   const lamp = new MeshStandardMaterial({ color: '#ffffff', emissive: '#fff6e6', emissiveIntensity: 1, roughness: 0.2 });
   nightGlow(lamp, 1.6, 4);
+  for (const m of [paint, trim, plate]) addLampLight(m, { perVertex: true, strength: 0.8 });
   return [paint, ...[glass, trim, lens, tail, chrome, plate, lamp].map(untinted)];
 }
 

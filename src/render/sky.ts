@@ -89,7 +89,8 @@ export class Atmosphere {
       .replace(
         'vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor + vec3( 0.0, 0.0003, 0.00075 );',
         `vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor + vec3( 0.0, 0.0003, 0.00075 );
-			texColor += mix( nightHorizon, nightZenith, pow( clamp( direction.y, 0.0, 1.0 ), 0.45 ) );
+			// The city's glow hugs the horizon; overhead the sky stays deep blue.
+			texColor += mix( nightHorizon, nightZenith, 1.0 - exp( - max( direction.y, 0.0 ) * 7.0 ) );
 ${TWILIGHT}`,
       );
 

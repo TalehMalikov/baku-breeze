@@ -8,6 +8,7 @@ import {
   Vector2,
   type Material,
 } from 'three';
+import { addLampLight } from '../render/lampLight';
 import { AREA_KINDS, type AreaKind, type CityData, type Polygon } from '../data/cityData';
 import { DrapeBuilder } from './drape';
 import { addGroundDetail, GROUND_KIND } from './groundDetail';
@@ -47,6 +48,7 @@ export function surfaceMaterial(options: { roughness?: number; vertexColors?: bo
 function groundMaterial(): MeshStandardMaterial {
   const material = surfaceMaterial();
   addGroundDetail(material);
+  addLampLight(material);
   return material;
 }
 

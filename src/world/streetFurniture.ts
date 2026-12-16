@@ -1,5 +1,4 @@
 import {
-  AdditiveBlending,
   BoxGeometry,
   BufferGeometry,
   Color,
@@ -12,7 +11,6 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
-  PlaneGeometry,
   Points,
   Quaternion,
   ShaderMaterial,
@@ -23,6 +21,7 @@ import {
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropsData } from '../data/propsData';
+import { bakeLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import type { Terrain } from './terrain';
 
@@ -135,39 +134,11 @@ function propMaterial(): MeshStandardMaterial {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif ( vLit > 0.5 ) metalnessFactor = 0.0;')
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3( 1.0, 0.78, 0.5 ) * vLit * cityLights * 2.4;',
+        // Dimmer far away: dozens of lanterns a few pixels apart would bloom together into a haze.
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3( 1.0, 0.78, 0.5 ) * vLit * cityLights * 2.4 * mix( 1.0, 0.25, smoothstep( 80.0, 350.0, length( vViewPosition ) ) );',
       );
   });
   return material;
-}
-
-/** Warm pools of lamplight on the ground after dark: additive discs, brightest under the lamp. */
-function poolMaterial(): ShaderMaterial {
-  return new ShaderMaterial({
-    uniforms: { cityLights: cityLightUniforms.cityLights },
-    vertexShader: /* glsl */ `
-varying vec2 vUv;
-void main() {
-	vUv = uv * 2.0 - 1.0;
-	gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4( position, 1.0 );
-}`,
-    fragmentShader: /* glsl */ `
-uniform float cityLights;
-varying vec2 vUv;
-void main() {
-	float r = length( vUv );
-	float pool = pow( max( 1.0 - r, 0.0 ), 2.6 );
-	gl_FragColor = vec4( vec3( 1.0, 0.75, 0.48 ) * pool * cityLights * 0.14, 1.0 );
-	#include <tonemapping_fragment>
-	#include <colorspace_fragment>
-}`,
-    transparent: true,
-    blending: AdditiveBlending,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
 }
 
 /** Fountain basins (stone rim, water) from OSM outlines or points, with jets of water. */
@@ -249,7 +220,8 @@ varying vec2 vUv;
 void main() {
 	float streak = 0.55 + 0.45 * sin( vUv.x * 50.0 + sin( vUv.x * 13.0 ) * 3.0 ) * sin( vUv.y * 9.0 - time * 7.0 + vUv.x * 20.0 );
 	float alpha = streak * ( 0.35 + 0.4 * vUv.y ) * smoothstep( 1.0, 0.85, vUv.y );
-	vec3 color = mix( vec3( 0.85, 0.9, 0.95 ), vec3( 1.0, 0.85, 0.6 ), cityLights );
+	// Unlit, so dim it at night (when the exposure is up): lit from below, not glowing.
+	vec3 color = mix( vec3( 0.85, 0.9, 0.95 ), vec3( 1.0, 0.85, 0.6 ) * 0.3, clamp( cityLights / 0.7, 0.0, 1.0 ) );
 	gl_FragColor = vec4( color, alpha );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
@@ -269,9 +241,9 @@ void main() {
 export const jetUniforms = { jetTime: { value: 0 } };
 
 /**
- * Every lamp as a soft glowing dot for the night city seen from afar. The dots
- * fade in where the lamp models are about to be dropped, and fade out into
- * the haze.
+ * Every lamp as a small bright point for the night city seen from afar (the
+ * pools of light they throw are in the lamp map). The points fade in where the
+ * lamp models are about to be dropped, and fade out into the haze.
  */
 function farLights(lamps: { x: number; z: number; kind: number; heading: number }[], terrain: Terrain): Points {
   const positions = new Float32Array(lamps.length * 3);
@@ -295,7 +267,7 @@ void main() {
 	vec4 mv = modelViewMatrix * vec4( position, 1.0 );
 	float d = - mv.z;
 	vFade = smoothstep( 200.0, 430.0, d ) * ( 1.0 - smoothstep( 2500.0, 6500.0, d ) );
-	gl_PointSize = clamp( 2000.0 / d, 2.0, 5.5 ) * pixelRatio;
+	gl_PointSize = clamp( 1100.0 / d, 1.5, 3.0 ) * pixelRatio;
 	gl_Position = projectionMatrix * mv;
 }`,
     fragmentShader: /* glsl */ `
@@ -303,14 +275,14 @@ uniform float cityLights;
 varying float vFade;
 void main() {
 	float r = length( gl_PointCoord - 0.5 ) * 2.0;
-	float a = pow( max( 1.0 - r, 0.0 ), 1.6 ) * vFade * min( cityLights * 1.6, 1.0 );
-	gl_FragColor = vec4( vec3( 1.0, 0.76, 0.46 ) * 2.0, a );
+	float a = ( 1.0 - smoothstep( 0.35, 1.0, r ) ) * vFade * min( cityLights * 1.6, 1.0 );
+	gl_FragColor = vec4( vec3( 1.0, 0.8, 0.55 ) * 1.1, a );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`,
+    // Blended, not added: where rows of lamps line up in the distance they mustn't pile up into a blob.
     transparent: true,
     depthWrite: false,
-    blending: AdditiveBlending,
   });
   const points = new Points(g, material);
   points.name = 'far-lamp-lights';
@@ -324,9 +296,9 @@ interface Chunk {
   meshes: InstancedMesh[];
 }
 const chunks: Chunk[] = [];
-const nightOnly: (InstancedMesh | Points)[] = []; // light pools and far lights, skipped by day
+const nightOnly: Points[] = []; // far lights, skipped by day
 
-/** Street lamps (with their light pools), benches and fountains. */
+/** Street lamps (their light is baked into the lamp map), benches and fountains. */
 export function createStreetFurniture(props: PropsData, terrain: Terrain): Group {
   const group = new Group();
   group.name = 'street-furniture';
@@ -334,9 +306,6 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
   const material = propMaterial();
   const models = [classicLamp(), modernLamp()];
   const benchModel = bench();
-  const pools = poolMaterial();
-  const poolGeo = new PlaneGeometry(1, 1);
-  poolGeo.rotateX(-Math.PI / 2);
 
   type Item = { x: number; z: number; heading: number; kind: number };
   const buckets = new Map<string, { lamps: Item[][]; benches: Item[] }>();
@@ -396,26 +365,11 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     chunks.push(chunk);
   }
 
-  // One instanced mesh of light pools for every lamp (cheap, and seen from afar at night).
-  const poolMesh = new InstancedMesh(poolGeo, pools, allLamps.length);
-  const size = new Vector3();
-  allLamps.forEach((item, k) => {
-    const d = item.kind === 0 ? 13 : 22;
-    size.set(d, 1, d);
-    // Modern lamps throw their light out over the road.
-    const reach = item.kind === 0 ? 0 : 1.8;
-    const h = (item.heading * Math.PI) / 180;
-    const x = item.x + Math.sin(h) * reach;
-    const z = item.z + Math.cos(h) * reach;
-    m.compose(pos.set(x, terrain.heightAt(x, z) + 0.12, z), q.identity(), size);
-    poolMesh.setMatrixAt(k, m);
-  });
-  poolMesh.computeBoundingSphere();
-  poolMesh.renderOrder = 4;
-  poolMesh.name = 'lamp-pools';
+  // Their pools of light are baked into one map that the ground and walls read.
+  bakeLampLight(allLamps);
   const far = farLights(allLamps, terrain);
-  nightOnly.push(poolMesh, far);
-  group.add(poolMesh, far);
+  nightOnly.push(far);
+  group.add(far);
 
   group.add(fountains(props.fountains, s, terrain));
   return group;

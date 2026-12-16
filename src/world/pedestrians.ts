@@ -21,6 +21,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CityData } from '../data/cityData';
 import { InstanceRing } from '../render/instanceRing';
+import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
 import { buildNetwork, sampleLane, type Lane } from './network';
 import type { Terrain } from './terrain';
@@ -193,6 +194,8 @@ vWalker = aRegion < 0.5 ? wSkin : aRegion < 1.5 ? iTop : aRegion < 2.5 ? iBottom
       .replace('#include <common>', '#include <common>\nvarying vec3 vWalker;')
       .replace('#include <color_fragment>', 'diffuseColor.rgb *= vWalker;');
   });
+  // Lit by the street lamps they walk under (sampled a step to each side, so the lamp side is brighter).
+  addLampLight(m, { perVertex: true, strength: 0.9 });
   return m;
 }
 

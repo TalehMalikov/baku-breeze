@@ -318,7 +318,8 @@ export async function processAll(): Promise<void> {
 
   const propsRaw = join(RAW_DIR, 'props-a.json');
   if (existsSync(propsRaw)) {
-    const props = processProps(features.elements, (JSON.parse(await readFile(propsRaw, 'utf8')) as OverpassResult).elements, raw, land, oldCity);
+    const extraProps = (JSON.parse(await readFile(propsRaw, 'utf8')) as OverpassResult).elements;
+    const props = processProps(features.elements, extraProps, raw, land, oldCity, roads, roadClasses);
     const propsFile = join(OUT_DIR, 'props-a.json');
     const propsJson = JSON.stringify(props);
     await writeFile(propsFile, propsJson);

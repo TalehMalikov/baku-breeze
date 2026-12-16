@@ -12,6 +12,7 @@
  *
  * All randomness is seeded, so the output is the same on every run.
  */
+import type { Road } from '../../src/data/cityData.ts';
 import type { PropsData, TreeSpecies } from '../../src/data/propsData.ts';
 import { TREE_SPECIES } from '../../src/data/propsData.ts';
 import type { BuildingOut } from './buildings.ts';
@@ -43,15 +44,37 @@ const SCATTER: Record<string, number> = {
 
 /** Street lamp spacing in meters by road class. */
 const LAMPS: Record<string, number> = {
-  primary: 30, secondary: 30, tertiary: 28, residential: 30, unclassified: 30, living_street: 24, pedestrian: 18, footway: 22, path: 26,
+  motorway: 36, trunk: 32, primary: 30, secondary: 30, tertiary: 28, residential: 30, unclassified: 30, living_street: 24,
+  motorway_link: 32, trunk_link: 30, primary_link: 30, secondary_link: 30, tertiary_link: 28,
+  pedestrian: 18, footway: 22, path: 26,
 };
 
 const STREET_CLASSES = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian']);
-const ROAD_HALF: Record<string, number> = {
-  motorway: 8, trunk: 7, primary: 6, secondary: 5, tertiary: 4, unclassified: 3, residential: 3, living_street: 2.5,
-  service: 2, pedestrian: 3, footway: 1.25, path: 1, cycleway: 1, steps: 1.5, track: 1.5,
-  motorway_link: 3.5, trunk_link: 3.5, primary_link: 3.5, secondary_link: 3, tertiary_link: 3,
-};
+
+/**
+ * The roads as they are drawn, in [x, north] meters: the stored line moved
+ * sideways by its shift (dual carriageways), with its real half width.
+ * `outer` is the side away from the other carriageway (1 left, -1 right of
+ * the line's direction), or 0 for an ordinary road.
+ */
+function drawnRoads(stored: Road[], classes: string[]): { cls: string; pts: Pt[]; half: number; outer: number }[] {
+  return stored.map(([ci, width, line, , shiftDm]) => {
+    const shift = (shiftDm ?? 0) / 10;
+    const pts: Pt[] = [];
+    for (let i = 0; i < line.length; i += 2) pts.push([line[i] / 10, -line[i + 1] / 10]);
+    if (shift) {
+      // Shift each point to the right of the direction of travel, along the averaged normal.
+      const moved = pts.map((p, i) => {
+        const a = pts[Math.max(i - 1, 0)];
+        const b = pts[Math.min(i + 1, pts.length - 1)];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [p[0] + ((b[1] - a[1]) / len) * shift, p[1] - ((b[0] - a[0]) / len) * shift] as Pt;
+      });
+      pts.splice(0, pts.length, ...moved);
+    }
+    return { cls: classes[ci], pts, half: width / 20, outer: shift > 0 ? -1 : shift < 0 ? 1 : 0 };
+  });
+}
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -112,7 +135,15 @@ interface Segment {
   half: number;
 }
 
-export function processProps(features: OsmElement[], extra: OsmElement[], buildings: BuildingOut[], land: PolyPts[], oldCity: Pt[] | null): PropsData {
+export function processProps(
+  features: OsmElement[],
+  extra: OsmElement[],
+  buildings: BuildingOut[],
+  land: PolyPts[],
+  oldCity: Pt[] | null,
+  storedRoads: Road[],
+  roadClasses: string[],
+): PropsData {
   const random = rng(20261216);
 
   // Indexes: buildings, road segments, trees placed so far.
@@ -123,15 +154,9 @@ export function processProps(features: OsmElement[], extra: OsmElement[], buildi
     const ys = b.poly[0].map((p) => p[1]);
     buildingGrid.add(b.poly, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
   }
-  const roads: { cls: string; pts: Pt[]; half: number }[] = [];
+  const roads = drawnRoads(storedRoads, roadClasses);
   const segGrid = new Grid<Segment>();
-  for (const el of features) {
-    if (el.type !== 'way' || !el.tags?.highway || !el.geometry || el.tags.area === 'yes') continue;
-    const cls = el.tags.highway;
-    const half = ROAD_HALF[cls];
-    if (half === undefined || el.tags.tunnel) continue;
-    const pts = toPts(el.geometry);
-    roads.push({ cls, pts, half });
+  for (const { pts, half } of roads) {
     for (let i = 1; i < pts.length; i++) {
       const s = { a: pts[i - 1], b: pts[i], half };
       segGrid.add(s, Math.min(s.a[0], s.b[0]) - half, Math.min(s.a[1], s.b[1]) - half, Math.max(s.a[0], s.b[0]) + half, Math.max(s.a[1], s.b[1]) + half);
@@ -258,13 +283,18 @@ export function processProps(features: OsmElement[], extra: OsmElement[], buildi
     const mid = road.pts[Math.floor(road.pts.length / 2)];
     if (!inTown(mid)) continue;
     const path = road.cls === 'footway' || road.cls === 'path';
-    if (path && !inPark(mid)) continue; // sidewalks are already lit by their streets
-    const classic = path || road.cls === 'pedestrian' || Math.hypot(mid[0] - CORE[0], mid[1] - CORE[1]) < CORE_RADIUS || (oldCity !== null && pointInRing(mid, oldCity));
+    const inOldCity = oldCity !== null && pointInRing(mid, oldCity);
+    // Sidewalks are already lit by their streets; in the Old City the footways are the streets.
+    if (path && !inPark(mid) && !inOldCity) continue;
+    // Lanterns in the historic center, but the wide avenues there get proper street lights.
+    const historic = Math.hypot(mid[0] - CORE[0], mid[1] - CORE[1]) < CORE_RADIUS || inOldCity;
+    const classic = path || road.cls === 'pedestrian' || (historic && road.half < 5);
     const offset = road.half + (path ? 0.5 : 0.45);
     const both = road.half >= 5;
     let k = 0;
     along(road.pts, spec, spec * 0.4, (p, dx, dy) => {
-      const sides = both ? [1, -1] : [k++ % 2 ? 1 : -1];
+      // A dual carriageway is lit from its outer curb (the median is the other carriageway's).
+      const sides = road.outer ? [road.outer] : both ? [1, -1] : [k++ % 2 ? 1 : -1];
       for (const side of sides) {
         const q: Pt = [p[0] - dy * offset * side, p[1] + dx * offset * side];
         if (!clearOfRoads(q, 0.15) || !clearOfBuildings(q, 0.8) || !onLand(q)) continue;

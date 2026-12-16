@@ -1,5 +1,6 @@
 import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, ShapeUtils, Vector2, type Object3D } from 'three';
 import type { Polygon } from '../data/cityData';
+import { addLampLight } from '../render/lampLight';
 import { DrapeBuilder } from './drape';
 import { addEmbankmentStone, ShoreRailing } from './embankment';
 import { addGroundDetail } from './groundDetail';
@@ -168,6 +169,7 @@ export function createLand(
     polygonOffsetUnits: 4,
   });
   addGroundDetail(groundMaterial);
+  addLampLight(groundMaterial);
   const groundMesh = new Mesh(ground.build(), groundMaterial);
   groundMesh.name = 'land';
   groundMesh.receiveShadow = true;

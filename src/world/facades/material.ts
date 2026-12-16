@@ -9,6 +9,7 @@ import {
   UnsignedByteType,
 } from 'three';
 import { FACADE_STYLES } from '../../data/cityData';
+import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { packLayer, Painter, TILE_SIZE, tileNoise } from './painter';
 import { STYLE_SPECS } from './styles';
@@ -46,6 +47,7 @@ function buildAtlas(): { map: DataArrayTexture; detail: DataArrayTexture } {
 }
 
 const occupancy = FACADE_STYLES.map((s) => STYLE_SPECS[s].occupancy.toFixed(2)).join(', ');
+const bays = FACADE_STYLES.map((s) => STYLE_SPECS[s].bay.toFixed(2)).join(', ');
 
 /**
  * The facade material. Each wall vertex carries:
@@ -106,6 +108,7 @@ varying vec3 vFT;
 varying vec3 vFB;
 varying vec2 vRoofUV;
 const float FACADE_OCCUPANCY[ ${FACADE_STYLES.length} ] = float[]( ${occupancy} );
+const float FACADE_BAY[ ${FACADE_STYLES.length} ] = float[]( ${bays} );
 float fHash( vec3 p ) {
 	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
 	p += dot( p, p.yzx + 33.33 );
@@ -231,19 +234,82 @@ metalnessFactor = fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
 if ( cityLights > 0.0 && fRoof < 0.5 ) {
-	float occ = fFloor == -1.0 ? 0.75 : FACADE_OCCUPANCY[ int( fStyle ) ];
+	bool shop = fFloor == -1.0;
+	float occ = shop ? 0.75 : FACADE_OCCUPANCY[ int( fStyle ) ];
 	float r = fHash( vec3( fCol * 1.7, fFloor, vFacade.z * 13.0 ) );
 	float lit = step( r, occ );
-	vec3 warm = mix( vec3( 1.0, 0.62, 0.32 ), vec3( 1.0, 0.86, 0.66 ), fract( r * 13.7 ) );
-	if ( fStyle > 2.5 && fStyle < 3.5 ) warm = mix( warm, vec3( 0.86, 0.92, 1.0 ), 0.6 );
-	warm *= 1.0 - 0.35 * fCurtain;
-	// Far away, where windows shrink below a pixel, glow with their average instead of shimmering.
+	// Every home lights its own way: mostly warm bulbs, some cooler LEDs and office tubes, the
+	// odd blue of a television, and many only dimly lit from a lamp deeper in the room.
+	float kind = fract( r * 13.7 );
+	vec3 warm = kind < 0.55 ? vec3( 1.0, 0.56, 0.26 ) : kind < 0.85 ? vec3( 1.0, 0.74, 0.5 ) : kind < 0.97 ? vec3( 0.88, 0.92, 1.0 ) : vec3( 0.45, 0.6, 1.0 );
+	float level = kind < 0.97 ? mix( 0.18, 1.0, pow( fract( r * 41.3 ), 1.6 ) ) : 0.3;
+	if ( fStyle > 2.5 && fStyle < 3.5 ) { warm = mix( warm, vec3( 0.86, 0.92, 1.0 ), 0.6 ); level = max( level, 0.5 ); }
+	if ( shop ) { warm = mix( vec3( 1.0, 0.68, 0.4 ), vec3( 1.0, 0.82, 0.62 ), kind ); level = 0.35 + 0.25 * fract( r * 7.1 ); }
+	// A room behind the glass (interior mapping): follow the view ray into a box the size of the
+	// bay and storey and shade what it meets, the ceiling brightest, so a lit window shows depth
+	// that shifts as you walk past instead of glowing flat.
+	// Derivatives first, outside the branch (they're undefined in divergent control flow).
+	vec3 P = - vViewPosition;
+	vec3 dPx = dFdx( P );
+	vec3 dPy = dFdy( P );
+	// Far windows glow with their average (below): only lit glass close enough to see needs the room.
 	float cells = max( max( abs( fdU.x ), abs( fdU.y ) ), max( abs( fdV.x ), abs( fdV.y ) ) / fZone );
 	float far = smoothstep( 0.3, 0.8, cells );
-	vec3 average = vec3( 1.0, 0.74, 0.48 ) * occ * 0.26;
-	totalEmissiveRadiance += mix( warm * lit * 0.55, average, far ) * fGlass * cityLights;
+	if ( lit > 0.5 && fGlass > 0.01 && far < 0.999 ) {
+		vec3 Ng = normalize( nonPerturbedNormal );
+		vec3 c2 = cross( dPy, Ng );
+		vec3 c1 = cross( Ng, dPx );
+		float det = dot( dPx, c2 );
+		// Which way along the wall u (bays) grows, from how it changes across the screen.
+		vec3 Tu = normalize( ( c2 * fdU.x + c1 * fdU.y ) * sign( det ) + 1e-9 );
+		vec3 Bv = normalize( vFB );
+		float W = FACADE_BAY[ int( fStyle ) ];
+		float H = fZone;
+		float D = shop ? 7.0 : 4.5;
+		vec3 vd = normalize( P );
+		vec3 d = vec3( dot( vd, Tu ), dot( vd, Bv ), min( dot( vd, Ng ), -0.05 ) );
+		vec3 p = vec3( fract( vFacade.x ) * W, fUV.y * H, 0.0 );
+		float sx = d.x >= 0.0 ? 1.0 : -1.0;
+		float sy = d.y >= 0.0 ? 1.0 : -1.0;
+		float tx = ( ( sx > 0.0 ? W : 0.0 ) - p.x ) / ( sx * max( abs( d.x ), 1e-4 ) );
+		float ty = ( ( sy > 0.0 ? H : 0.0 ) - p.y ) / ( sy * max( abs( d.y ), 1e-4 ) );
+		float tz = D / - d.z;
+		float t = min( min( tx, ty ), tz );
+		vec3 h = p + d * t;
+		float depth = clamp( - h.z / D, 0.0, 1.0 );
+		float room;
+		if ( t == ty ) room = sy > 0.0 ? 1.3 - 0.5 * depth : 0.28 + 0.12 * ( 1.0 - depth ); // ceiling, floor
+		else if ( t == tx ) room = 0.72 - 0.3 * depth; // side walls
+		else {
+			room = 0.85;
+			// Furniture against the back wall (shelves in shops): dark shapes low down.
+			float furn = fHash( vec3( floor( h.x / W * 3.0 ), fFloor, vFacade.z * 31.0 + fCol ) );
+			if ( furn > 0.35 && h.y < ( shop ? 1.8 : 0.5 + furn * 1.3 ) ) room = 0.32;
+		}
+		level *= room;
+	}
+	warm *= level * ( 1.0 - 0.4 * fCurtain );
+	// Far away, where windows shrink below a pixel, glow with their average instead of shimmering.
+	vec3 average = vec3( 1.0, 0.74, 0.48 ) * occ * 0.2;
+	totalEmissiveRadiance += mix( warm * lit * 0.38, average, far ) * fGlass * cityLights;
+	// Baku floodlights its old limestone: in the center most of these buildings glow gold at
+	// night, brightest at the foot of the wall where the lights stand.
+	if ( fStyle > 0.5 && fStyle < 1.5 ) {
+		float center = 1.0 - smoothstep( 2000.0, 3000.0, length( vRoofUV - vec2( 200.0, -200.0 ) ) );
+		float floodlit = step( fHash( vec3( vFacade.z * 7.0, 3.0, 9.0 ) ), 0.6 ) * center;
+		float height = max( vFacade.y, 0.0 );
+		// Uplights stand at the piers between the windows: bright fans at the foot that widen and fade.
+		float pier = 0.5 + 0.5 * cos( 6.2832 * vFacade.x );
+		float fan = mix( pier * pier, 1.0, smoothstep( 0.0, 14.0, height ) );
+		float flood = 0.3 + exp( - height / 9.0 ) * ( 0.25 + 0.75 * fan );
+		// The cornice under the roof catches a band of light too.
+		flood += 0.35 * smoothstep( 1.2, 0.2, vFacade2.w - height );
+		totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.76, 0.48 ) * flood * floodlit * ( 1.0 - 0.8 * fGlass ) * 0.26 * cityLights;
+	}
 }`,
       );
   });
+  // Street lamps light the lower floors (not the roofs, whose v is negative).
+  addLampLight(material, { height: '( vFacade.y < -0.5 ? 1000.0 : vFacade.y )', strength: 0.8 });
   return material;
 }

@@ -4,6 +4,8 @@ Breathe in Baku. A close-to-real 3D city in the browser: walk the Boulevard, bik
 
 A hobby project built with Claude. No missions, no scores. Just the city.
 
+**Try it:** https://tmalikov.org/baku-breeze/ (every push to `main` rebuilds and publishes it through GitHub Pages).
+
 ## Goal
 
 - **Close to reality where it matters.** A few hero areas get accurate shapes, textures from real photos, trees, lamps, and benches.

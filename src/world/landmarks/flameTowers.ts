@@ -14,9 +14,10 @@ import { ellipseRing, fixWinding, norm2, resample } from './towerKit';
  *
  * Each tower rises from its OSM footprint. The footprints are flame-shaped in
  * plan, with a flat side facing the other two and a pointed end facing out.
- * Going up, the section swells a little, then shrinks toward a point just
- * inside that pointed end, so the outer edge stays nearly upright and the face
- * toward the other towers curves in to the tip, as in photos of the towers.
+ * Going up, the section swells a little, then shrinks toward a point about a
+ * third of the way in from that pointed end. Both sides curve in to the tip,
+ * the face toward the other towers much more than the outer edge, so each
+ * tower leans out like a flame, as in photos of the towers.
  */
 const COLUMN = 1.5; // meters between mullions at the base
 const FLOOR = 4.2; // meters per floor
@@ -31,11 +32,13 @@ export const ledUniforms = {
 
 /**
  * How much of the footprint's size is left at height fraction t (1 at the base,
- * 0 at the tip): the towers bulge slightly below the middle and keep most of
- * their width up to about two thirds of their height before curving in.
+ * 0 at the tip): the towers bulge slightly below the middle, keep most of their
+ * width up to about two thirds of their height, then sweep in to a pointed tip
+ * (widths measured off photos: about 0.8 at 76% of the height, 0.6 at 86%,
+ * 0.38 at 93% and 0.2 at 97%).
  */
 function shape(t: number): number {
-  return (1 + 0.1 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 3.4), 0), 0.6);
+  return (1 + 0.09 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 5), 0), 0.85);
 }
 
 function shapeSlope(t: number): number {
@@ -48,7 +51,7 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
   const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
   const cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
   // Anchor (where the tip ends up): the footprint's edge point farthest from
-  // the group's middle, its pointed end, nudged inside.
+  // the group's middle, its pointed end, moved a third of the way in.
   let ax = cx;
   let az = cz;
   let bestD = -Infinity;
@@ -66,8 +69,8 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
       }
     }
   }
-  ax += (cx - ax) * 0.16;
-  az += (cz - az) * 0.16;
+  ax += (cx - ax) * 0.32;
+  az += (cz - az) * 0.32;
 
   const bay: V2 = [Math.sin((BAY_BEARING * Math.PI) / 180), -Math.cos((BAY_BEARING * Math.PI) / 180)];
   const { pts, perimeter } = resample(ring, RING_SAMPLES, bay, [cx, cz]);
@@ -291,7 +294,7 @@ vec3 ledFlag( float u, float h, float cols, float height, float t ) {
 	vec3 green = vec3( 0.08, 0.34, 0.028 );
 	vec3 c = hw > 0.62 ? blue : hw > 0.34 ? red : green;
 	// Crescent and star in meters on the facade, centered in the red band.
-	float s = ( 1.0 + 0.1 * sin( 3.14159 * h ) ) * pow( max( 1.0 - pow( h, 3.4 ), 0.0 ), 0.6 );
+	float s = ( 1.0 + 0.09 * sin( 3.14159 * h ) ) * pow( max( 1.0 - pow( h, 5.0 ), 0.0 ), 0.85 );
 	vec2 m = vec2( du * cols * ${COLUMN.toFixed(1)} * s, ( hw - 0.48 ) * height );
 	float band = 0.28 * height;
 	float outer = length( m - vec2( -0.02 * band, 0.0 ) ) - 0.3 * band;

@@ -1,6 +1,9 @@
-import { BufferGeometry, Color, Float32BufferAttribute, type Mesh } from 'three';
+import { Color, type Mesh } from 'three';
 import type { CityData } from '../data/cityData';
-import { LAYER, SURFACE_Y, surfaceMaterial, surfaceMesh } from './surfaces';
+import { addStreetGlow } from '../render/patches';
+import { DrapeBuilder } from './drape';
+import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from './surfaces';
+import type { Terrain } from './terrain';
 
 /** Gray-box road colors: dark asphalt for traffic, pale paving for people. */
 const PAVING = new Color('#c4bcae');
@@ -8,21 +11,22 @@ const ASPHALT = new Color('#56585c');
 const SERVICE = new Color('#6a6c70');
 const FOOT_CLASSES = new Set(['footway', 'pedestrian', 'steps', 'path', 'cycleway', 'bridleway', 'living_street', 'track']);
 
+const STREET_GLOW = 0.035; // lamp light on the streets at night, before exposure
 const MAX_MITER = 2.5; // limit on how far a sharp corner's miter may stick out, in half-widths
 
-/** Road centerlines as flat ribbons, one mesh. Roads arrive widest first, so paths draw on top. */
-export function createRoads(data: CityData): Mesh {
+/** Road centerlines as ribbons draped on the terrain, one mesh. Roads arrive widest first, so paths draw on top. */
+export function createRoads(data: CityData, terrain: Terrain): Mesh {
   const s = 1 / data.precision;
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
+  const builder = new DrapeBuilder(terrain, DRAPE_LIFT, true);
+  const edge: number[] = []; // left x, z, right x, z per centerline point
 
   for (const [cls, widthDm, line] of data.roads) {
     const name = data.roadClasses[cls];
     const color = FOOT_CLASSES.has(name) ? PAVING : name === 'service' ? SERVICE : ASPHALT;
     const half = (widthDm * s) / 2;
     const n = line.length / 2;
-    const base = positions.length / 3;
+    builder.setColor(color);
+    edge.length = 0;
 
     for (let i = 0; i < n; i++) {
       const x = line[i * 2] * s;
@@ -65,23 +69,17 @@ export function createRoads(data: CityData): Mesh {
       const cos = nx * -dz1 + nz * dx1; // between the miter normal and the segment normal
       const miter = Math.min(half / Math.max(cos, 1e-3), half * MAX_MITER);
 
-      positions.push(x + nx * miter, SURFACE_Y, z + nz * miter, x - nx * miter, SURFACE_Y, z - nz * miter);
-      colors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+      edge.push(x + nx * miter, z + nz * miter, x - nx * miter, z - nz * miter);
       if (i > 0) {
-        const a = base + (i - 1) * 2;
-        // Left/right pairs; wound so the ribbon faces up.
-        indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        // Quad between the previous left/right pair and this one.
+        const [l0x, l0z, r0x, r0z, l1x, l1z, r1x, r1z] = edge.slice(-8);
+        builder.triangle(l0x, l0z, l1x, l1z, r0x, r0z);
+        builder.triangle(r0x, r0z, l1x, l1z, r1x, r1z);
       }
     }
   }
 
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(positions, 3));
-  g.setAttribute('color', new Float32BufferAttribute(colors, 3));
-  const normals = new Float32Array(positions.length);
-  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
-  g.setAttribute('normal', new Float32BufferAttribute(normals, 3));
-  g.setIndex(indices);
-  g.computeBoundingSphere();
-  return surfaceMesh(g, surfaceMaterial({ roughness: 0.9 }), LAYER.roads, 'roads');
+  const material = surfaceMaterial({ roughness: 0.9 });
+  addStreetGlow(material, STREET_GLOW);
+  return surfaceMesh(builder.build(), material, LAYER.roads, 'roads');
 }

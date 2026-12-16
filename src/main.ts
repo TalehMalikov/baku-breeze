@@ -1,28 +1,30 @@
 import './style.css';
 import {
   ACESFilmicToneMapping,
-  FogExp2,
   MathUtils,
+  MeshStandardMaterial,
   PCFShadowMap,
   PerspectiveCamera,
   Scene,
   Timer,
   Vector3,
   WebGLRenderer,
+  type Mesh,
 } from 'three';
 import { loadCityData } from './data/cityData';
+import { loadTerrainData } from './data/terrainData';
 import { Input } from './player/input';
 import { Player } from './player/player';
-import { readViewFromHash, ViewLink } from './player/viewLink';
-import { Atmosphere } from './render/sky';
-import { Sun } from './render/sun';
+import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink';
+import { Lighting } from './render/lighting';
+import { addHaze } from './render/patches';
+import { PostProcessing } from './render/post';
+import { bakuNow } from './render/solar';
 import { Hud } from './ui/hud';
+import { TimePanel } from './ui/timePanel';
 import { createCity } from './world/city';
 import { createGround } from './world/ground';
-
-// Placeholder sun until M3 computes the real position for Baku: late afternoon, from the southwest.
-const SUN_ELEVATION = 24;
-const SUN_AZIMUTH = 235;
+import { Terrain } from './world/terrain';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
@@ -30,58 +32,72 @@ const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
 const container = document.getElementById('app');
 if (!container) throw new Error('Missing #app container');
 
-const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.5;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 container.appendChild(renderer.domElement);
 
 const scene = new Scene();
-// Light haze: nearly clear across Area A, fully hazed by the horizon so the ground blends into the sky.
-// Fog color is applied after tone mapping, so it is matched by eye to the sky's horizon.
-scene.fog = new FogExp2(0xe1e5e7, 0.0002);
-
 const camera = new PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 40000);
+const post = new PostProcessing(renderer, scene, camera);
 
-const atmosphere = new Atmosphere(renderer);
-const sun = new Sun();
-sun.setAngles(SUN_ELEVATION, SUN_AZIMUTH);
-scene.environment = atmosphere.setSunDirection(sun.direction);
-scene.environmentIntensity = 0.32;
-scene.add(atmosphere.sky, sun.light, sun.light.target, createGround());
+// Sun, sky, haze and night, for the time in the link or else right now in Baku.
+const lighting = new Lighting(renderer, scene);
+lighting.nightSky.setPixelRatio(renderer.getPixelRatio());
+const startTime = readTimeFromHash() ?? bakuNow();
+lighting.setTime(startTime);
+scene.add(createGround());
 
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  post.setSize(window.innerWidth, window.innerHeight);
 });
 
 const hud = new Hud();
 hud.setStatus('Loading Baku…');
 
 let data;
+let terrain;
 try {
-  data = await loadCityData(`${import.meta.env.BASE_URL}data/area-a.json`);
+  const base = `${import.meta.env.BASE_URL}data/`;
+  const [cityData, terrainData] = await Promise.all([loadCityData(`${base}area-a.json`), loadTerrainData(`${base}terrain-a.bin`)]);
+  data = cityData;
+  terrain = new Terrain(terrainData);
 } catch (err) {
   hud.setStatus('Could not load the city data. Run npm run data:fetch, then reload.');
   throw err;
 }
-const city = createCity(data);
+const city = createCity(data, terrain);
 scene.add(city.group);
 hud.setStatus(null);
 
 const input = new Input(renderer.domElement);
-const player = new Player(city.collision);
+const player = new Player(city.collision, terrain);
 scene.add(player.vehicles);
 if (!readViewFromHash(player)) {
   player.position.set(START.x, START.y, START.z);
   player.yaw = MathUtils.degToRad(START.yaw);
   player.pitch = MathUtils.degToRad(START.pitch);
 }
-const viewLink = new ViewLink(player);
+
+// Every lit surface fades into the sky's horizon color with distance.
+scene.traverse((o) => {
+  const material = (o as Mesh).material;
+  for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+    if (m instanceof MeshStandardMaterial) addHaze(m);
+  }
+});
+
+const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
+const viewLink = new ViewLink(player, () => timePanel.value);
+
+// Handy in the browser console while developing.
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain } });
 
 const lookDir = new Vector3();
 const timer = new Timer();
@@ -96,13 +112,21 @@ renderer.setAnimationLoop((timestamp) => {
   player.applyTo(camera, dt);
 
   // Keep the shadowed area just ahead of the camera, sized to how much ground is in view.
-  sun.setShadowExtent(MathUtils.clamp(camera.position.y * 1.6 + 60, 80, 500));
+  const sun = lighting.sun;
+  const altitude = camera.position.y - terrain.heightAt(camera.position.x, camera.position.z);
+  sun.setShadowExtent(MathUtils.clamp(altitude * 2 + 60, 80, 900));
   const ahead = sun.shadowExtent * 0.6;
   camera.getWorldDirection(lookDir);
   const flat = Math.hypot(lookDir.x, lookDir.z) || 1;
-  sun.follow(camera.position.x + (lookDir.x / flat) * ahead, camera.position.z + (lookDir.z / flat) * ahead);
+  const fx = camera.position.x + (lookDir.x / flat) * ahead;
+  const fz = camera.position.z + (lookDir.z / flat) * ahead;
+  sun.follow(fx, terrain.heightAt(fx, fz), fz);
 
-  atmosphere.update(timer.getElapsed(), camera.position);
+  lighting.update(timestamp, camera.position);
+  lighting.atmosphere.update(timer.getElapsed(), camera.position);
+  renderer.toneMappingExposure = lighting.exposure;
+  post.setBloom(lighting.exposure, lighting.darkness);
+
   hud.update({
     mode: player.mode,
     speed: player.speed,
@@ -112,5 +136,5 @@ renderer.setAnimationLoop((timestamp) => {
     locked: input.locked,
   });
   viewLink.update(dt);
-  renderer.render(scene, camera);
+  post.render(dt);
 });

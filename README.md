@@ -39,7 +39,7 @@ Each milestone ends with something you can open in a browser, plus a pull reques
 - [x] **M0: Skeleton.** Vite + three.js + TypeScript app with a full-screen canvas, sky, sun, and ground. `npm run dev` and `npm run build` work. Add `.gitignore`.
 - [x] **M1: Gray-box Area A.** A script fetches Area A from Overpass (buildings, roads, water and coastline, parks) and writes compact JSON to `public/data/`. The app extrudes buildings to real heights (`height`, then `building:levels`, then a fallback by building type), draws roads and the sea, and lets you fly around or walk in first person with building collision.
 - [x] **M2: Getting around.** Walk and run, bike, car. Arcade handling, not a simulator. One key switches modes.
-- [ ] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.
+- [x] **M3: Light and atmosphere.** Real sun position for Baku with a time-of-day slider, shadows, sky, sea haze, tone mapping, and bloom. Presets for golden hour, blue hour, and night. Real terrain so the Flame Towers sit on their hill.
 - [ ] **M4: Landmarks.** Flame Towers (with the LED fire facade at night), Maiden Tower, Old City walls and gates, Palace of the Shirvanshahs. Each one is sourced with a checked license or modeled, and listed in `CREDITS.md`.
 - [ ] **M5: Baku-style detail.** Facade styles by area (Old City limestone, oil-boom mansions, Soviet blocks, modern glass), the Boulevard promenade, trees, lamps, benches, fountains.
 - [ ] **M6: Performance and growth.** Level of detail, tiling, and streaming, then expand past Area A.
@@ -65,7 +65,7 @@ npm install
 npm run dev
 ```
 
-The processed map data is committed, so this is all you need. To rebuild it from OpenStreetMap, run `npm run data:fetch` (it downloads into `data/raw/` only if that's empty; add `-- --force` to refresh), or `npm run data:process` to reprocess what's already downloaded.
+The processed map and terrain data are committed, so this is all you need. To rebuild them, run `npm run data:fetch`: it downloads OpenStreetMap data and elevation tiles into `data/raw/` (only what's missing; add `-- --force` to refresh), then processes them. `npm run data:process` reprocesses what's already downloaded.
 
 ## Controls
 
@@ -75,13 +75,15 @@ Click the view to look around with the mouse (Esc frees it). **Tab** switches to
 - **Bike** and **car**: **W** to go, **S** to brake and reverse, **A**/**D** to steer, **Shift** for a burst of speed, **Space** for the brake (handbrake in the car). **V** switches between the chase camera and first person; the mouse looks around and the camera drifts back behind you.
 - **Fly**: WASD to move, **E**/**Space** up, **Q** down, **Shift** faster, mouse wheel to change speed.
 
-Buildings and the shoreline block you in every mode except flying. The address bar keeps your current view, so you can share a link to the exact spot.
+Buildings and the shoreline block you in every mode except flying. The address bar keeps your current view and time of day, so you can share a link to the exact spot and moment.
+
+**Time of day** (top right): the clock is Baku local time and the sun, moon, and stars are where they really are for that date and time. Drag the slider, pick a date, or use the presets: **Now**, **Golden hour** (sun 4° up), **Blue hour** (5° below the horizon), and **Night**. **[** and **]** step the clock by 10 minutes.
 
 ## Notes
 
-- **Cloud sessions:** M1 needs `overpass-api.de` in the cloud environment's allowed domains.
+- **Cloud sessions:** `npm run data:fetch` needs `overpass-api.de` and `s3.amazonaws.com` (elevation tiles) in the cloud environment's allowed domains.
 - **Sharing by link:** GitHub Pages works on private repos only with a paid GitHub plan. Students can get GitHub Pro free through GitHub Education. Otherwise, make the repo public when you're ready.
 
 ## Credits
 
-Map data © OpenStreetMap contributors, available under the Open Database License (ODbL).
+Map data © OpenStreetMap contributors, available under the Open Database License (ODbL). Terrain from SRTM, courtesy of the U.S. Geological Survey, via the Terrain Tiles open dataset. Full list in `CREDITS.md`.

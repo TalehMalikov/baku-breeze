@@ -1,17 +1,20 @@
 /**
- * Turns the raw Overpass downloads in data/raw/ into public/data/area-a.json.
+ * Turns the raw downloads in data/raw/ into public/data/area-a.json (vector
+ * data) and public/data/terrain-a.bin (heightfield).
  * Run on its own with `npm run data:process`.
  */
+import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AREA_KINDS, type Area, type AreaKind, type Building, type CityData, type Polygon, type Road } from '../../src/data/cityData.ts';
 import { AREA_A, ORIGIN, project } from '../../src/data/geo.ts';
 import { processBuildings } from './buildings.ts';
-import { OUT_DIR, RAW_DIR, SEA_CONTEXT } from './config.ts';
+import { CONTEXT, OUT_DIR, RAW_DIR } from './config.ts';
 import { cleanRing, joinWays, signedArea, simplifyLine, simplifyRing, type Pt } from './geometry.ts';
 import { elementPolygons, orient, parseLength, toPts, type OsmElement, type OverpassResult, type PolyPts, type Tags } from './osm.ts';
-import { buildSea, extendPastBoundary } from './sea.ts';
+import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
+import { buildTerrain } from './terrain.ts';
 
 const PRECISION = 10; // decimeters
 const SEA_EXTENSION = 15000; // meters past the sea context box
@@ -83,7 +86,7 @@ function processRoads(elements: OsmElement[], classes: string[]): Road[] {
   return roads.sort((a, b) => b[1] - a[1]);
 }
 
-function processAreas(elements: OsmElement[], coastline: OsmElement[]): Area[] {
+function processAreas(elements: OsmElement[], coastline: OsmElement[]): { areas: Area[]; land: PolyPts[] } {
   const areas: { kind: AreaKind; poly: Polygon; size: number }[] = [];
   const add = (kind: AreaKind, poly: PolyPts) => {
     const stored = toStored(orient(poly), 0.3);
@@ -99,23 +102,25 @@ function processAreas(elements: OsmElement[], coastline: OsmElement[]): Area[] {
 
   const coastWays = coastline.flatMap((el) => (el.type === 'way' && el.geometry ? [toPts(el.geometry)] : []));
   const { closed, open } = joinWays(coastWays);
-  const sw = project(SEA_CONTEXT.south, SEA_CONTEXT.west);
-  const ne = project(SEA_CONTEXT.north, SEA_CONTEXT.east);
+  const sw = project(CONTEXT.south, CONTEXT.west);
+  const ne = project(CONTEXT.north, CONTEXT.east);
   const rect = { minX: sw.x, minY: -sw.z, maxX: ne.x, maxY: -ne.z };
+  const land = buildLand(open, closed, rect);
   const sea = buildSea(open, closed, rect);
   extendPastBoundary(sea, rect, SEA_EXTENSION);
   for (const poly of sea) add('sea', poly);
-  console.log(`  coastline: ${coastWays.length} ways -> ${open.length} open chains, ${closed.length} closed rings -> ${sea.length} sea polygons`);
+  console.log(`  coastline: ${coastWays.length} ways -> ${open.length} open chains, ${closed.length} closed rings -> ` +
+    `${sea.length} sea polygons, ${land.length} land polygons`);
 
   // Largest first: smaller areas (a pond in a park, a lawn on a square) draw on top.
   areas.sort((a, b) => b.size - a.size);
-  return areas.map((a) => [AREA_KINDS.indexOf(a.kind), a.poly]);
+  return { areas: areas.map((a) => [AREA_KINDS.indexOf(a.kind), a.poly]), land };
 }
 
 export async function processAll(): Promise<void> {
   console.log('- processing');
   const features = JSON.parse(await readFile(join(RAW_DIR, 'area-a.json'), 'utf8')) as OverpassResult;
-  const coast = JSON.parse(await readFile(join(RAW_DIR, 'coastline.json'), 'utf8')) as OverpassResult;
+  const coast = JSON.parse(await readFile(join(RAW_DIR, 'context-coastline.json'), 'utf8')) as OverpassResult;
 
   const { buildings: raw, stats } = processBuildings(features.elements);
   const kinds: string[] = [];
@@ -130,19 +135,25 @@ export async function processAll(): Promise<void> {
 
   const roadClasses: string[] = [];
   const roads = processRoads(features.elements, roadClasses);
-  const areas = processAreas(features.elements, coast.elements);
+  const { areas, land } = processAreas(features.elements, coast.elements);
+  const landStored = land.flatMap((poly) => {
+    const stored = toStored(orient(poly), 0.3);
+    return stored ? [stored] : [];
+  });
 
   const data: CityData = {
-    version: 1,
+    version: 2,
     precision: PRECISION,
     origin: ORIGIN,
     bbox: AREA_A,
+    context: CONTEXT,
     generated: new Date().toISOString().slice(0, 10),
     kinds,
     buildings,
     roadClasses,
     roads,
     areas,
+    land: landStored,
   };
   const file = join(OUT_DIR, 'area-a.json');
   const json = JSON.stringify(data);
@@ -150,8 +161,25 @@ export async function processAll(): Promise<void> {
 
   console.log(`  buildings: ${buildings.length} (height tag ${stats.height}, levels ${stats.levels}, ` +
     `neighborhood estimate ${stats.neighbors}, type estimate ${stats.type}; ${stats.hiddenOutlines} outlines replaced by parts)`);
-  console.log(`  roads: ${roads.length}, areas: ${areas.length}`);
+  console.log(`  roads: ${roads.length}, areas: ${areas.length}, land polygons: ${landStored.length}`);
   console.log(`- wrote ${file} (${(json.length / 1024).toFixed(0)} KB)`);
+
+  if (!existsSync(join(RAW_DIR, 'terrain'))) {
+    console.warn('- no terrain tiles in data/raw/terrain; run npm run data:fetch to build the terrain');
+    return;
+  }
+  // The terrain uses the land exactly as stored, so heights and shoreline agree.
+  const terrain = await buildTerrain(
+    landStored.map((poly) => poly.map((ring) => {
+      const pts: Pt[] = [];
+      for (let i = 0; i < ring.length; i += 2) pts.push([ring[i] / PRECISION, -ring[i + 1] / PRECISION]);
+      return pts;
+    })),
+  );
+  const terrainFile = join(OUT_DIR, 'terrain-a.bin');
+  await writeFile(terrainFile, terrain.bytes);
+  for (const line of terrain.summary) console.log(`  ${line}`);
+  console.log(`- wrote ${terrainFile} (${(terrain.bytes.length / 1024).toFixed(0)} KB)`);
 }
 
 // Allow running this file directly: node scripts/data/process.ts

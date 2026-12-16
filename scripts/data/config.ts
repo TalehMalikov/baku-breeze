@@ -6,10 +6,15 @@ export const OUT_DIR = 'public/data';
 export const OVERPASS_URL = process.env.OVERPASS_URL ?? 'https://overpass-api.de/api/interpreter';
 
 /**
- * The sea is built from coastline ways, which only make sense over a wider area
- * than Area A: this box covers Baku Bay out to open water so the horizon is right.
+ * The wider setting around Area A: the sea (built from coastline ways) and the
+ * terrain cover this box, so the bay, the hills behind the city and the horizon
+ * look right. Its edges are about 9-12 km from the origin, deep in the haze.
  */
-export const SEA_CONTEXT: BBox = { south: 40.3, west: 49.74, north: 40.41, east: 49.95 };
+export const CONTEXT: BBox = { south: 40.28, west: 49.7, north: 40.45, east: 49.98 };
+
+/** Elevation tiles (Terrarium PNG encoding) from the AWS Terrain Tiles open dataset. */
+export const TERRAIN_TILE_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+export const TERRAIN_ZOOM = 13; // about 15 m per pixel here; the underlying SRTM data is about 30 m
 
 const bbox = (b: BBox) => `${b.south},${b.west},${b.north},${b.east}`;
 

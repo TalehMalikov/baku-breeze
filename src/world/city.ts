@@ -1,18 +1,27 @@
 import { Group } from 'three';
 import { AREA_KINDS, type CityData } from '../data/cityData';
+import { bboxToWorld } from '../data/geo';
 import { createBuildings } from './buildings';
 import { CollisionWorld, footprintFromPolygon } from './collision';
+import { createLand } from './land';
 import { createRoads } from './roads';
 import { createSurfaces } from './surfaces';
+import type { Terrain } from './terrain';
 
-/** Builds the gray-box city from processed OSM data. */
-export function createCity(data: CityData): { group: Group; collision: CollisionWorld } {
+/** Builds the gray-box city from processed OSM data, on the terrain. */
+export function createCity(data: CityData, terrain: Terrain): { group: Group; collision: CollisionWorld } {
   const group = new Group();
   group.name = 'city';
-  const { group: buildings, footprints } = createBuildings(data);
-  group.add(...createSurfaces(data), createRoads(data), buildings);
+  const s = 1 / data.precision;
+  const { group: buildings, footprints } = createBuildings(data, terrain);
+  group.add(
+    ...createLand(terrain, data.land, s, bboxToWorld(data.context)),
+    ...createSurfaces(data, terrain),
+    createRoads(data, terrain),
+    buildings,
+  );
   const sea = data.areas
     .filter(([kind]) => AREA_KINDS[kind] === 'sea')
-    .map(([, polygon]) => footprintFromPolygon(polygon, 1 / data.precision));
+    .map(([, polygon]) => footprintFromPolygon(polygon, s));
   return { group, collision: new CollisionWorld(footprints, sea) };
 }

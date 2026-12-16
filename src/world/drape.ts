@@ -1,0 +1,181 @@
+import { BufferGeometry, Float32BufferAttribute, type Color } from 'three';
+import type { Terrain } from './terrain';
+
+const MAX_POINTS = 16; // a triangle clipped by a cell and its diagonal has at most 8 corners
+
+/**
+ * Lays flat shapes (given in x/z) onto the terrain. Each triangle is cut along
+ * the terrain's grid lines and cell diagonals, so every piece lies in one
+ * terrain triangle and sits exactly on (or a fixed lift above) the surface.
+ */
+export class DrapeBuilder {
+  readonly positions: number[] = [];
+  readonly normals: number[] = [];
+  readonly colors: number[] = [];
+  private r = 1;
+  private g = 1;
+  private b = 1;
+  private readonly bufA = new Float64Array(MAX_POINTS * 2);
+  private readonly bufB = new Float64Array(MAX_POINTS * 2);
+  private readonly strip = new Float64Array(MAX_POINTS * 2);
+  private readonly cell = new Float64Array(MAX_POINTS * 2);
+  private readonly piece = new Float64Array(MAX_POINTS * 2);
+  private readonly nrm: number[] = [0, 0, 0];
+
+  constructor(
+    private readonly terrain: Terrain,
+    private readonly lift: number,
+    private readonly withColors: boolean,
+  ) {}
+
+  setColor(c: Color): void {
+    this.r = c.r;
+    this.g = c.g;
+    this.b = c.b;
+  }
+
+  /** Drapes one triangle (any winding); the result faces up. */
+  triangle(ax: number, az: number, bx: number, bz: number, cx: number, cz: number): void {
+    const t = this.terrain;
+    const tri = this.bufA;
+    tri[0] = ax;
+    tri[1] = az;
+    // Wind so the y component of (b - a) x (c - a) is positive (facing up).
+    if ((bz - az) * (cx - ax) - (bx - ax) * (cz - az) >= 0) {
+      tri[2] = bx;
+      tri[3] = bz;
+      tri[4] = cx;
+      tri[5] = cz;
+    } else {
+      tri[2] = cx;
+      tri[3] = cz;
+      tri[4] = bx;
+      tri[5] = bz;
+    }
+
+    const j0 = t.row(Math.min(az, bz, cz));
+    const j1 = t.row(Math.max(az, bz, cz));
+    for (let j = j0; j <= j1; j++) {
+      // Rows at the grid's edge keep whatever lies beyond it.
+      let n = 3;
+      let src = tri;
+      if (j > 0) {
+        n = clip(src, n, 0, 1, -t.zs[j], this.bufB);
+        src = this.bufB;
+      }
+      if (j < t.nz - 2) {
+        n = clip(src, n, 0, -1, t.zs[j + 1], this.strip);
+        src = this.strip;
+      } else if (src !== this.strip) {
+        this.strip.set(src.subarray(0, n * 2));
+      }
+      if (n < 3) continue;
+
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (let k = 0; k < n; k++) {
+        minX = Math.min(minX, this.strip[k * 2]);
+        maxX = Math.max(maxX, this.strip[k * 2]);
+      }
+      const i0 = t.col(minX);
+      const i1 = t.col(maxX);
+      for (let i = i0; i <= i1; i++) {
+        let m = n;
+        let s = this.strip;
+        if (i > 0) {
+          m = clip(s, m, 1, 0, -t.xs[i], this.bufB);
+          s = this.bufB;
+        }
+        if (i < t.nx - 2) {
+          m = clip(s, m, -1, 0, t.xs[i + 1], this.cell);
+        } else {
+          this.cell.set(s.subarray(0, m * 2));
+        }
+        if (m < 3) continue;
+        this.cellPolygon(i, j, this.cell, m);
+      }
+    }
+  }
+
+  /** A whole terrain cell as its two triangles. */
+  fullCell(i: number, j: number): void {
+    const { xs, zs } = this.terrain;
+    const x0 = xs[i];
+    const x1 = xs[i + 1];
+    const z0 = zs[j];
+    const z1 = zs[j + 1];
+    this.emitTriangle(i, j, x0, z0, x1, z1, x1, z0);
+    this.emitTriangle(i, j, x0, z0, x0, z1, x1, z1);
+  }
+
+  /** A convex polygon (facing up) inside cell (i, j): split along the diagonal, then emitted. */
+  private cellPolygon(i: number, j: number, poly: Float64Array, n: number): void {
+    const { xs, zs } = this.terrain;
+    const dx = xs[i + 1] - xs[i];
+    const dz = zs[j + 1] - zs[j];
+    // u - v >= 0 on the (i, j)-(i+1, j)-(i+1, j+1) side.
+    const a = 1 / dx;
+    const b = -1 / dz;
+    const c = -xs[i] / dx + zs[j] / dz;
+    for (const side of [1, -1]) {
+      const m = clip(poly, n, a * side, b * side, c * side, this.piece);
+      for (let k = 1; k + 1 < m; k++) {
+        this.emitTriangle(i, j, this.piece[0], this.piece[1], this.piece[k * 2], this.piece[k * 2 + 1], this.piece[k * 2 + 2], this.piece[k * 2 + 3]);
+      }
+    }
+  }
+
+  private emitTriangle(i: number, j: number, ax: number, az: number, bx: number, bz: number, cx: number, cz: number): void {
+    // Skip slivers left by clipping along a line.
+    if (Math.abs((bz - az) * (cx - ax) - (bx - ax) * (cz - az)) < 1e-6) return;
+    this.vertex(i, j, ax, az);
+    this.vertex(i, j, bx, bz);
+    this.vertex(i, j, cx, cz);
+  }
+
+  private vertex(i: number, j: number, x: number, z: number): void {
+    const t = this.terrain;
+    this.positions.push(x, t.heightIn(i, j, x, z) + this.lift, z);
+    t.normalIn(i, j, x, z, this.nrm, 0);
+    this.normals.push(this.nrm[0], this.nrm[1], this.nrm[2]);
+    if (this.withColors) this.colors.push(this.r, this.g, this.b);
+  }
+
+  build(): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(this.positions, 3));
+    g.setAttribute('normal', new Float32BufferAttribute(this.normals, 3));
+    if (this.withColors) g.setAttribute('color', new Float32BufferAttribute(this.colors, 3));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/**
+ * Clips a convex polygon to the half-plane a*x + b*z + c >= 0 (Sutherland-Hodgman).
+ * Returns the number of points written to dst.
+ */
+function clip(src: Float64Array, n: number, a: number, b: number, c: number, dst: Float64Array): number {
+  let m = 0;
+  for (let k = 0; k < n; k++) {
+    const px = src[k * 2];
+    const pz = src[k * 2 + 1];
+    const q = k + 1 === n ? 0 : k + 1;
+    const qx = src[q * 2];
+    const qz = src[q * 2 + 1];
+    const dp = a * px + b * pz + c;
+    const dq = a * qx + b * qz + c;
+    if (dp >= 0) {
+      dst[m * 2] = px;
+      dst[m * 2 + 1] = pz;
+      m++;
+    }
+    if (dp >= 0 !== dq >= 0) {
+      const s = dp / (dp - dq);
+      dst[m * 2] = px + (qx - px) * s;
+      dst[m * 2 + 1] = pz + (qz - pz) * s;
+      m++;
+    }
+  }
+  return m;
+}

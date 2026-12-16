@@ -1,6 +1,7 @@
 /**
- * Downloads Area A from the Overpass API into data/raw/ (gitignored), then
- * runs the processing step that writes compact JSON to public/data/.
+ * Downloads Area A from the Overpass API and elevation tiles from AWS Terrain
+ * Tiles into data/raw/ (gitignored), then runs the processing step that writes
+ * compact files to public/data/.
  *
  *   npm run data:fetch            download if missing, then process
  *   npm run data:fetch -- --force re-download even if raw files exist
@@ -9,8 +10,9 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AREA_A } from '../../src/data/geo.ts';
-import { coastlineQuery, featuresQuery, OVERPASS_URL, RAW_DIR, SEA_CONTEXT } from './config.ts';
+import { coastlineQuery, CONTEXT, featuresQuery, OVERPASS_URL, RAW_DIR } from './config.ts';
 import { processAll } from './process.ts';
+import { fetchTerrainTiles } from './terrain.ts';
 
 const force = process.argv.includes('--force');
 
@@ -52,5 +54,6 @@ async function download(name: string, query: string): Promise<void> {
 
 await mkdir(RAW_DIR, { recursive: true });
 await download('area-a.json', featuresQuery(AREA_A));
-await download('coastline.json', coastlineQuery(SEA_CONTEXT));
+await download('context-coastline.json', coastlineQuery(CONTEXT));
+await fetchTerrainTiles(force);
 await processAll();

@@ -81,7 +81,23 @@ function perimeterPos(p: Pt, r: Rect): number {
   return 2 * w + h + (p[1] - r.minY);
 }
 
+/** Water polygons (outer ring clockwise, island holes counterclockwise) inside the rectangle. */
 export function buildSea(chains: Pt[][], closedRings: Pt[][], r: Rect): Pt[][][] {
+  return buildRegions(chains, closedRings, r);
+}
+
+/**
+ * Land polygons inside the rectangle: the same walk with every coastline
+ * reversed, so the land is on the right. Rings come out clockwise (lakes
+ * enclosed by coastline, if any, are counterclockwise holes).
+ */
+export function buildLand(chains: Pt[][], closedRings: Pt[][], r: Rect): Pt[][][] {
+  const rev = (c: Pt[]) => c.slice().reverse();
+  return buildRegions(chains.map(rev), closedRings.map(rev), r);
+}
+
+/** Polygons of the region to the right of the chains (clockwise outer rings). */
+function buildRegions(chains: Pt[][], closedRings: Pt[][], r: Rect): Pt[][][] {
   const w = r.maxX - r.minX;
   const h = r.maxY - r.minY;
   const perimeter = 2 * (w + h);
@@ -138,16 +154,20 @@ export function buildSea(chains: Pt[][], closedRings: Pt[][], r: Rect): Pt[][][]
       if (next < 0 || used[next]) break;
       i = next;
     }
-    if (ring.length >= 3 && signedArea(ring) < 0) polygons.push([ring]); // clockwise = water
+    if (ring.length >= 3 && signedArea(ring) < 0) polygons.push([ring]); // clockwise = region on the right
   }
 
-  if (pieces.length === 0) console.warn('  no coastline crosses the sea context box; skipping sea');
+  if (pieces.length === 0) console.warn('  no coastline crosses the context box');
 
-  // Islands are counterclockwise (land on the left); attach them as holes.
-  for (const island of islands) {
-    if (signedArea(island) <= 0) continue;
-    const owner = polygons.find((poly) => pointInRing(island[0], poly[0]));
-    owner?.push(island);
+  // Rings inside the box: clockwise ones enclose the region on their own;
+  // counterclockwise ones (islands, seen from the sea) are holes in it.
+  for (const ring of islands) {
+    if (signedArea(ring) < 0) polygons.push([ring]);
+  }
+  for (const ring of islands) {
+    if (signedArea(ring) <= 0) continue;
+    const owner = polygons.find((poly) => poly[0] !== ring && pointInRing(ring[0], poly[0]));
+    owner?.push(ring);
   }
   return polygons;
 }

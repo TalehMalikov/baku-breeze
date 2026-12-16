@@ -1,7 +1,7 @@
 import { Group, MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import type { CollisionWorld } from '../world/collision';
 import type { Input } from './input';
-import { BIKE, CAR, Vehicle } from './vehicle';
+import { BIKE, CAR, Vehicle, type Ground } from './vehicle';
 import { createBikeModel, createCarModel } from './vehicleModels';
 
 export const MODES = ['walk', 'bike', 'car', 'fly'] as const;
@@ -13,7 +13,8 @@ const MAX_PITCH = MathUtils.degToRad(89);
 const BASE_FOV = 60;
 
 const FLY = { speed: 30, minSpeed: 5, maxSpeed: 400, boost: 4, minHeight: 1.5, response: 6 };
-const WALK = { speed: 4, run: 8, eyeHeight: 1.7, radius: 0.35, gravity: 22, jump: 6, response: 10, stride: 1.5 };
+const WALK = { speed: 4, run: 8, eyeHeight: 1.7, radius: 0.35, gravity: 22, jump: 6, response: 10, stride: 1.5, stepDown: 0.6 };
+const FLAT: Ground = { heightAt: () => 0 };
 
 /** Chase camera per vehicle: distance behind, pivot height, default pitch (down is negative). */
 const CHASE = {
@@ -35,8 +36,8 @@ export class Player {
   firstPersonInVehicles = false;
   readonly vehicles = new Group();
 
-  private readonly car = new Vehicle(CAR, createCarModel());
-  private readonly bike = new Vehicle(BIKE, createBikeModel());
+  private readonly car: Vehicle;
+  private readonly bike: Vehicle;
   private readonly velocity = new Vector3();
   private readonly wish = new Vector3();
   private readonly forward = new Vector3();
@@ -56,7 +57,12 @@ export class Player {
   private readonly tmp = new Vector3();
   private readonly feet = { x: 0, z: 0 };
 
-  constructor(private readonly collision: CollisionWorld | null) {
+  constructor(
+    private readonly collision: CollisionWorld | null,
+    private readonly ground: Ground = FLAT,
+  ) {
+    this.car = new Vehicle(CAR, createCarModel(), ground);
+    this.bike = new Vehicle(BIKE, createBikeModel(), ground);
     this.car.model.root.visible = false;
     this.bike.model.root.visible = false;
     this.vehicles.add(this.car.model.root, this.bike.model.root);
@@ -101,7 +107,7 @@ export class Player {
       this.feet.x = from.x;
       this.feet.z = from.z;
       this.collision?.findFreeSpot(this.feet, WALK.radius + 0.1);
-      this.position.set(this.feet.x, WALK.eyeHeight, this.feet.z);
+      this.position.set(this.feet.x, this.ground.heightAt(this.feet.x, this.feet.z) + WALK.eyeHeight, this.feet.z);
       this.yaw = lookYaw;
       this.pitch = 0;
       this.grounded = true;
@@ -196,8 +202,9 @@ export class Player {
     // Ease toward the wished velocity for smooth starts and stops.
     this.velocity.lerp(this.wish, 1 - Math.exp(-FLY.response * dt));
     this.position.addScaledVector(this.velocity, dt);
-    if (this.position.y < FLY.minHeight) {
-      this.position.y = FLY.minHeight;
+    const floor = Math.max(this.ground.heightAt(this.position.x, this.position.z), 0) + FLY.minHeight;
+    if (this.position.y < floor) {
+      this.position.y = floor;
       this.velocity.y = Math.max(this.velocity.y, 0);
     }
   }
@@ -235,12 +242,16 @@ export class Player {
     this.position.x = this.feet.x;
     this.position.z = this.feet.z;
 
-    // Flat ground at y = 0 until real terrain arrives.
+    // Land on the ground; walking downhill keeps your feet on it instead of hopping.
+    const eye = this.ground.heightAt(this.position.x, this.position.z) + WALK.eyeHeight;
     this.position.y += this.velocity.y * dt;
-    if (this.position.y <= WALK.eyeHeight) {
-      this.position.y = WALK.eyeHeight;
+    const stick = this.grounded && this.velocity.y <= 0 && this.position.y - eye < WALK.stepDown;
+    if (this.position.y <= eye || stick) {
+      this.position.y = eye;
       this.velocity.y = 0;
       this.grounded = true;
+    } else {
+      this.grounded = false;
     }
 
     // A gentle head bob, one cycle per two strides, only while moving on the ground.
@@ -274,9 +285,11 @@ export class Player {
 
   private firstPerson(camera: PerspectiveCamera, v: Vehicle, eye: Vector3): void {
     // The eye point rides with the vehicle body.
-    this.tmp.copy(eye).applyEuler(v.model.body.rotation).applyAxisAngle(UP, v.heading).add(v.position);
+    v.model.body.updateWorldMatrix(true, false);
+    this.tmp.copy(eye).applyMatrix4(v.model.body.matrixWorld);
     camera.position.copy(this.tmp);
-    camera.rotation.set(this.orbitPitch, v.heading + this.orbitYaw, v.spec.lean === 'bike' ? v.leanAngle * 0.5 : 0, 'YXZ');
+    const pitch = this.orbitPitch + v.groundPitch * Math.cos(this.orbitYaw);
+    camera.rotation.set(pitch, v.heading + this.orbitYaw, v.spec.lean === 'bike' ? v.leanAngle * 0.5 : 0, 'YXZ');
     this.chasePos.copy(camera.position);
     this.chaseYaw = v.heading + this.orbitYaw;
   }
@@ -290,12 +303,11 @@ export class Player {
 
     const pitch = MathUtils.clamp(c.pitch + this.orbitPitch, -1.2, 0.5);
     const pivotX = v.position.x;
-    const pivotY = c.height;
+    const pivotY = v.position.y + c.height;
     const pivotZ = v.position.z;
     const horizontal = Math.cos(pitch) * c.distance;
     let cx = pivotX + Math.sin(this.chaseYaw) * horizontal;
     let cz = pivotZ + Math.cos(this.chaseYaw) * horizontal;
-    const cy = Math.max(pivotY - Math.sin(pitch) * c.distance, 0.4);
 
     // Pull in if a building is between the vehicle and the camera.
     if (this.collision) {
@@ -306,6 +318,8 @@ export class Player {
         cz = pivotZ + (cz - pivotZ) * k;
       }
     }
+    // Stay above the ground (on a downhill the camera behind is higher up the slope).
+    const cy = Math.max(pivotY - Math.sin(pitch) * c.distance, this.ground.heightAt(cx, cz) + 0.4);
     this.chasePos.set(cx, cy, cz);
     this.chaseReady = true;
     camera.position.copy(this.chasePos);
@@ -330,4 +344,3 @@ export class Player {
   }
 }
 
-const UP = new Vector3(0, 1, 0);

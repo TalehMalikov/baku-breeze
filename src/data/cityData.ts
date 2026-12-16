@@ -26,11 +26,13 @@ export type AreaKind = (typeof AREA_KINDS)[number];
 export type Area = [number, Polygon];
 
 export interface CityData {
-  version: 1;
+  version: 2;
   /** Coordinates are integers in 1/precision meters. */
   precision: number;
   origin: { lat: number; lon: number };
   bbox: BBox;
+  /** The wider box the sea, land and terrain cover. */
+  context: BBox;
   generated: string;
   /** Building type values (`building=*` or `building:part=*`), indexed by Building[3]. */
   kinds: string[];
@@ -39,6 +41,8 @@ export interface CityData {
   roadClasses: string[];
   roads: Road[];
   areas: Area[];
+  /** Land inside the context box (everything that isn't sea), for the terrain surface and shoreline. */
+  land: Polygon[];
 }
 
 export async function loadCityData(url: string): Promise<CityData> {

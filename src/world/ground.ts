@@ -2,7 +2,7 @@ import { Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 
 const GROUND_SIZE = 40000; // meters; its edge stays deep in the haze even from the farthest camera position
 
-/** Flat placeholder ground at sea level. Real terrain arrives in M3. */
+/** Flat ground at sea level for the world beyond the terrain (deep in the haze). */
 export function createGround(): Mesh {
   const geometry = new PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
   geometry.rotateX(-Math.PI / 2);

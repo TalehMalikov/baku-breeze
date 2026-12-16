@@ -52,9 +52,15 @@ export class Sun {
     this.light.shadow.normalBias = ((stepped * 2) / SHADOW_MAP) * 1.5;
   }
 
-  /** Points the sun at the given angles. */
+  /** Points the light at the given angles. */
   setAngles(elevationDeg: number, azimuthDeg: number): void {
     sunDirection(elevationDeg, azimuthDeg, this.direction);
+    this.place();
+  }
+
+  /** Points the light along a unit vector toward the light source. */
+  setDirection(direction: Vector3): void {
+    this.direction.copy(direction);
     this.place();
   }
 
@@ -63,12 +69,12 @@ export class Sun {
    * The center snaps to whole shadow-map texels, measured along the shadow
    * camera's own axes, so shadows don't shimmer as you move.
    */
-  follow(x: number, z: number): void {
+  follow(x: number, y: number, z: number): void {
     // Same basis three.js uses for the shadow camera: it looks along -direction with +Y up.
     this.axisX.crossVectors(UP, this.direction).normalize();
     this.axisY.crossVectors(this.direction, this.axisX);
     const texel = (this.extent * 2) / SHADOW_MAP;
-    this.snapped.set(x, 0, z);
+    this.snapped.set(x, y, z);
     const a = Math.round(this.snapped.dot(this.axisX) / texel) * texel;
     const b = Math.round(this.snapped.dot(this.axisY) / texel) * texel;
     const c = this.snapped.dot(this.direction);

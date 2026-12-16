@@ -1,0 +1,172 @@
+import { Color, FogExp2, Vector3, type Scene, type WebGLRenderer } from 'three';
+import { ORIGIN } from '../data/geo';
+import { NightSky } from './nightSky';
+import { cityLightUniforms, hazeUniforms } from './patches';
+import { Atmosphere } from './sky';
+import { moonPosition, siderealDegrees, sunPosition, toDate, type LocalTime } from './solar';
+import { Sun, sunDirection } from './sun';
+
+const DEG = Math.PI / 180;
+const BAKE_INTERVAL = 80; // ms between sky re-bakes while the time is being scrubbed
+const HAZE_DENSITY = 0.00018;
+
+// Direct sunlight: the look was tuned at 24 degrees elevation with intensity 7.
+const SUN_REFERENCE = { elevation: 24, intensity: 7 };
+// Optical depth of the air straight up, for red, green and blue: molecules plus a light coastal haze.
+const TAU = [0.14, 0.23, 0.39];
+const WHITE = new Color(1, 1, 1);
+const MOON_INTENSITY = 0.35; // full moon, before exposure
+const MOON_COLOR = new Color(0.62, 0.72, 1.0);
+const SKYGLOW_INTENSITY = 0.04; // no moon: a faint light from overhead so shapes still read
+
+// Night sky (linear, before exposure): deep blue overhead, and the city's own glow on the horizon.
+const NIGHT_ZENITH = new Color(0.0012, 0.0024, 0.0075);
+const CITY_GLOW = new Color(0.0065, 0.004, 0.0024);
+const WINDOW_BRIGHTNESS = 0.7;
+
+// Exposure in stops above daytime, by sun elevation: eyes adjusting as it gets dark.
+const EXPOSURE_DAY = 0.5;
+const EXPOSURE_STOPS: [number, number][] = [
+  [20, 0],
+  [8, 0.6],
+  [3, 1.3],
+  [0, 1.7],
+  [-4, 2.2],
+  [-8, 2.7],
+  [-14, 3.0],
+];
+
+/** Smooth 0..1 ramp as x goes from a to b (either direction). */
+function ramp(x: number, a: number, b: number): number {
+  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
+  return t * t * (3 - 2 * t);
+}
+
+function interpolate(points: [number, number][], x: number): number {
+  if (x >= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    if (x >= x1) {
+      const [x0, y0] = points[i - 1];
+      return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+    }
+  }
+  return points[points.length - 1][1];
+}
+
+/** Sunlight left after passing through the air at this elevation, per color channel. */
+function transmittance(elevation: number, out: Color): Color {
+  const z = 90 - Math.max(elevation, -1);
+  // Kasten and Young's air mass, good down to the horizon.
+  const m = 1 / (Math.cos(z * DEG) + 0.50572 * (96.07995 - z) ** -1.6364);
+  return out.setRGB(Math.exp(-TAU[0] * (m - 1)), Math.exp(-TAU[1] * (m - 1)), Math.exp(-TAU[2] * (m - 1)));
+}
+
+const luminance = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+
+/**
+ * Time of day: puts the sun, moon and stars where they really are over Baku
+ * at the chosen moment, and sets the sky, sunlight, haze, exposure and city
+ * lights to match.
+ */
+export class Lighting {
+  readonly atmosphere: Atmosphere;
+  readonly sun = new Sun();
+  readonly nightSky = new NightSky();
+  /** Renderer exposure for the current time. */
+  exposure = EXPOSURE_DAY;
+  /** 0 in daylight, 1 once twilight is over. */
+  darkness = 0;
+  private time: LocalTime = { year: 2026, month: 6, day: 21, hours: 12 };
+  private dirty = true;
+  private lastBake = -Infinity;
+  private readonly sunDir = new Vector3();
+  private readonly moonDir = new Vector3();
+  private readonly lightDir = new Vector3();
+  private readonly color = new Color();
+  private readonly referenceLuminance = luminance(transmittance(SUN_REFERENCE.elevation, new Color()));
+
+  constructor(
+    renderer: WebGLRenderer,
+    private readonly scene: Scene,
+  ) {
+    this.atmosphere = new Atmosphere(renderer);
+    hazeUniforms.hazeHorizon.value = this.atmosphere.horizon;
+    scene.fog = new FogExp2(0xe1e5e7, HAZE_DENSITY);
+    scene.add(this.atmosphere.sky, this.sun.light, this.sun.light.target, this.nightSky.group);
+  }
+
+  get localTime(): LocalTime {
+    return { ...this.time };
+  }
+
+  get sunElevation(): number {
+    return sunPosition(toDate(this.time)).elevation;
+  }
+
+  setTime(t: LocalTime): void {
+    this.time = { ...t };
+    this.dirty = true;
+  }
+
+  /** Applies a pending time change (at most every BAKE_INTERVAL ms) and keeps the sky on the camera. */
+  update(nowMs: number, camera: Vector3): void {
+    if (this.dirty && nowMs - this.lastBake >= BAKE_INTERVAL) {
+      this.dirty = false;
+      this.lastBake = nowMs;
+      this.apply();
+    }
+    this.nightSky.follow(camera);
+  }
+
+  private apply(): void {
+    const date = toDate(this.time);
+    const s = sunPosition(date);
+    const m = moonPosition(date);
+    sunDirection(s.elevation, s.azimuth, this.sunDir);
+    sunDirection(m.elevation, m.azimuth, this.moonDir);
+    const el = s.elevation;
+    const night = ramp(el, 2, -10);
+    const moonlight = ramp(m.elevation, -1, 8) * m.illumination;
+    this.darkness = night;
+
+    // Sky and the ambient light baked from it. Twilight keeps the sky blue, glowing
+    // toward where the sun went down, until it is fully dark.
+    this.atmosphere.setTwilight(ramp(el, 1.5, -2) * ramp(el, -13, -5));
+    this.atmosphere.setNight(
+      this.color.copy(NIGHT_ZENITH).multiplyScalar(night * (1 + moonlight * 2)),
+      new Color().copy(CITY_GLOW).multiplyScalar(night),
+    );
+    this.scene.environment = this.atmosphere.setSunDirection(this.sunDir);
+    // Skylight matters more when the sun is low; at night it is all there is.
+    this.scene.environmentIntensity = 0.32 * (1 + 0.6 * ramp(el, 12, 0)) * (1 + night);
+    (this.scene.fog as FogExp2).color.copy(this.atmosphere.horizonAverage);
+
+    // Direct light: the sun while it is up, then the moon, or a faint glow from overhead.
+    const light = this.sun.light;
+    if (el > -2.5) {
+      // Shadows from a sun right on the horizon would stretch to infinity; keep the light a little higher.
+      sunDirection(Math.max(el, 2), s.azimuth, this.lightDir);
+      transmittance(el, this.color);
+      const lum = luminance(this.color);
+      // Normalized, with a little white mixed in: pure transmittance reads too red on screen.
+      light.color.copy(this.color).multiplyScalar(1 / Math.max(this.color.r, this.color.g, this.color.b)).lerp(WHITE, 0.2);
+      // Compressed: eyes and cameras adapt, so low sun looks dimmer but not ten times dimmer.
+      light.intensity = SUN_REFERENCE.intensity * (lum / this.referenceLuminance) ** 0.35 * ramp(el, -2.5, 1.5);
+    } else if (m.elevation > 0) {
+      sunDirection(Math.max(m.elevation, 8), m.azimuth, this.lightDir);
+      light.color.copy(MOON_COLOR);
+      light.intensity = Math.max(MOON_INTENSITY * moonlight * night, SKYGLOW_INTENSITY);
+    } else {
+      sunDirection(70, 200, this.lightDir);
+      light.color.copy(MOON_COLOR);
+      light.intensity = SKYGLOW_INTENSITY;
+    }
+    this.sun.setDirection(this.lightDir);
+
+    this.exposure = EXPOSURE_DAY * 2 ** interpolate(EXPOSURE_STOPS, el);
+    cityLightUniforms.cityLights.value = ramp(el, 1, -5) * WINDOW_BRIGHTNESS;
+    const stars = ramp(el, -5, -12) * (1 - 0.6 * moonlight);
+    this.nightSky.update(siderealDegrees(date), ORIGIN.lat, this.sunDir, this.moonDir, stars);
+  }
+}

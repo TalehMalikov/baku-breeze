@@ -2,6 +2,11 @@ import { MathUtils, Vector3 } from 'three';
 import type { CollisionWorld } from '../world/collision';
 import type { VehicleModel } from './vehicleModels';
 
+/** Anything that knows how high the ground is. */
+export interface Ground {
+  heightAt(x: number, z: number): number;
+}
+
 export interface VehicleSpec {
   maxSpeed: number; // m/s forward
   boostSpeed: number; // m/s with Shift
@@ -10,6 +15,8 @@ export interface VehicleSpec {
   brake: number; // m/s²
   coast: number; // m/s² rolling slowdown with no input
   wheelbase: number; // m
+  track: number; // m between left and right wheels
+  slopeEffect: number; // fraction of gravity along a slope that speeds up or slows down the vehicle
   steerLow: number; // max steering angle at a standstill, radians
   steerHigh: number; // max steering angle at top speed, radians
   grip: number; // max sideways acceleration in a turn, m/s² (caps turn rate at speed)
@@ -22,13 +29,13 @@ export interface VehicleSpec {
 
 export const CAR: VehicleSpec = {
   maxSpeed: 26, boostSpeed: 38, reverseSpeed: 7, accel: 7, brake: 14, coast: 1.5,
-  wheelbase: 2.7, steerLow: 0.6, steerHigh: 0.12, grip: 12, wheelRadius: 0.34,
+  wheelbase: 2.7, track: 1.6, slopeEffect: 0.4, steerLow: 0.6, steerHigh: 0.12, grip: 12, wheelRadius: 0.34,
   colliders: [[1.3, 0.92], [-1.3, 0.92]], lean: 'roll',
 };
 
 export const BIKE: VehicleSpec = {
   maxSpeed: 7.5, boostSpeed: 11, reverseSpeed: 1.5, accel: 3, brake: 7, coast: 0.6,
-  wheelbase: 1.04, steerLow: 0.7, steerHigh: 0.2, grip: 6, wheelRadius: 0.34,
+  wheelbase: 1.04, track: 0.3, slopeEffect: 0.8, steerLow: 0.7, steerHigh: 0.2, grip: 6, wheelRadius: 0.34,
   colliders: [[0, 0.45]], lean: 'bike',
 };
 
@@ -53,12 +60,20 @@ export class Vehicle {
   private roll = 0;
   private pitch = 0;
   private lastSpeed = 0;
+  private slopePitch = 0; // the ground's tilt under the vehicle, nose up positive
+  private slopeRoll = 0; // right side up positive
   private readonly probe = { x: 0, z: 0 };
 
   constructor(
     readonly spec: VehicleSpec,
     readonly model: VehicleModel,
+    private readonly ground: Ground | null = null,
   ) {}
+
+  /** The ground's pitch under the vehicle, radians (nose up positive). */
+  get groundPitch(): number {
+    return this.slopePitch;
+  }
 
   /** Places the vehicle, nudging it out of buildings and the sea. */
   place(x: number, z: number, heading: number, collision: CollisionWorld | null): void {
@@ -75,6 +90,7 @@ export class Vehicle {
       this.position.x = this.probe.x;
       this.position.z = this.probe.z;
     }
+    this.followGround(0);
     this.syncModel(0);
   }
 
@@ -107,6 +123,8 @@ export class Vehicle {
     } else {
       this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), s.coast * dt);
     }
+    // Hills: rolling down speeds you up, climbing slows you down.
+    if (!c.handbrake) this.speed -= GRAVITY * Math.sin(this.slopePitch) * s.slopeEffect * dt;
 
     // Steering eases in and out, and tightens as speed rises.
     this.steer += (c.steer - this.steer) * (1 - Math.exp(-8 * dt));
@@ -126,7 +144,31 @@ export class Vehicle {
       if (collision) this.collide(collision);
     }
 
+    this.followGround(dt);
     this.syncModel(dt, angle);
+  }
+
+  /** Sits the vehicle on the ground and tilts it to the slope under its wheels. */
+  private followGround(dt: number): void {
+    const g = this.ground;
+    if (!g) return;
+    const s = this.spec;
+    const fx = this.forwardX;
+    const fz = this.forwardZ;
+    const half = s.wheelbase / 2;
+    const side = s.track / 2;
+    const front = g.heightAt(this.position.x + fx * half, this.position.z + fz * half);
+    const rear = g.heightAt(this.position.x - fx * half, this.position.z - fz * half);
+    // Right of the heading is (-forwardZ, forwardX).
+    const right = g.heightAt(this.position.x - fz * side, this.position.z + fx * side);
+    const left = g.heightAt(this.position.x + fz * side, this.position.z - fx * side);
+    const pitch = Math.atan2(front - rear, s.wheelbase);
+    // Real roads are cut level across a hillside; the smoothed terrain isn't, so only follow half its side slope.
+    const roll = s.lean === 'bike' ? 0 : Math.atan2(right - left, s.track) * 0.5;
+    const k = dt > 0 ? 1 - Math.exp(-12 * dt) : 1;
+    this.slopePitch += (pitch - this.slopePitch) * k;
+    this.slopeRoll += (roll - this.slopeRoll) * k;
+    this.position.y = (front + rear + (s.lean === 'bike' ? front + rear : left + right)) / 4;
   }
 
   /** Pushes each collision circle out of walls; hitting a wall soaks up speed. */
@@ -152,7 +194,7 @@ export class Vehicle {
   private syncModel(dt: number, steerAngle = 0): void {
     const m = this.model;
     m.root.position.copy(this.position);
-    m.root.rotation.set(0, this.heading, 0);
+    m.root.rotation.set(this.slopePitch, this.heading, this.slopeRoll, 'YXZ');
     for (const w of m.wheels) w.rotation.x -= (this.speed * dt) / this.spec.wheelRadius;
     for (const s of m.steering) s.rotation.y = -steerAngle;
 

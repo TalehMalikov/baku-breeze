@@ -21,7 +21,7 @@ import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink'
 import { Lighting } from './render/lighting';
 import { addHaze } from './render/patches';
 import { PostProcessing } from './render/post';
-import { bakuNow } from './render/solar';
+import { bakuToday } from './render/solar';
 import { Hud } from './ui/hud';
 import { PlacesMenu } from './ui/placesMenu';
 import { TimePanel } from './ui/timePanel';
@@ -54,10 +54,11 @@ const scene = new Scene();
 const camera = new PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 40000);
 const post = new PostProcessing(renderer, scene, camera);
 
-// Sun, sky, haze and night, for the time in the link or else right now in Baku.
+// Sun, sky, haze and night, for the time in the link or else early afternoon today in Baku.
 const lighting = new Lighting(renderer, scene);
 lighting.nightSky.setPixelRatio(renderer.getPixelRatio());
-const startTime = readTimeFromHash() ?? bakuNow();
+const START_HOUR = 13; // Baku local time: the sun near its highest, in any season
+const startTime = readTimeFromHash() ?? bakuToday(START_HOUR);
 lighting.setTime(startTime);
 scene.add(createGround());
 

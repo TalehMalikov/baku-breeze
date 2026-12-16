@@ -38,6 +38,11 @@ export function bakuNow(): LocalTime {
   };
 }
 
+/** Today in Baku at `hours` local time (the city opens in daylight, whatever the time is there now). */
+export function bakuToday(hours: number): LocalTime {
+  return { ...bakuNow(), hours };
+}
+
 /** Days since J2000.0 (2000-01-01 12:00 TT, close enough to UTC here). */
 function daysSinceJ2000(date: Date): number {
   return date.getTime() / 86400000 - 10957.5;

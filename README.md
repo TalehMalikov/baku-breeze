@@ -91,7 +91,7 @@ The streets are busy. Around 600 cars drive the road network around you: they ke
 
 Buildings and the shoreline block you in every mode except flying. The address bar keeps your current view and time of day, so you can share a link to the exact spot and moment.
 
-**Time of day** (top right): the clock is Baku local time and the sun, moon, and stars are where they really are for that date and time. Drag the slider, pick a date, or use the presets: **Now**, **Golden hour** (sun 4° up), **Blue hour** (5° below the horizon), and **Night**. **[** and **]** step the clock by 10 minutes.
+**Time of day** (top right): the clock is Baku local time and the sun, moon, and stars are where they really are for that date and time. It opens at 1 pm today in Baku (a link with a time in it opens at that time instead). Drag the slider, pick a date, or use the presets: **Now**, **Golden hour** (sun 4° up), **Blue hour** (5° below the horizon), and **Night**. **[** and **]** step the clock by 10 minutes.
 
 **Landmarks:** the Flame Towers (by day their glass mirrors the sky above and the city and the bay around them, banded floor by floor, and keeps that look from across the bay; their LED facade runs a 140-second show after dark: flames, the flag, then water filling the towers), the Maiden Tower, the Old City walls with their towers and the Double Gates, and the Palace of the Shirvanshahs. All four are modeled in code from their OpenStreetMap footprints and published measurements, with no downloaded models; they are floodlit at night.
 

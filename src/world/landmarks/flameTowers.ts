@@ -30,28 +30,38 @@ export const ledUniforms = {
   ledTime: { value: 0 },
 };
 
-/**
- * How much of the footprint's size is left at height fraction t (1 at the base,
- * 0 at the tip): the towers bulge slightly below the middle, keep most of their
- * width up to about two thirds of their height, then sweep in to a pointed tip
- * (widths measured off photos: about 0.8 at 76% of the height, 0.6 at 86%,
- * 0.38 at 93% and 0.2 at 97%).
+/*
+ * How the plan shrinks with height fraction t (1 at the base, 0 at the tip),
+ * measured off photos of the towers from the Boulevard and from the city.
+ * Each tower leans out over its pointed end, so its plan shrinks differently
+ * along that lean and across it:
+ *
+ * - Behind the tip (the side toward the other towers) the face tapers almost
+ *   in a straight line from the wide base, then rolls over into a rounded head
+ *   at the top. With the outer edge nearly upright, that is the flame's bend.
+ * - In front of the tip (the outer edge) the tower swells a little and only
+ *   curves in near the top.
+ * - Across the lean (the width seen from the side) it keeps most of its width
+ *   up to about two thirds of the height, then domes over to the tip.
  */
-function shape(t: number): number {
-  return (1 + 0.09 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 5), 0), 0.85);
-}
+const behind = (t: number) => (1 - 0.48 * t) * Math.pow(Math.max(1 - Math.pow(t, 8), 0), 0.75);
+const ahead = (t: number) => (1 + 0.25 * Math.sin(Math.PI * 0.9 * t)) * Math.max(1 - Math.pow(t, 3), 0);
+const across = (t: number) => (1 + 0.09 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 4), 0), 0.9);
+const TIP_INSET = 0.2; // the tip sits this share of the way from the pointed end to the middle
+const BLEND = 8; // meters over which the front and back profiles meet
 
-function shapeSlope(t: number): number {
+function slope(f: (t: number) => number, t: number): number {
   const a = Math.min(t, 0.995);
   const e = 1e-3;
-  return (shape(a + e) - shape(a - e)) / (2 * e);
+  return (f(a + e) - f(a - e)) / (2 * e);
 }
 
 function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): BufferGeometry {
   const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
   const cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
   // Anchor (where the tip ends up): the footprint's edge point farthest from
-  // the group's middle, its pointed end, moved a third of the way in.
+  // the group's middle, its pointed end, moved a little way in. The tower
+  // leans along u, from its middle toward that end.
   let ax = cx;
   let az = cz;
   let bestD = -Infinity;
@@ -69,8 +79,11 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
       }
     }
   }
-  ax += (cx - ax) * 0.32;
-  az += (cz - az) * 0.32;
+  const ul = Math.hypot(ax - cx, az - cz) || 1;
+  const u: V2 = [(ax - cx) / ul, (az - cz) / ul];
+  const v: V2 = [-u[1], u[0]];
+  ax += (cx - ax) * TIP_INSET;
+  az += (cz - az) * TIP_INSET;
 
   const bay: V2 = [Math.sin((BAY_BEARING * Math.PI) / 180), -Math.cos((BAY_BEARING * Math.PI) / 180)];
   const { pts, perimeter } = resample(ring, RING_SAMPLES, bay, [cx, cz]);
@@ -104,19 +117,38 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
   for (let k = 0; k <= ROWS; k++) rowT.push(1 - Math.pow(1 - k / ROWS, 1.6));
   const nc = columns.length;
   for (const t of rowT) {
-    const s = shape(t);
-    const ds = shapeSlope(t);
+    const fb = behind(t);
+    const ff = ahead(t);
+    const fw = across(t);
+    const db = slope(behind, t);
+    const df = slope(ahead, t);
+    const dw = slope(across, t);
     const y = base + t * height;
     for (const c of columns) {
-      const dx = c.p[0] - ax;
-      const dz = c.p[1] - az;
-      positions.push(ax + dx * s, y, az + dz * s);
-      // Outward normal: across the ring tangent and up the surface.
-      const tx = c.tangent[0];
-      const tz = c.tangent[1];
-      const vx = dx * ds;
+      // Plan offset from the anchor, along the lean (a) and across it (b).
+      const ox = c.p[0] - ax;
+      const oz = c.p[1] - az;
+      const a = ox * u[0] + oz * u[1];
+      const b = ox * v[0] + oz * v[1];
+      // Front and back profiles meet smoothly around the tip.
+      const k = Math.min(Math.max((a + BLEND) / (2 * BLEND), 0), 1);
+      const m = k * k * (3 - 2 * k);
+      const dm = Math.abs(a) < BLEND ? (6 * k * (1 - k)) / (2 * BLEND) : 0;
+      const fa = fb + (ff - fb) * m;
+      const sa = a * fa;
+      const sb = b * fw;
+      positions.push(ax + u[0] * sa + v[0] * sb, y, az + u[1] * sa + v[1] * sb);
+      // Normal from the surface's tangents: around the ring and up it.
+      const ta = c.tangent[0] * u[0] + c.tangent[1] * u[1];
+      const tb = c.tangent[0] * v[0] + c.tangent[1] * v[1];
+      const ka = fa + a * (ff - fb) * dm;
+      const tx = u[0] * ta * ka + v[0] * tb * fw;
+      const tz = u[1] * ta * ka + v[1] * tb * fw;
+      const ua = a * (db + (df - db) * m);
+      const ub = b * dw;
+      const vx = u[0] * ua + v[0] * ub;
       const vy = height;
-      const vz = dz * ds;
+      const vz = u[1] * ua + v[1] * ub;
       // n = v x t, flipped to point outward (right of the tangent for a counterclockwise ring).
       let nx = vy * tz;
       let ny = vz * tx - vx * tz;
@@ -294,7 +326,7 @@ vec3 ledFlag( float u, float h, float cols, float height, float t ) {
 	vec3 green = vec3( 0.08, 0.34, 0.028 );
 	vec3 c = hw > 0.62 ? blue : hw > 0.34 ? red : green;
 	// Crescent and star in meters on the facade, centered in the red band.
-	float s = ( 1.0 + 0.09 * sin( 3.14159 * h ) ) * pow( max( 1.0 - pow( h, 5.0 ), 0.0 ), 0.85 );
+	float s = ( 1.0 + 0.09 * sin( 3.14159 * h ) ) * pow( max( 1.0 - pow( h, 4.0 ), 0.0 ), 0.9 ); // across()
 	vec2 m = vec2( du * cols * ${COLUMN.toFixed(1)} * s, ( hw - 0.48 ) * height );
 	float band = 0.28 * height;
 	float outer = length( m - vec2( -0.02 * band, 0.0 ) ) - 0.3 * band;

@@ -42,6 +42,12 @@ export interface CrownSpec {
   leaf: string; // core and far-version color
   bark: string;
   limbs: 'spread' | 'tiers' | 'none' | 'twisted';
+  /** Cards stand upright with the tile's top edge up (cypress sprays) instead of turned at random. */
+  upright?: boolean;
+  /** Size of the dark inner core relative to the lobes (default 0.5; 0 for none). */
+  core?: number;
+  /** The core's color as a share of the leaf color (default 0.58); lighter where leaves are sparse. */
+  coreShade?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -140,16 +146,46 @@ function paintPine(g: CanvasRenderingContext2D, r: () => number): void {
   }
 }
 
+/**
+ * Cypress: an upright spray of scale-leaf sprigs, flame-shaped with its tip at the top of the
+ * tile (the cards stand with that edge up). Sprigs bunch into clumps with gaps between them, so
+ * the outline is ragged rather than a clean disc.
+ */
 function paintCypress(g: CanvasRenderingContext2D, r: () => number): void {
-  const n = 3200;
-  for (let i = 0; i < n; i++) {
-    const [x, y] = discPoint(r, 0.44);
-    const s = 3 + r() * 6;
-    g.fillStyle = `hsl(${108 + r() * 28}, ${28 + r() * 14}%, ${12 + (i / n) * 14 + r() * 7}%)`;
-    g.beginPath();
-    g.ellipse(x, y, s, s * (0.6 + r() * 0.4), r() * Math.PI, 0, Math.PI * 2);
-    g.fill();
+  // Half-width of the flame at height t (0 top, 1 bottom), as a fraction of the tile.
+  const flame = (t: number): number => 0.36 * Math.pow(Math.sin(Math.PI * Math.min(t * 0.92 + 0.04, 1)), 0.8) * (0.55 + 0.45 * t);
+  const clumps: [number, number, number][] = [];
+  for (let i = 0; i < 46; i++) {
+    const t = 0.06 + 0.88 * Math.pow(r(), 0.85);
+    const w = flame(t) * (r() * 2 - 1) * 0.85;
+    clumps.push([TILE * (0.5 + w), TILE * t, TILE * (0.05 + 0.05 * r()) * (0.6 + 0.6 * t)]);
   }
+  clumps.sort((a, b) => a[2] - b[2]); // small (top) clumps last, so the tip stays crisp
+  g.lineCap = 'round';
+  clumps.forEach(([cx, cy, size], i) => {
+    // The sprig's stem, angled up and out from the spray's middle.
+    const lean = (cx - TILE / 2) / TILE;
+    g.strokeStyle = '#2a2a1c';
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.moveTo(cx - lean * size * 1.5, cy + size * 0.9);
+    g.lineTo(cx, cy);
+    g.stroke();
+    const n = 150;
+    for (let k = 0; k < n; k++) {
+      // Scale leaves packed along short twigs that fan upward.
+      const a = -Math.PI / 2 + lean * 2.2 + (r() - 0.5) * 2.2;
+      const d = Math.pow(r(), 0.7) * size;
+      const x = cx + Math.cos(a) * d;
+      const y = cy + Math.sin(a) * d * 1.25;
+      const s = 2.2 + r() * 3.2;
+      const light = 13 + (k / n) * 10 + (i / clumps.length) * 6 + r() * 7;
+      g.fillStyle = `hsl(${100 + r() * 30}, ${26 + r() * 16}%, ${light}%)`;
+      g.beginPath();
+      g.ellipse(x, y, s * 0.6, s, a + Math.PI / 2 + (r() - 0.5) * 0.6, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
 }
 
 function paintOlive(g: CanvasRenderingContext2D, r: () => number): void {
@@ -278,7 +314,7 @@ function crownBounds(blobs: Blob[]): { center: Vector3; top: number; bottom: num
 export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
   const r = rng(seed);
   const bark = new Color(spec.bark);
-  const core = new Color(spec.leaf).multiplyScalar(0.58);
+  const core = new Color(spec.leaf).multiplyScalar(spec.coreShade ?? 0.58);
   const { trunk, blobs } = spec;
   const parts: BufferGeometry[] = [];
   const base = new Vector3(0, -0.3, 0);
@@ -313,10 +349,22 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
   }
 
   // Inner core: the lobes shrunk, dark, so the crown never looks hollow.
-  blobs.forEach((b) => {
-    const g = new IcosahedronGeometry(1, 0);
-    g.scale(b.r * 0.5, (b.ry ?? b.r) * 0.55, b.r * 0.5).translate(b.x, b.y, b.z);
-    parts.push(withColor(g, core));
+  // Lumpy and rounded, so where it shows through the leaves it reads as shade, not a gem.
+  const k = spec.core ?? 0.5;
+  const { bottom: crownBottom, top: crownTop } = crownBounds(blobs);
+  if (k > 0) blobs.forEach((b) => {
+    // Rounder only where the leaves are thin enough for it to show (it costs vertices in every tree).
+    const g = new IcosahedronGeometry(1, spec.upright || spec.limbs === 'twisted' ? 1 : 0);
+    const pos = g.getAttribute('position');
+    const p = new Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i);
+      const bump = 0.85 + 0.3 * Math.abs(Math.sin(p.x * 5.1 + seed) * Math.cos(p.y * 4.3 - p.z * 3.7));
+      pos.setXYZ(i, p.x * b.r * k * bump + b.x, p.y * (b.ry ?? b.r) * k * 1.1 * bump + b.y, p.z * b.r * k * bump + b.z);
+    }
+    // Normals stay the sphere's (smooth), so light wraps round the lumps.
+    // Darker low in the crown, as the leaves are.
+    parts.push(withColor(g, (q) => core.clone().multiplyScalar(0.7 + 0.45 * Math.min(Math.max((q.y - crownBottom) / Math.max(crownTop - crownBottom, 1e-3), 0), 1))));
   });
   const merged = mergeGeometries(parts);
   if (!merged) throw new Error('Could not merge tree wood');
@@ -362,13 +410,27 @@ export function leafGeometry(spec: CrownSpec, seed: number): BufferGeometry {
       continue;
     }
     dir.normalize();
-    const f = 0.45 + 0.55 * Math.sqrt(r());
+    // Upright sprays only cover the dense core's surface; others fill the crown more deeply.
+    const f = spec.upright ? 0.78 + 0.22 * r() : 0.45 + 0.55 * Math.sqrt(r());
     p.set(blob.x + dir.x * blob.r * f, blob.y + dir.y * (blob.ry ?? blob.r) * f, blob.z + dir.z * blob.r * f);
     out.copy(p).sub(center).normalize();
     // Card facing: outward, tilted at random; pines lie flatter.
-    n.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).multiplyScalar(0.9).add(out).lerp(UP, spec.flat * 0.7).normalize();
-    t.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(n).normalize();
-    b.crossVectors(n, t);
+    if (spec.upright) {
+      // Facing out sideways, the spray's tip up, leaning a little at random.
+      n.set(out.x + (r() - 0.5) * 2.2, (r() - 0.5) * 0.3, out.z + (r() - 0.5) * 2.2).normalize();
+      t.crossVectors(UP, n).normalize();
+      b.crossVectors(n, t);
+      const lean = (r() - 0.5) * 0.5;
+      const c = Math.cos(lean);
+      const sn = Math.sin(lean);
+      const t0 = t.clone();
+      t.multiplyScalar(c).addScaledVector(b, sn);
+      b.multiplyScalar(c).addScaledVector(t0, -sn);
+    } else {
+      n.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1).multiplyScalar(0.9).add(out).lerp(UP, spec.flat * 0.7).normalize();
+      t.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(n).normalize();
+      b.crossVectors(n, t);
+    }
     const half = (spec.cardSize[0] + r() * (spec.cardSize[1] - spec.cardSize[0])) / 2;
     const base = pos.length / 3;
     const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
@@ -436,9 +498,13 @@ export const CROWNS: Record<TreeSpecies, CrownSpec> = {
     blobs: [
       { x: 0, y: 4.6, z: 0, r: 0.95, ry: 3.9 },
       { x: 0.15, y: 3.0, z: 0.1, r: 1.05, ry: 2.2 },
+      { x: 0, y: 7.6, z: 0, r: 0.5, ry: 1.2 },
     ],
-    cards: 85,
-    cardSize: [1.0, 1.45],
+    cards: 170,
+    cardSize: [0.75, 1.1],
+    upright: true,
+    core: 0.82,
+    coreShade: 0.8,
     flat: 0,
     tile: 2,
     leaf: '#26381f',
@@ -452,8 +518,9 @@ export const CROWNS: Record<TreeSpecies, CrownSpec> = {
       { x: 0.8, y: 2.4, z: 0.4, r: 1.0 },
       { x: -0.7, y: 2.5, z: -0.5, r: 1.05 },
     ],
-    cards: 65,
-    cardSize: [1.0, 1.55],
+    cards: 90,
+    cardSize: [0.95, 1.45],
+    core: 0, // olives are airy: no solid core to show through
     flat: 0,
     tile: 3,
     leaf: '#6b7a4a',

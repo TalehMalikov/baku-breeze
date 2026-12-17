@@ -107,6 +107,138 @@ function runs(r: Float64Array): number[][] {
   return out;
 }
 
+/**
+ * Ledges that stand out of the wall and throw a real shadow line down it, as
+ * (distance out from the wall, height above the ground) profiles: the oil-boom
+ * mansions' cornice (a bed mould, the dentil course and the corona, where the
+ * top band paints them) and the band over their shopfronts, the Old City's
+ * stone coping, and the Soviet blocks' roof slab edge.
+ */
+function ledgeProfiles(style: FacadeStyle, spec: StyleSpec, layout: readonly number[]): [number, number][][] {
+  const [ground, , band, top] = layout;
+  const out: [number, number][][] = [];
+  if (style === 'classic' && top >= 7) {
+    const k = (top - band) / spec.top;
+    out.push([
+      [0, band + 0.3 * k],
+      [0.12, band + 0.36 * k],
+      [0.12, band + 0.5 * k],
+      [0.42, band + 0.55 * k],
+      [0.42, band + 0.81 * k],
+      [0, band + 0.85 * k],
+    ]);
+    if (ground < band - 1) {
+      out.push([
+        [0, ground - 0.36],
+        [0.1, ground - 0.32],
+        [0.1, ground],
+        [0, ground + 0.04],
+      ]);
+    }
+  } else if (style === 'oldcity' && top >= 3) {
+    out.push([
+      [0, top - 0.19],
+      [0.07, top - 0.16],
+      [0.07, top + 0.02],
+      [-0.06, top + 0.02],
+    ]);
+  } else if (style === 'soviet' && top >= 6) {
+    out.push([
+      [0, top - 0.15],
+      [0.1, top - 0.14],
+      [0.1, top + 0.02],
+      [-0.05, top + 0.02],
+    ]);
+  }
+  return out;
+}
+
+/** Extrudes the ledge profiles along every wall, mitered at the corners so they wrap around. */
+function addLedges(
+  out: GeometryBuilder,
+  rings: Float64Array[],
+  profiles: [number, number][][],
+  ground: number,
+  layout: readonly number[],
+  seeds: Float32Array[],
+  styleIndex: number,
+  spec: StyleSpec,
+  color: Color,
+): void {
+  // Ledges take the plain wall tile (no bays) at their true height (for the sky, lamp and flood
+  // light): pushing the top band out of reach keeps the shader from picking the cornice tile.
+  const plain = [layout[0], layout[1], layout[3] + 100, layout[3]];
+  rings.forEach((r, ri) => {
+    const n = r.length / 2;
+    const normals: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const dx = r[j * 2] - r[i * 2];
+      const dz = r[j * 2 + 1] - r[i * 2 + 1];
+      const len = Math.hypot(dx, dz);
+      normals.push(len > 1e-6 ? [dz / len, -dx / len] : [0, 0]);
+    }
+    // Miter at each corner: the offset that keeps both neighbouring faces at the same distance out.
+    const miters = normals.map((nb, i) => {
+      let na = normals[(i - 1 + n) % n];
+      if (na[0] === 0 && na[1] === 0) na = nb;
+      const b = nb[0] === 0 && nb[1] === 0 ? na : nb;
+      let mx = na[0] + b[0];
+      let mz = na[1] + b[1];
+      const ml = Math.hypot(mx, mz) || 1;
+      mx /= ml;
+      mz /= ml;
+      const cos = Math.max(mx * b[0] + mz * b[1], 0.5);
+      return [mx / cos, mz / cos];
+    });
+    let u = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const [nx, nz] = normals[i];
+      if (nx === 0 && nz === 0) continue;
+      const ax = r[i * 2];
+      const az = r[i * 2 + 1];
+      const bx = r[j * 2];
+      const bz = r[j * 2 + 1];
+      const ua = u;
+      u += Math.hypot(bx - ax, bz - az) / spec.bay;
+      // The seed of the wall run under it, so the ledge is floodlit with its wall.
+      const seed = seeds[ri][i];
+      for (const profile of profiles) {
+        for (let m = 0; m + 1 < profile.length; m++) {
+          const [o0, y0] = profile[m];
+          const [o1, y1] = profile[m + 1];
+          const dO = o1 - o0;
+          const dY = y1 - y0;
+          const len = Math.hypot(dO, dY);
+          const no = dY / len;
+          const ny = -dO / len;
+          const nrm = [nx * no, ny, nz * no];
+          const p = (x: number, z: number, mi: number[], o: number, y: number) => [x + mi[0] * o, ground + y, z + mi[1] * o];
+          const a0 = p(ax, az, miters[i], o0, y0);
+          const b0 = p(bx, bz, miters[j], o0, y0);
+          const a1 = p(ax, az, miters[i], o1, y1);
+          const b1 = p(bx, bz, miters[j], o1, y1);
+          const fa0 = [ua, y0, seed, styleIndex];
+          const fb0 = [u, y0, seed, styleIndex];
+          const fa1 = [ua, y1, seed, styleIndex];
+          const fb1 = [u, y1, seed, styleIndex];
+          // Wind the quad to face along its normal.
+          const ex = [b0[0] - a0[0], b0[1] - a0[1], b0[2] - a0[2]];
+          const ey = [a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]];
+          const facing = (ex[1] * ey[2] - ex[2] * ey[1]) * nrm[0] + (ex[2] * ey[0] - ex[0] * ey[2]) * nrm[1] + (ex[0] * ey[1] - ex[1] * ey[0]) * nrm[2];
+          const tri = (q: number[][], f: number[][]) => {
+            const order = facing >= 0 ? [0, 1, 2] : [0, 2, 1];
+            for (const k of order) out.vertex(q[k][0], q[k][1], q[k][2], nrm, f[k], plain, color);
+          };
+          tri([a0, b0, b1], [fa0, fb0, fb1]);
+          tri([a0, b1, a1], [fa0, fb1, fa1]);
+        }
+      }
+    }
+  });
+}
+
 function addBuilding(
   out: GeometryBuilder,
   rings: Float64Array[],
@@ -129,7 +261,8 @@ function addBuilding(
   // Walls. Outer rings are counterclockwise in x/z and holes clockwise, so (dz, -dx) points outward.
   // u counts bays from the right end of each run as seen from outside, so tiles aren't mirrored.
   let runIndex = 0;
-  for (const r of rings) {
+  const seeds = rings.map((r) => new Float32Array(r.length / 2)); // each edge's run seed, for the ledges
+  rings.forEach((r, ri) => {
     const n = r.length / 2;
     for (const run of runs(r)) {
       const lengths = run.map((i) => {
@@ -143,6 +276,7 @@ function addBuilding(
       const code = styleIndex + 8 * bays;
       let s = 0;
       run.forEach((i, k) => {
+        seeds[ri][i] = seed;
         const j = (i + 1) % n;
         const ax = r[i * 2];
         const az = r[i * 2 + 1];
@@ -178,6 +312,11 @@ function addBuilding(
         }
       });
     }
+  });
+
+  if (!floating && above > 3) {
+    const profiles = ledgeProfiles(style, spec, layout);
+    if (profiles.length) addLedges(out, rings, profiles, ground, layout, seeds, styleIndex, spec, wallColor);
   }
 
   // Flat roof (and a floor if the building floats, like a canopy).

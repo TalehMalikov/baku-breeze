@@ -48,6 +48,7 @@ function buildAtlas(): { map: DataArrayTexture; detail: DataArrayTexture } {
 
 const occupancy = FACADE_STYLES.map((s) => STYLE_SPECS[s].occupancy.toFixed(2)).join(', ');
 const bays = FACADE_STYLES.map((s) => STYLE_SPECS[s].bay.toFixed(2)).join(', ');
+const recesses = FACADE_STYLES.map((s) => STYLE_SPECS[s].recess.toFixed(2)).join(', ');
 
 /**
  * The facade material. Each wall vertex carries:
@@ -109,6 +110,7 @@ varying vec3 vFB;
 varying vec2 vRoofUV;
 const float FACADE_OCCUPANCY[ ${FACADE_STYLES.length} ] = float[]( ${occupancy} );
 const float FACADE_BAY[ ${FACADE_STYLES.length} ] = float[]( ${bays} );
+const float FACADE_RECESS[ ${FACADE_STYLES.length} ] = float[]( ${recesses} );
 float fHash( vec3 p ) {
 	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
 	p += dot( p, p.yzx + 33.33 );
@@ -205,6 +207,42 @@ if ( fRoof > 0.5 ) {
 fLayer += fStyle * ${LAYERS_PER_STYLE.toFixed(1)};
 vec4 fAlb = textureGrad( facadeMap, vec3( fUV, fLayer ), fGx, fGy );
 vec4 fDet = textureGrad( facadeDetail, vec3( fUV, fLayer ), fGx, fGy );
+// Windows sit back in the wall. Through the opening (the glass at the wall face) the view ray
+// carries on to the glass, set back by the style's recess, and meets the reveal where it
+// leaves the opening first; the sun, followed back out from there, is blocked by the head
+// and jambs, so lintels throw shadows into the windows. Fades out once windows are small.
+float fReveal = 0.0;
+float fRecessLit = 1.0;
+{
+	float depth = FACADE_RECESS[ int( fStyle ) ] * ( 1.0 - fRoof );
+	float near = 1.0 - smoothstep( 0.04, 0.14, max( abs( fdU.x ), abs( fdU.y ) ) );
+	if ( fAlb.a > 0.5 && depth > 0.0 && near > 0.0 ) {
+		vec3 Ng = normalize( vNormal );
+		vec3 Tu = normalize( vFT ); // u grows along vFT
+		vec3 Bv = normalize( vFB );
+		vec3 vd = normalize( - vViewPosition );
+		vec3 d = vec3( dot( vd, Tu ), dot( vd, Bv ), min( dot( vd, Ng ), -0.2 ) );
+		vec2 cell = vec2( FACADE_BAY[ int( fStyle ) ], fZone );
+		float D = depth * near;
+		vec2 gUV = fUV + d.xy / - d.z * D / cell;
+		vec4 back = textureGrad( facadeMap, vec3( gUV, fLayer ), fGx, fGy );
+		if ( back.a > 0.5 ) fAlb = back;
+		else {
+			// The reveal: the wall's own stone, turned away from the sky.
+			fReveal = 1.0;
+			fAlb = vec4( mix( back.rgb, vec3( 0.85 ), 0.5 ) * vTint * 0.62, 0.0 );
+		}
+		#if NUM_DIR_LIGHTS > 0
+		vec3 L = directionalLights[ 0 ].direction;
+		vec3 l = vec3( dot( L, Tu ), dot( L, Bv ), dot( L, Ng ) );
+		if ( l.z > 0.0 ) {
+			vec2 sUV = gUV + l.xy / max( l.z, 0.12 ) * D * ( fReveal > 0.5 ? 0.5 : 1.0 ) / cell;
+			float open = textureGrad( facadeMap, vec3( sUV, fLayer ), fGx, fGy ).a;
+			fRecessLit = mix( 1.0, smoothstep( 0.25, 0.75, open ), near );
+		}
+		#endif
+	}
+}
 float fGlass = fAlb.a * ( 1.0 - fRoof );
 float fWin = fHash( vec3( fCol, fFloor, vFacade.z * 97.0 ) );
 vec3 fColor = fAlb.rgb * mix( vec3( 1.0 ), vTint, fDet.b );
@@ -245,7 +283,7 @@ diffuseColor.rgb *= fColor;`,
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `#include <roughnessmap_fragment>
-roughnessFactor = mix( fDet.a, 0.8, fCurtain );`,
+roughnessFactor = fReveal > 0.5 ? 0.88 : mix( fDet.a, 0.8, fCurtain );`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
@@ -260,6 +298,13 @@ metalnessFactor = fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.
 	vec3 tsn = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
 	normal = normalize( normalize( vFT ) * tsn.x + normalize( vFB ) * tsn.y + normal * tsn.z );
 }`,
+      )
+      .replace(
+        // Sunlight blocked by the window heads and jambs (worked out with the recess, above).
+        '#include <lights_fragment_end>',
+        /* glsl */ `#include <lights_fragment_end>
+reflectedLight.directDiffuse *= fRecessLit;
+reflectedLight.directSpecular *= fRecessLit;`,
       )
       .replace(
         // Sky occlusion: low on a wall, the buildings across the street hide much of the sky,

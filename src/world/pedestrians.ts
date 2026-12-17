@@ -10,10 +10,12 @@ import {
   LatheGeometry,
   InstancedMesh,
   Matrix4,
+  MeshDepthMaterial,
   MeshStandardMaterial,
   Quaternion,
   Sphere,
   SphereGeometry,
+  TorusGeometry,
   Vector2,
   Vector3,
   type Camera,
@@ -51,14 +53,27 @@ const TOP = 1;
 const BOTTOM = 2;
 const SHOES = 3;
 const HAIR = 4;
+const ACCENT = 5; // scarves, hats and bags
 
-/** Limbs that swing: 0 none, 1-2 left and right leg, 3-4 left and right arm. */
-function tag(g: BufferGeometry, region: number, limb: number): BufferGeometry {
+/**
+ * Parts only some people have, picked per person in the shader (the others' copies collapse
+ * to nothing): 1 a knee-length coat, 2 long hair, 3 short hair, 4 a beanie, 5 a scarf, 6 a backpack.
+ */
+const COAT = 1;
+const LONG_HAIR = 2;
+const SHORT_HAIR = 3;
+const BEANIE = 4;
+const SCARF = 5;
+const BACKPACK = 6;
+
+/** Limbs that swing: 0 none, 1-2 left and right leg, 3-4 left and right arm. Variant: see {@link COAT}. */
+function tag(g: BufferGeometry, region: number, limb: number, variant = 0): BufferGeometry {
   const n = g.index ? g.toNonIndexed() : g;
   for (const name of Object.keys(n.attributes)) if (name !== 'position' && name !== 'normal') n.deleteAttribute(name);
   const count = n.getAttribute('position').count;
   n.setAttribute('aRegion', new Float32BufferAttribute(new Float32Array(count).fill(region), 1));
   n.setAttribute('aLimb', new Float32BufferAttribute(new Float32Array(count).fill(limb), 1));
+  n.setAttribute('aVariant', new Float32BufferAttribute(new Float32Array(count).fill(variant), 1));
   return n;
 }
 
@@ -90,6 +105,9 @@ function farPersonGeometry(): BufferGeometry {
   parts.push(tag(segment(v(0, 0.98, 0), v(0, 1.48, 0), 0.2, 0.24, 4).scale(1, 1, 0.62), TOP, 0));
   parts.push(tag(new BoxGeometry(0.17, 0.22, 0.2).translate(0, 1.64, -0.01), SKIN, 0));
   parts.push(tag(new BoxGeometry(0.19, 0.08, 0.22).translate(0, 1.76, 0.01), HAIR, 0));
+  // Long hair and a long coat, which change the outline even from afar.
+  parts.push(tag(new BoxGeometry(0.2, 0.2, 0.08).translate(0, 1.6, 0.08), HAIR, 0, LONG_HAIR));
+  parts.push(tag(segment(v(0, 0.98, 0), v(0, 0.55, 0), 0.21, 0.25, 4).scale(1, 1, 0.7), TOP, 0, COAT));
   const g = mergeVertices(mergeGeometries(parts)!);
   g.computeBoundingSphere();
   return g;
@@ -106,7 +124,9 @@ function personGeometry(): BufferGeometry {
     // Legs: thigh and shin in trousers, then a shoe.
     parts.push(tag(segment(v(sx * 0.095, HIP, 0), v(sx * 0.09, KNEE, 0.01), 0.088, 0.062), BOTTOM, leg));
     parts.push(tag(segment(v(sx * 0.09, KNEE, 0.01), v(sx * 0.088, 0.08, 0.03), 0.06, 0.045), BOTTOM, leg));
-    parts.push(tag(new BoxGeometry(0.1, 0.085, 0.26).translate(sx * 0.088, 0.043, -0.03), SHOES, leg));
+    // A rounded shoe: toe cap, heel and a thin sole.
+    parts.push(tag(new SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.052, 0.085, 0.135).translate(sx * 0.088, 0.012, -0.035), SHOES, leg));
+    parts.push(tag(new BoxGeometry(0.1, 0.014, 0.27).translate(sx * 0.088, 0.007, -0.035), SHOES, leg));
     // Arms: sleeves to the wrist with the elbow a little bent, then a hand.
     parts.push(tag(segment(v(sx * 0.2, SHOULDER, 0), v(sx * 0.225, 1.14, 0.025), 0.058, 0.046), TOP, arm));
     parts.push(tag(segment(v(sx * 0.225, 1.14, 0.025), v(sx * 0.225, 0.9, -0.07), 0.045, 0.036), TOP, arm));
@@ -119,7 +139,28 @@ function personGeometry(): BufferGeometry {
   parts.push(body([[0.156, 0.97], [0.152, 1.06], [0.178, 1.24], [0.2, 1.38], [0.19, 1.45], [0.13, 1.49], [0.06, 1.505], [0.001, 1.51]], TOP));
   parts.push(tag(new CylinderGeometry(0.05, 0.056, 0.1, 6).translate(0, 1.54, 0), SKIN, 0));
   parts.push(tag(new IcosahedronGeometry(0.106, 1).scale(0.9, 1.13, 1).translate(0, 1.655, -0.01), SKIN, 0));
-  parts.push(tag(new SphereGeometry(0.112, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(0.93, 1.08, 1.04).rotateX(-0.35).translate(0, 1.67, 0.012), HAIR, 0));
+  // A face in relief: nose, brow and ears.
+  parts.push(tag(new CylinderGeometry(0.004, 0.017, 0.045, 4).rotateX(0.5).translate(0, 1.64, -0.118), SKIN, 0));
+  for (const sx of [1, -1]) {
+    parts.push(tag(new SphereGeometry(1, 5, 4).scale(0.012, 0.03, 0.022).translate(sx * 0.096, 1.65, 0.0), SKIN, 0));
+    parts.push(tag(new BoxGeometry(0.036, 0.009, 0.01).rotateZ(sx * -0.12).translate(sx * 0.036, 1.682, -0.107), HAIR, 0)); // brows
+  }
+  // Hair: short, cut above the ears and brow, or long, falling behind the shoulders.
+  const hairCap = (scale: number) => new SphereGeometry(0.114 * scale, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.93, 1.06, 1.05).rotateX(-0.3).translate(0, 1.668, 0.014);
+  parts.push(tag(hairCap(1), HAIR, 0, SHORT_HAIR));
+  parts.push(tag(hairCap(1.04), HAIR, 0, LONG_HAIR));
+  parts.push(tag(new SphereGeometry(0.118, 10, 6, -0.3, Math.PI + 0.6, Math.PI * 0.3, Math.PI * 0.6).scale(1, 1.55, 1.05).translate(0, 1.66, 0.012), HAIR, 0, LONG_HAIR));
+  // A knit beanie with a turned-up band.
+  parts.push(tag(new SphereGeometry(0.12, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.95, 1.05, 1.02).translate(0, 1.69, 0.008), ACCENT, 0, BEANIE));
+  parts.push(tag(new CylinderGeometry(0.117, 0.117, 0.04, 10, 1, true).scale(0.95, 1, 1.02).translate(0, 1.69, 0.008), ACCENT, 0, BEANIE));
+  // A scarf wound round the neck, one end hanging down the front.
+  parts.push(tag(new TorusGeometry(0.068, 0.03, 5, 12).rotateX(Math.PI / 2).scale(1, 1.3, 1).translate(0, 1.515, 0.0), ACCENT, 0, SCARF));
+  parts.push(tag(new BoxGeometry(0.07, 0.24, 0.016).rotateX(0.06).translate(0.05, 1.38, -0.132), ACCENT, 0, SCARF));
+  // A knee-length coat over the trousers (its skirt follows the legs as they swing).
+  parts.push(tag(new LatheGeometry([[0.2, 0.555], [0.215, 0.56], [0.2, 0.72], [0.175, 0.9], [0.16, 1.0]].map(([r, y]) => new Vector2(r, y)), 12).scale(1, 1, 0.72), TOP, 0, COAT));
+  // A backpack, with its straps over the shoulders.
+  parts.push(tag(new BoxGeometry(0.27, 0.36, 0.12).translate(0, 1.2, 0.16), ACCENT, 0, BACKPACK));
+  for (const sx of [1, -1]) parts.push(tag(new BoxGeometry(0.035, 0.36, 0.015).rotateX(-0.1).translate(sx * 0.09, 1.28, -0.128), ACCENT, 0, BACKPACK));
   const g = mergeVertices(mergeGeometries(parts)!);
   g.computeBoundingSphere();
   return g;
@@ -142,29 +183,21 @@ interface Walker {
   heading: number;
 }
 
-function material(): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
-  patchMaterial(m, 'walker', (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        /* glsl */ `#include <common>
+/** Per-vertex and per-person inputs of the walking pose. */
+const WALK_PARS = /* glsl */ `
 attribute float aRegion;
 attribute float aLimb;
-attribute vec3 iTop;
-attribute vec3 iBottom;
+attribute float aVariant;
 attribute vec4 iLook;
 attribute float iPhase;
-varying vec3 vWalker;
 vec2 wRot( vec2 p, float a ) {
 	float c = cos( a );
 	float s = sin( a );
 	return vec2( p.x * c - p.y * s, p.x * s + p.y * c );
-}`,
-      )
-      .replace(
-        '#include <beginnormal_vertex>',
-        /* glsl */ `#include <beginnormal_vertex>
+}`;
+
+/** The swing of each limb this frame. */
+const WALK_POSE = /* glsl */ `
 float wSide = ( aLimb == 1.0 || aLimb == 3.0 ) ? 1.0 : -1.0;
 float wAngle = 0.0;
 float wPivot = 0.0;
@@ -179,20 +212,56 @@ if ( aLimb > 0.5 && aLimb < 2.5 ) {
 } else if ( aLimb > 2.5 ) {
 	wAngle = -sin( iPhase ) * 0.3 * wSide;
 	wPivot = ${SHOULDER.toFixed(2)};
-}
+}`;
+
+/** Moves the vertex into the pose, and drops the parts this person doesn't have. */
+const WALK_MOVE = /* glsl */ `
+if ( wShin ) transformed.yz = vec2( ${KNEE.toFixed(2)}, 0.01 ) + wRot( transformed.yz - vec2( ${KNEE.toFixed(2)}, 0.01 ), wKnee );
+if ( aLimb > 0.5 ) transformed.yz = vec2( wPivot, 0.0 ) + wRot( transformed.yz - vec2( wPivot, 0.0 ), wAngle );
+// A long coat's skirt is pushed out front and back by the legs as they swing.
+if ( aVariant == ${COAT.toFixed(1)} && position.y < ${HIP.toFixed(2)} ) transformed.z += sign( position.z ) * abs( sin( iPhase ) ) * 0.36 * ( ${HIP.toFixed(2)} - position.y );
+// Who has what: long hair for about four in ten, a hat on some of the rest; coats, scarves, bags.
+float wPick = iLook.w;
+bool wLong = wPick < 0.42;
+bool wShow = aVariant < 0.5
+	|| ( aVariant == ${COAT.toFixed(1)} && fract( wPick * 7.31 ) < 0.38 )
+	|| ( aVariant == ${LONG_HAIR.toFixed(1)} && wLong )
+	|| ( aVariant == ${SHORT_HAIR.toFixed(1)} && !wLong )
+	|| ( aVariant == ${BEANIE.toFixed(1)} && !wLong && fract( wPick * 13.7 ) < 0.24 )
+	|| ( aVariant == ${SCARF.toFixed(1)} && fract( wPick * 3.97 ) < 0.32 )
+	|| ( aVariant == ${BACKPACK.toFixed(1)} && fract( wPick * 5.53 ) < 0.18 );
+if ( !wShow ) transformed = vec3( 0.0 );
+transformed.y += abs( cos( iPhase ) ) * 0.03;`;
+
+function material(): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
+  patchMaterial(m, 'walker', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+${WALK_PARS}
+attribute vec3 iTop;
+attribute vec3 iBottom;
+varying vec3 vWalker;`,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        /* glsl */ `#include <beginnormal_vertex>
+${WALK_POSE}
 if ( wShin ) objectNormal.yz = wRot( objectNormal.yz, wKnee );
 objectNormal.yz = wRot( objectNormal.yz, wAngle );`,
       )
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
-if ( wShin ) transformed.yz = vec2( ${KNEE.toFixed(2)}, 0.01 ) + wRot( transformed.yz - vec2( ${KNEE.toFixed(2)}, 0.01 ), wKnee );
-if ( aLimb > 0.5 ) transformed.yz = vec2( wPivot, 0.0 ) + wRot( transformed.yz - vec2( wPivot, 0.0 ), wAngle );
-transformed.y += abs( cos( iPhase ) ) * 0.03;
+${WALK_MOVE}
 vec3 wSkin = mix( vec3( 0.80, 0.52, 0.38 ), vec3( 0.32, 0.17, 0.10 ), iLook.x );
 vec3 wHair = mix( vec3( 0.012, 0.010, 0.009 ), vec3( 0.22, 0.13, 0.07 ), iLook.y );
 vec3 wShoes = mix( vec3( 0.015 ), vec3( 0.75 ), step( 0.7, iLook.z ) );
-vWalker = aRegion < 0.5 ? wSkin : aRegion < 1.5 ? iTop : aRegion < 2.5 ? iBottom : aRegion < 3.5 ? wShoes : wHair;`,
+float wA = fract( wPick * 23.7 );
+vec3 wAccent = wA < 0.2 ? vec3( 0.21, 0.012, 0.015 ) : wA < 0.32 ? vec3( 0.52, 0.32, 0.05 ) : wA < 0.55 ? vec3( 0.17 ) : wA < 0.7 ? vec3( 0.7, 0.64, 0.52 ) : wA < 0.85 ? vec3( 0.02, 0.03, 0.1 ) : vec3( 0.1, 0.12, 0.07 );
+vWalker = aRegion < 0.5 ? wSkin : aRegion < 1.5 ? iTop : aRegion < 2.5 ? iBottom : aRegion < 3.5 ? wShoes : aRegion < 4.5 ? wHair : wAccent;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWalker;')
@@ -200,6 +269,17 @@ vWalker = aRegion < 0.5 ? wSkin : aRegion < 1.5 ? iTop : aRegion < 2.5 ? iBottom
   });
   // Lit by the street lamps they walk under (sampled a step to each side, so the lamp side is brighter).
   addLampLight(m, { perVertex: true, strength: 0.9 });
+  return m;
+}
+
+/** Shadows that walk too, and only of what each person wears. */
+function depthMaterial(): MeshDepthMaterial {
+  const m = new MeshDepthMaterial();
+  patchMaterial(m, 'walker-depth', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${WALK_PARS}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WALK_POSE}\n${WALK_MOVE}`);
+  });
   return m;
 }
 
@@ -221,6 +301,7 @@ class Crowd {
     this.mesh.instanceMatrix = this.matrices.current;
     this.mesh.frustumCulled = false; // people are culled one by one
     this.mesh.castShadow = shadows;
+    if (shadows) this.mesh.customDepthMaterial = depthMaterial();
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
     this.mesh.name = name;
@@ -346,7 +427,7 @@ export class Pedestrians {
     w.heading = Math.atan2(-this.sample.dx, -this.sample.dz);
     this.color.set(TOPS[Math.floor(Math.random() * TOPS.length)]).toArray(this.tops, i * 3);
     this.color.set(BOTTOMS[Math.floor(Math.random() * BOTTOMS.length)]).toArray(this.bottoms, i * 3);
-    this.looks.set([Math.random() ** 2.2, Math.random() ** 3, Math.random(), 0], i * 4);
+    this.looks.set([Math.random() ** 2.2, Math.random() ** 3, Math.random(), Math.random()], i * 4);
     return true;
   }
 

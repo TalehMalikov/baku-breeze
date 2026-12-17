@@ -334,7 +334,7 @@ export async function processAll(): Promise<void> {
     for (let i = 0; i < landmarks.flagSquare.platform.length; i += 2) {
       platform.push([landmarks.flagSquare.platform[i], -landmarks.flagSquare.platform[i + 1]]);
     }
-    flats.push({ name: 'State Flag Square', ring: platform });
+    flats.push({ name: 'State Flag Square', ring: platform, walled: true });
     const landmarksFile = join(OUT_DIR, 'landmarks-a.json');
     const landmarksJson = JSON.stringify(landmarks);
     await writeFile(landmarksFile, landmarksJson);

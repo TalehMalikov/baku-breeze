@@ -43,6 +43,8 @@ const IDS = {
   crystalHall: 249204041,
   /** State Flag Square's raised upper section, mapped as one big building. */
   flagPlatform: 152301644,
+  /** The two stone blocks flanking the main stairs up to the square (one carries its name in big letters). */
+  flagBlocks: [249237683, 249237684],
   flagpole: 2632141262,
   eternalFlame: 249230198,
   martyrsLane: 8708379,
@@ -345,6 +347,7 @@ export function processLandmarks(main: OverpassResult, extra: OverpassResult): L
     pole: [round(polePos.x), round(polePos.z)] as [number, number],
     poleHeight: HEIGHTS.flagpole,
     platform: flat(simplifyLine(ringOf(get(IDS.flagPlatform)), 0.4)),
+    blocks: IDS.flagBlocks.map((id) => flat(ringOf(get(id)))),
   };
 
   // Highland Park: the Eternal Flame memorial and the graves along Martyrs' Lane.
@@ -388,7 +391,7 @@ export function processLandmarks(main: OverpassResult, extra: OverpassResult): L
 
   return {
     version: 1,
-    replaces: [...replaced, ...parts.map((el) => el.id), IDS.crescentHotel, ...sculpted.map((t) => t.id), IDS.crystalHall, IDS.flagPlatform, IDS.eternalFlame, IDS.flamePodium, IDS.governmentHouse, IDS.marriott],
+    replaces: [...replaced, ...parts.map((el) => el.id), IDS.crescentHotel, ...sculpted.map((t) => t.id), IDS.crystalHall, IDS.flagPlatform, ...IDS.flagBlocks, IDS.eternalFlame, IDS.flamePodium, IDS.governmentHouse, IDS.marriott],
     flameTowers,
     flamePodium,
     governmentHouse,

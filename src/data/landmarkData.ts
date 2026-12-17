@@ -77,6 +77,8 @@ export interface LandmarkData {
     poleHeight: number;
     /** The raised upper section of the square. */
     platform: number[];
+    /** Footprints of the two stone blocks flanking the main stairs (flat x, z). */
+    blocks?: number[][];
   };
   eternalFlame: { center: [number, number]; ring: number[] };
   /** Headstones along Martyrs' Lane: flat [x, z, heading in degrees], heading turns +Z toward the path. */

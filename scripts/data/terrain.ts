@@ -269,12 +269,51 @@ function landBlur(src: Float32Array, land: Uint8Array, w: number, h: number, sig
 export interface Flat {
   name: string;
   ring: Pt[];
+  /**
+   * A raised platform behind retaining walls: the ground around it is not
+   * blended up to its level but kept as if the platform weren't there, so it
+   * stands up out of it at its edge.
+   */
+  walled?: boolean;
 }
 const FLAT_BLEND = 80; // meters
 const FLAT_PERCENTILE = 0.25;
+const WALL_BAND = 140; // meters around a walled flat whose ground is refilled from beyond it (past the survey's smoothing)
+const WALL_GRID = 6; // meters between the extra grid lines over a walled flat, so its edge stays sharp
+const WALL_GRID_MARGIN = 30; // meters past the flat the extra lines reach
+
+/** Point in polygon for a ring of Pt ([x, -z]), in world x and z. */
+function inRing(x: number, z: number, ring: Pt[]): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const zi = -ring[i][1];
+    const zj = -ring[j][1];
+    if (zi > z !== zj > z && x < ((ring[j][0] - ring[i][0]) * (z - zi)) / (zj - zi) + ring[i][0]) hit = !hit;
+  }
+  return hit;
+}
+
+/** Adds grid lines every `step` meters over [from, to] to a sorted axis, skipping any too close to an existing line. */
+function densify(axis: number[], from: number, to: number, step: number): number[] {
+  const out = [...axis];
+  for (let v = Math.ceil(from / step) * step; v <= to; v += step) {
+    const x = v + GRID_OFFSET;
+    if (out.every((a) => Math.abs(a - x) > step * 0.4)) out.push(x);
+  }
+  return out.sort((a, b) => a - b);
+}
 
 export async function buildTerrain(land: Pt[][][], flats: Flat[] = []): Promise<{ bytes: Uint8Array; summary: string[] }> {
   const d = domain();
+  // Finer grid lines over walled flats, so their edges are steps, not long slopes.
+  for (const flat of flats) {
+    if (!flat.walled) continue;
+    const xs = flat.ring.map((p) => p[0]);
+    const zs = flat.ring.map((p) => -p[1]);
+    d.xs = densify(d.xs, Math.min(...xs) - WALL_GRID_MARGIN, Math.max(...xs) + WALL_GRID_MARGIN, WALL_GRID);
+    d.zs = densify(d.zs, Math.min(...zs) - WALL_GRID_MARGIN, Math.max(...zs) + WALL_GRID_MARGIN, WALL_GRID);
+  }
+  const walls: { ring: Pt[]; level: number; base: Float32Array }[] = [];
   const elevation = await loadElevation(d);
   const w = Math.ceil((d.maxX - d.minX) / RASTER);
   const h = Math.ceil((d.maxZ - d.minZ) / RASTER);
@@ -334,13 +373,13 @@ export async function buildTerrain(land: Pt[][][], flats: Flat[] = []): Promise<
     inside.sort((a, b) => a - b);
     const level = inside[Math.floor(inside.length * FLAT_PERCENTILE)];
     // Distance in cells from the flat (breadth-first), for the blend.
-    const far = Math.ceil(FLAT_BLEND / RASTER);
+    const far = Math.ceil((flat.walled ? WALL_BAND : FLAT_BLEND) / RASTER);
     const steps = new Int16Array(w * h).fill(-1);
     const queue: number[] = [];
     for (let i = 0; i < w * h; i++) if (mask[i]) (steps[i] = 0), queue.push(i);
     for (let q = 0; q < queue.length; q++) {
       const i = queue[q];
-      if (steps[i] >= far) continue;
+      if (steps[i] >= far + 1) continue;
       const c = i % w;
       for (const j of [c > 0 ? i - 1 : -1, c < w - 1 ? i + 1 : -1, i - w, i + w]) {
         if (j < 0 || j >= w * h || steps[j] >= 0) continue;
@@ -348,8 +387,35 @@ export async function buildTerrain(land: Pt[][][], flats: Flat[] = []): Promise<
         queue.push(j);
       }
     }
+    if (flat.walled) {
+      // The ground as if the platform weren't there: a smooth (harmonic) fill over the
+      // platform and the band around it, from the ground just beyond the band.
+      const base = Float32Array.from(hf);
+      const fill = queue.filter((i) => steps[i] <= far);
+      let edge = 0;
+      let edgeCount = 0;
+      for (const i of queue) if (steps[i] === far + 1) (edge += hf[i]), edgeCount++;
+      for (const i of fill) base[i] = edge / Math.max(edgeCount, 1);
+      for (let iter = 0; iter < 400; iter++) {
+        for (const i of fill) {
+          const c = i % w;
+          let sum = 0;
+          let n = 0;
+          for (const j of [c > 0 ? i - 1 : -1, c < w - 1 ? i + 1 : -1, i - w >= 0 ? i - w : -1, i + w < w * h ? i + w : -1]) {
+            if (j < 0) continue;
+            sum += base[j];
+            n++;
+          }
+          base[i] = sum / n;
+        }
+      }
+      for (const i of fill) hf[i] = steps[i] === 0 ? level : base[i];
+      walls.push({ ring: flat.ring, level, base });
+      flatLines.push(`${flat.name} raised to ${level.toFixed(1)} m behind walls`);
+      continue;
+    }
     for (let i = 0; i < w * h; i++) {
-      if (steps[i] < 0) continue;
+      if (steps[i] < 0 || steps[i] > far) continue;
       const t = steps[i] / far;
       const k = 1 - t * t * (3 - 2 * t);
       hf[i] = hf[i] + (level - hf[i]) * k;
@@ -397,6 +463,30 @@ export async function buildTerrain(land: Pt[][][], flats: Flat[] = []): Promise<
     for (let i = 0; i < nx; i++) {
       const hx = halfGap(d.xs, i);
       heights[j * nx + i] = boxMean(d.xs[i] - hx, d.xs[i] + hx, d.zs[j] - hz, d.zs[j] + hz);
+    }
+  }
+  // Walled flats: exactly level inside, and the refilled ground right up to the edge outside.
+  for (const wall of walls) {
+    const xs = wall.ring.map((p) => p[0]);
+    const zs = wall.ring.map((p) => -p[1]);
+    const [x0, x1, z0, z1] = [Math.min(...xs) - WALL_GRID_MARGIN, Math.max(...xs) + WALL_GRID_MARGIN, Math.min(...zs) - WALL_GRID_MARGIN, Math.max(...zs) + WALL_GRID_MARGIN];
+    const sample = (x: number, z: number) => {
+      // Bilinear in the raster, between cell centers.
+      const fc = Math.min(Math.max((x - d.minX) / RASTER - 0.5, 0), w - 1.001);
+      const fr = Math.min(Math.max((z - d.minZ) / RASTER - 0.5, 0), h - 1.001);
+      const c = Math.floor(fc);
+      const r = Math.floor(fr);
+      const u = fc - c;
+      const v = fr - r;
+      const b = wall.base;
+      return (b[r * w + c] * (1 - u) + b[r * w + c + 1] * u) * (1 - v) + (b[(r + 1) * w + c] * (1 - u) + b[(r + 1) * w + c + 1] * u) * v;
+    };
+    for (let j = 0; j < nz; j++) {
+      if (d.zs[j] < z0 || d.zs[j] > z1) continue;
+      for (let i = 0; i < nx; i++) {
+        if (d.xs[i] < x0 || d.xs[i] > x1) continue;
+        heights[j * nx + i] = inRing(d.xs[i], d.zs[j], wall.ring) ? wall.level : Math.max(sample(d.xs[i], d.zs[j]), MIN_LAND);
+      }
     }
   }
 

@@ -87,6 +87,21 @@ const STYLES = {
     pitting: 0.15,
     stains: 0.04,
   },
+  /** Dark grey split-face stone in small rough blocks: the State Flag Square's retaining walls. */
+  rubble: {
+    seed: 53,
+    meters: 4,
+    course: [0.22, 0.4],
+    block: [0.3, 0.7],
+    joint: 0.018,
+    bevel: 0.05,
+    color: [0.34, 0.335, 0.32],
+    jointColor: [0.2, 0.195, 0.185],
+    tone: 0.2,
+    banding: 0.03,
+    pitting: 1.6,
+    stains: 0.2,
+  },
   /** White marble cladding with hairline joints. */
   marble: {
     seed: 41,

@@ -21,7 +21,7 @@ import { TouchControls } from './player/touch';
 import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink';
 import { FarShadow, addFarShadow } from './render/farShadow';
 import { Lighting } from './render/lighting';
-import { addHaze } from './render/patches';
+import { addBounce, addHaze } from './render/patches';
 import { PostProcessing } from './render/post';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
@@ -128,13 +128,15 @@ if (!readViewFromHash(player)) {
   player.pitch = MathUtils.degToRad(START.pitch - (camera.aspect < 1 ? 8 : 0));
 }
 
-// Every lit surface fades into the sky's horizon color with distance, and takes
-// shadows from the far city beyond the sharp shadows near the camera.
+// Every lit surface fades into the sky's horizon color with distance, gets light
+// bounced off the sunlit city, and takes shadows from the far city beyond the
+// sharp shadows near the camera.
 scene.traverse((o) => {
   const material = (o as Mesh).material;
   for (const m of Array.isArray(material) ? material : material ? [material] : []) {
     if (m instanceof MeshStandardMaterial) {
       addHaze(m);
+      addBounce(m);
       addFarShadow(m);
     }
   }

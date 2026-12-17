@@ -23,6 +23,32 @@ function replace(source: string, find: string, add: string): string {
   return source.replace(find, `${find}\n${add}`);
 }
 
+/**
+ * Light bounced off sunlit walls and pavement. The sky alone lights a shaded
+ * street a deep blue, nearly black on asphalt; in a real street much of the
+ * light in the shade has bounced off the sunlit buildings and paving around
+ * it, warm from the limestone. This adds that share of the sun's light (the
+ * directional light, so it fades out at night by itself) to the ambient light
+ * of every surface, a little less on surfaces facing straight up, which see
+ * mostly sky.
+ */
+const BOUNCE = { side: 0.034, up: 0.024, tint: [1.0, 0.93, 0.8] };
+
+export function addBounce(material: Material): void {
+  patchMaterial(material, 'bounce', (shader) => {
+    shader.fragmentShader = replace(
+      shader.fragmentShader,
+      '#include <lights_fragment_maps>',
+      /* glsl */ `#if NUM_DIR_LIGHTS > 0
+{
+	float bounceUp = clamp( dot( normal, ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ), 0.0, 1.0 );
+	irradiance += directionalLights[ 0 ].color * vec3( ${BOUNCE.tint.map((v) => v.toFixed(2)).join(', ')} ) * mix( ${BOUNCE.side.toFixed(3)}, ${BOUNCE.up.toFixed(3)}, bounceUp ) * PI;
+}
+#endif`,
+    );
+  });
+}
+
 /** Shared by every hazed material; the atmosphere updates it when the sky changes. */
 export const hazeUniforms = {
   hazeHorizon: { value: null as Texture | null },

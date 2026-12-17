@@ -105,7 +105,8 @@ vec3 gc;
 if ( gKind == 1.0 || gKind == 6.0 ) {
 	// Asphalt: fine grain, darker patches, lighter repairs; curbs and markings on main roads.
 	float half_ = vSurface.w;
-	vec3 asphalt = gKind == 1.0 ? vec3( 0.062, 0.063, 0.066 ) : vec3( 0.085, 0.084, 0.082 );
+	// Worn, sun-bleached asphalt: Baku's streets are a mid gray, not fresh black.
+	vec3 asphalt = gKind == 1.0 ? vec3( 0.098, 0.098, 0.1 ) : vec3( 0.12, 0.118, 0.114 );
 	gc = asphalt * ( 0.82 + 0.3 * gFine + 0.25 * gMid );
 	gc = mix( gc, gc * 1.45, smoothstep( 0.68, 0.72, gNoise( gp * 0.07 + 9.0 ) ) * 0.6 );
 	float across = abs( gRoad.y );

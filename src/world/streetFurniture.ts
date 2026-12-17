@@ -8,6 +8,7 @@ import {
   Group,
   IcosahedronGeometry,
   InstancedMesh,
+  LatheGeometry,
   Matrix4,
   Mesh,
   MeshStandardMaterial,
@@ -23,6 +24,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import type { PropsData } from '../data/propsData';
 import { bakeLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
+import { promenadeFurniture } from './embankment';
 import type { Terrain } from './terrain';
 
 const CHUNK = 250;
@@ -108,16 +110,62 @@ function modernLamp(): BufferGeometry {
   ]);
 }
 
-/** A park bench: wooden slats on two cast-iron frames, facing +Z. */
+/** A box tilted about X (its own center), placed at (x, y, z). */
+function tilted(w: number, h: number, d: number, tilt: number, x: number, y: number, z: number): BufferGeometry {
+  const g = new BoxGeometry(w, h, d);
+  g.rotateX(tilt);
+  g.translate(x, y, z);
+  return g;
+}
+
+/**
+ * A park bench, facing +Z: cast-iron side frames (front leg, a rear leg that
+ * sweeps up into the reclined back, an armrest) carrying a slightly dished
+ * seat of wooden slats and a slatted back.
+ */
 function bench(): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  for (const x of [-0.75, 0.75]) {
-    parts.push(part(at(new BoxGeometry(0.06, 0.45, 0.5), x, 0.22, 0), IRON));
-    parts.push(part(at(new BoxGeometry(0.06, 0.5, 0.06), x, 0.65, -0.24), IRON));
+  const recline = -0.28; // radians the back leans away from the sitter
+  for (const x of [-0.82, 0.82]) {
+    parts.push(part(tilted(0.05, 0.42, 0.06, -0.08, x, 0.21, 0.2), IRON)); // front leg
+    parts.push(part(tilted(0.05, 0.44, 0.06, 0.12, x, 0.22, -0.2), IRON)); // rear leg
+    parts.push(part(tilted(0.05, 0.05, 0.5, 0.06, x, 0.41, 0), IRON)); // seat rail
+    parts.push(part(tilted(0.05, 0.5, 0.05, recline, x, 0.68, -0.29), IRON)); // back support
+    parts.push(part(tilted(0.06, 0.04, 0.5, 0, x, 0.66, 0.02), IRON)); // armrest
+    parts.push(part(tilted(0.04, 0.22, 0.04, 0, x, 0.54, 0.22), IRON)); // armrest post
   }
-  for (let k = 0; k < 4; k++) parts.push(part(at(new BoxGeometry(1.8, 0.035, 0.09), 0, 0.46, 0.18 - k * 0.12), WOOD));
-  for (let k = 0; k < 3; k++) parts.push(part(at(new BoxGeometry(1.8, 0.09, 0.03), 0, 0.6 + k * 0.12, -0.26), WOOD));
+  // Seat slats, front ones a touch higher, the front edge rounded down.
+  for (let k = 0; k < 5; k++) parts.push(part(tilted(1.76, 0.032, 0.075, 0.06, 0, 0.455 - k * 0.006, 0.2 - k * 0.095), WOOD));
+  parts.push(part(tilted(1.76, 0.03, 0.05, 0.7, 0, 0.44, 0.26), WOOD));
+  // Back slats, following the recline.
+  for (let k = 0; k < 3; k++) {
+    const h = 0.58 + k * 0.13;
+    parts.push(part(tilted(1.76, 0.085, 0.028, recline, 0, h, -0.235 - (h - 0.58) * Math.tan(-recline)), WOOD));
+  }
   return merge(parts);
+}
+
+const BIN_WHITE = new Color('#ecebe6');
+const BIN_STEEL = new Color('#7d8185');
+
+/** The Boulevard's drum bin: a white barrel under a steel lid with a round opening. */
+function drumBin(): BufferGeometry {
+  const profile = [
+    [0.0, 0.0],
+    [0.22, 0.0],
+    [0.27, 0.06],
+    [0.3, 0.3],
+    [0.3, 0.5],
+    [0.27, 0.78],
+    [0.24, 0.84],
+  ].map(([r, y]) => new Vector2(r, y));
+  const body = new LatheGeometry(profile, 14);
+  return merge([
+    part(body, BIN_WHITE),
+    part(at(new CylinderGeometry(0.245, 0.245, 0.03, 14, 1, true), 0, 0.855, 0), BIN_STEEL),
+    part(at(new CylinderGeometry(0.245, 0.245, 0.012, 14), 0, 0.845, 0), BIN_STEEL),
+    part(at(new CylinderGeometry(0.11, 0.11, 0.01, 10), 0, 0.853, 0), new Color('#141516')),
+  ]);
 }
 
 /** Props are lit like everything else, and their lamp glass glows warm after dark. */
@@ -298,7 +346,7 @@ interface Chunk {
 const chunks: Chunk[] = [];
 const nightOnly: Points[] = []; // far lights, skipped by day
 
-/** Street lamps (their light is baked into the lamp map), benches and fountains. */
+/** Street lamps (their light is baked into the lamp map), benches, the Boulevard's bins, and fountains. */
 export function createStreetFurniture(props: PropsData, terrain: Terrain): Group {
   const group = new Group();
   group.name = 'street-furniture';
@@ -306,13 +354,15 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
   const material = propMaterial();
   const models = [classicLamp(), modernLamp()];
   const benchModel = bench();
+  const binModel = drumBin();
 
-  type Item = { x: number; z: number; heading: number; kind: number };
-  const buckets = new Map<string, { lamps: Item[][]; benches: Item[] }>();
+  // y, when given, is the height to stand at (the Boulevard's walkway is out over the water).
+  type Item = { x: number; z: number; heading: number; kind: number; y?: number };
+  const buckets = new Map<string, { lamps: Item[][]; benches: Item[]; bins: Item[] }>();
   const bucket = (x: number, z: number) => {
     const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     let b = buckets.get(key);
-    if (!b) buckets.set(key, (b = { lamps: [[], []], benches: [] }));
+    if (!b) buckets.set(key, (b = { lamps: [[], []], benches: [], bins: [] }));
     return b;
   };
   const L = props.lamps;
@@ -327,6 +377,10 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     const z = B[i + 1] * s;
     bucket(x, z).benches.push({ x, z, heading: B[i + 2], kind: 0 });
   }
+  for (const item of promenadeFurniture()) {
+    const b = bucket(item.x, item.z);
+    (item.kind === 0 ? b.benches : b.bins).push(item);
+  }
 
   const m = new Matrix4();
   const q = new Quaternion();
@@ -336,7 +390,7 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
   // Headings turn the models' +Z toward the road (or path).
   const place = (item: Item, lift: number, scale = one) => {
     q.setFromAxisAngle(up, (item.heading * Math.PI) / 180);
-    pos.set(item.x, terrain.heightAt(item.x, item.z) + lift, item.z);
+    pos.set(item.x, (item.y ?? terrain.heightAt(item.x, item.z)) + lift, item.z);
     return m.compose(pos, q, scale);
   };
   const allLamps: Item[] = [];
@@ -351,9 +405,14 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
       chunk.meshes.push(mesh);
       allLamps.push(...list);
     });
-    if (b.benches.length) {
-      const mesh = new InstancedMesh(benchModel, material, b.benches.length);
-      b.benches.forEach((item, k) => mesh.setMatrixAt(k, place(item, 0)));
+    for (const [list, model, name] of [
+      [b.benches, benchModel, 'benches'],
+      [b.bins, binModel, 'bins'],
+    ] as const) {
+      if (!list.length) continue;
+      const mesh = new InstancedMesh(model, material, list.length);
+      mesh.name = name;
+      list.forEach((item, k) => mesh.setMatrixAt(k, place(item, 0)));
       mesh.castShadow = true;
       chunk.meshes.push(mesh);
     }

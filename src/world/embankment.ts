@@ -102,6 +102,27 @@ const RAILS = [0.48, 0.67, 0.86]; // heights above the walkway
 const STONE_COLOR = 0xd8d1c2;
 const STEEL_COLOR = 0x9ea3a7;
 
+// Benches along the walkway, backs to the last step and facing the sea, with
+// a drum bin beside every other one.
+const SEAT_OUT = 1.05; // from the walkway's inner edge to the bench's center
+const SEAT_SPACING = PIER.spacing * 2;
+const BIN_OFFSET = 1.4; // along the walkway from its bench
+
+/** A bench (kind 0) or bin (kind 1) on the Boulevard's walkway; the heading (degrees) turns its +Z to the sea. */
+export interface PromenadeItem {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  kind: 0 | 1;
+}
+const promenadeItems: PromenadeItem[] = [];
+
+/** The benches and bins placed along the terraces (filled when the shore is built). */
+export function promenadeFurniture(): readonly PromenadeItem[] {
+  return promenadeItems;
+}
+
 /**
  * The promenade's edge along the shore near the center. Shore pieces arrive
  * in ring order with the land on their left; they are gathered into runs and
@@ -287,6 +308,7 @@ export class ShoreRailing {
       let rocks = this.rocks.get(key);
       if (!rocks) this.rocks.set(key, (rocks = []));
       this.balustradeSegment(at(k, [out + WALKWAY - BALUSTRADE_SETBACK, () => WALKWAY_HEIGHT]), at(k + 1, [out + WALKWAY - BALUSTRADE_SETBACK, () => WALKWAY_HEIGHT]), key, k === 0);
+      this.seats(at(k, [out + SEAT_OUT, () => WALKWAY_HEIGHT]), at(k + 1, [out + SEAT_OUT, () => WALKWAY_HEIGHT]), sn, k === 0);
       for (let d = 0; d < len; d += ROCK_SPACING) {
         const f = d / len;
         const h = hash2(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f);
@@ -299,6 +321,34 @@ export class ShoreRailing {
   }
 
   private runDistance = 0; // along the current run's balustrade
+  private seatDistance = 0; // along the current run's line of benches
+  private seatCount = 0;
+
+  /** Benches (and bins) along the walkway from a to b, facing the sea (sn, the seaward normal). */
+  private seats(a: number[], b: number[], sn: [number, number], first: boolean): void {
+    const [ax, y, az] = a;
+    const [bx, , bz] = b;
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1e-4) return;
+    if (first) {
+      this.seatDistance = 0;
+      this.seatCount = 0;
+    }
+    const heading = (Math.atan2(sn[0], sn[1]) * 180) / Math.PI;
+    const ux = (bx - ax) / len;
+    const uz = (bz - az) / len;
+    // The first bench sits half a spacing in, between two piers.
+    const s0 = this.seatDistance;
+    for (let n = Math.ceil((s0 - SEAT_SPACING * 0.75) / SEAT_SPACING - 1e-6); (n + 0.75) * SEAT_SPACING < s0 + len; n++) {
+      const d = (n + 0.75) * SEAT_SPACING - s0;
+      if (d < 0) continue;
+      const x = ax + ux * d;
+      const z = az + uz * d;
+      promenadeItems.push({ x, y, z, heading, kind: 0 });
+      if (this.seatCount++ % 2 === 0) promenadeItems.push({ x: x + ux * BIN_OFFSET, y, z: z + uz * BIN_OFFSET, heading, kind: 1 });
+    }
+    this.seatDistance = s0 + len;
+  }
 
   /** One stretch of the sea balustrade, from a to b on top of the walkway (y is the walkway's height). */
   private balustradeSegment(a: number[], b: number[], key: string, first: boolean): void {

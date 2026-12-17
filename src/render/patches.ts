@@ -132,3 +132,30 @@ export function addFloodlight(material: Material, strength = 0.42, falloff = 9):
     );
   });
 }
+
+/**
+ * The scene's environment map is dimmed to serve as ambient light, which
+ * leaves glossy things (car glass, clearcoat, chrome) reflecting a sky a third
+ * as bright as the one overhead, so they read as flat plastic. This scales
+ * the reflected sky back up toward its real brightness (relative strength 1 =
+ * as bright as the sky looks), leaving the diffuse ambient light alone.
+ */
+export function addSkyReflection(material: Material, strength: number): void {
+  patchMaterial(material, `sky-reflection-${strength}`, (shader) => {
+    const find = '#include <lights_fragment_end>';
+    if (!shader.fragmentShader.includes(find)) throw new Error(`Shader chunk ${find} not found`);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      find,
+      /* glsl */ `#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+{
+	float skyGain = clamp( ${strength.toFixed(2)} / max( envMapIntensity, 1e-3 ), 1.0, 3.0 );
+	radiance *= skyGain;
+	#ifdef USE_CLEARCOAT
+		clearcoatRadiance *= skyGain;
+	#endif
+}
+#endif
+${find}`,
+    );
+  });
+}

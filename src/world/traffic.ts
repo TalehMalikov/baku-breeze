@@ -15,10 +15,10 @@ import {
   type Material,
 } from 'three';
 import { laneCount, type CityData } from '../data/cityData';
-import { createTrafficCarGeometry } from '../player/models/car';
+import { createTrafficCarGeometry, type BodyStyle } from '../player/models/car';
 import { InstanceRing } from '../render/instanceRing';
 import { addLampLight } from '../render/lampLight';
-import { cityLightUniforms, patchMaterial } from '../render/patches';
+import { addSkyReflection, cityLightUniforms, patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
 import type { Terrain } from './terrain';
@@ -54,7 +54,7 @@ const BRAKE = 2.6;
 const MIN_GAP = 2.2;
 const HEADWAY = 1.3;
 
-/** Baku's car colors: lots of white, black and silver, some dark blue, red and beige, and the odd aubergine London-style cab. */
+/** Baku's car colors: lots of white, black and silver, some dark blue, red and beige. */
 const PALETTE: [string, number][] = [
   ['#e9eaeb', 26],
   ['#101113', 16],
@@ -64,8 +64,15 @@ const PALETTE: [string, number][] = [
   ['#7d1317', 5],
   ['#c9b99a', 5],
   ['#2b3a2c', 2],
-  ['#4a2a4f', 4],
 ];
+/** Body styles and their shares: sedans, many big SUVs, compact hatchbacks, and the aubergine London-style cabs. */
+const STYLES: { style: BodyStyle; share: number }[] = [
+  { style: 'sedan', share: 0.5 },
+  { style: 'suv', share: 0.27 },
+  { style: 'hatch', share: 0.16 },
+  { style: 'cab', share: 0.07 },
+];
+const CAB_COLOR = new Color('#3f2244');
 
 interface Car {
   lane: number;
@@ -78,6 +85,7 @@ interface Car {
   claimed: number;
   claimLane: number;
   wait: number;
+  style: number; // index into STYLES
   color: Color;
   x: number;
   z: number;
@@ -120,19 +128,28 @@ function untinted(material: Material): Material {
 }
 
 function createMaterials(): Material[] {
-  const paint = new MeshPhysicalMaterial({ color: '#ffffff', metalness: 0.25, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06 });
+  const paint = new MeshPhysicalMaterial({ color: '#ffffff', metalness: 0.2, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.05 });
   const glass = new MeshPhysicalMaterial({ color: '#0b1015', metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03 });
   const trim = new MeshStandardMaterial({ color: '#141516', roughness: 0.6 });
   const lens = new MeshStandardMaterial({ color: '#22272d', metalness: 0.6, roughness: 0.15, emissive: '#fff1d6', emissiveIntensity: 1 });
   nightGlow(lens, 0, 2.2);
-  const tail = new MeshStandardMaterial({ color: '#5e0a0a', emissive: '#c4120e', emissiveIntensity: 1, roughness: 0.15 });
-  nightGlow(tail, 0.6, 2.2);
-  const chrome = new MeshStandardMaterial({ color: '#c9cdd1', metalness: 1, roughness: 0.2 });
+  // Deep red: brighter, tone mapping washes it out to salmon.
+  const tail = new MeshStandardMaterial({ color: '#5e0a0a', emissive: '#b00804', emissiveIntensity: 1, roughness: 0.15 });
+  nightGlow(tail, 0.6, 1.4);
+  const chrome = new MeshStandardMaterial({ color: '#b9bdc2', metalness: 1, roughness: 0.24 });
+  addSkyReflection(paint, 0.7);
+  addSkyReflection(glass, 0.9);
+  addSkyReflection(chrome, 0.75);
   const plate = new MeshStandardMaterial({ color: '#e6e6e0', roughness: 0.5 });
   const lamp = new MeshStandardMaterial({ color: '#ffffff', emissive: '#fff6e6', emissiveIntensity: 1, roughness: 0.2 });
   nightGlow(lamp, 1.6, 4);
   for (const m of [paint, trim, plate]) addLampLight(m, { perVertex: true, strength: 0.8 });
   return [paint, ...[glass, trim, lens, tail, chrome, plate, lamp].map(untinted)];
+}
+
+function pickStyle(rand: number): number {
+  for (let i = 0; i < STYLES.length; i++) if ((rand -= STYLES[i].share) <= 0) return i;
+  return 0;
 }
 
 function pickColor(rand: number): Color {
@@ -192,9 +209,9 @@ export class Traffic {
   /** Per lane: start direction x, z, end direction x, z. */
   private readonly dirs: Float32Array;
   private readonly cars: Car[] = [];
-  private readonly mid: CarLayer;
-  private readonly low: CarLayer;
-  private readonly far: CarLayer;
+  private readonly mid: CarLayer[]; // per body style
+  private readonly low: CarLayer[];
+  private readonly far: CarLayer; // too far for the style to show
 
   // Per-lane chains of the cars on it, rebuilt every frame.
   private readonly head: Int32Array;
@@ -242,10 +259,10 @@ export class Traffic {
     this.holdSince = new Float32Array(nodes);
 
     const materials = createMaterials();
-    this.mid = new CarLayer(createTrafficCarGeometry('mid'), materials, 'traffic-near', true);
-    this.low = new CarLayer(createTrafficCarGeometry('low'), materials, 'traffic-middle', false);
+    this.mid = STYLES.map(({ style }) => new CarLayer(createTrafficCarGeometry('mid', style), materials, `traffic-near-${style}`, true));
+    this.low = STYLES.map(({ style }) => new CarLayer(createTrafficCarGeometry('low', style), materials, `traffic-middle-${style}`, false));
     this.far = new CarLayer(createTrafficCarGeometry('far'), materials, 'traffic-far', false);
-    this.group.add(this.mid.mesh, this.low.mesh, this.far.mesh);
+    this.group.add(...this.mid.map((l) => l.mesh), ...this.low.map((l) => l.mesh), this.far.mesh);
     this.group.name = 'traffic';
   }
 
@@ -395,9 +412,10 @@ export class Traffic {
     if (!this.cars.length) {
       this.refreshSpawnLanes(cx, cz, 0, SPAWN_MAX);
       for (let i = 0; i < COUNT; i++) {
+        const style = pickStyle(Math.random());
         const car: Car = {
           lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: 0.85 + Math.random() * 0.25, next: -1, claimed: -1, claimLane: -1, wait: 0,
-          color: pickColor(Math.random()), x: 0, z: 0, y: 0, heading: 0, pitch: 0,
+          style, color: STYLES[style].style === 'cab' ? CAB_COLOR : pickColor(Math.random()), x: 0, z: 0, y: 0, heading: 0, pitch: 0,
         };
         this.cars.push(car);
         if (!this.place(car)) car.lane = -1;
@@ -541,10 +559,10 @@ export class Traffic {
       this.quat.setFromEuler(this.euler);
       this.pos.set(car.x, car.y, car.z);
       this.matrix.compose(this.pos, this.quat, this.one);
-      (d < near ? this.mid : d < middle ? this.low : this.far).add(this.matrix, car.color);
+      (d < near ? this.mid[car.style] : d < middle ? this.low[car.style] : this.far).add(this.matrix, car.color);
     }
-    this.mid.finish();
-    this.low.finish();
+    for (const layer of this.mid) layer.finish();
+    for (const layer of this.low) layer.finish();
     this.far.finish();
   }
 }

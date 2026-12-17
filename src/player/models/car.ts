@@ -13,6 +13,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   Object3D,
+  RingGeometry,
   SRGBColorSpace,
   Shape,
   ShapeUtils,
@@ -23,6 +24,7 @@ import {
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mat, part, type VehicleModel } from './kit';
+import { addSkyReflection } from '../../render/patches';
 
 /**
  * A modern four-door sedan, lofted from cross-sections along its length so the
@@ -32,19 +34,132 @@ import { mat, part, type VehicleModel } from './kit';
  * crisp edges without textures.
  */
 
-const ZF = -2.27; // nose
-const ZR = 2.27; // tail
-const W = 0.9; // half width at the doors
-const END_R = 0.07; // rounding of the nose and tail faces
-const WHEEL_Z = 1.35;
-const WHEEL_X = 0.8;
-const WHEEL_R = 0.34;
+/** The shape of one body style: the sedan below, and SUVs, hatchbacks and cabs for traffic. */
+export interface BodySpec {
+  zf: number; // nose
+  zr: number; // tail
+  w: number; // half width at the doors
+  endR: number; // rounding of the nose and tail faces
+  wheelF: number; // front axle (z)
+  wheelR: number; // rear axle (z)
+  wheelX: number;
+  wheelRad: number;
+  lift: number; // ride height and beltline above the sedan's
+  tumble: number; // how far the glasshouse leans in
+  roofline: [number, number][]; // side silhouette (z, top of the body)
+  creases: number[]; // z of the roofline's creases, kept as stations
+  windshield: [number, number]; // z ranges of glass on the roof strip
+  backlight: [number, number];
+  windows: [number, number][]; // side windows front to back; the pillars between them are blacked out
+  doorGaps: number[];
+  tailY: number; // middle of the tail lamps
+  cladding?: number; // unpainted plastic along the sills and arches up to this height
+  rails?: boolean; // roof rails
+}
 
-// Side silhouette (z, top of the body): hood, windshield, roof, rear window, trunk.
-const ROOFLINE: [number, number][] = [
-  [-2.27, 0.67], [-2.12, 0.765], [-1.5, 0.85], [-0.92, 0.93], [-0.76, 0.975], [-0.1, 1.4],
-  [0.2, 1.445], [0.6, 1.45], [0.95, 1.42], [1.55, 1.04], [1.75, 1.02], [2.15, 1.0], [2.27, 0.93],
-];
+const SEDAN: BodySpec = {
+  zf: -2.27,
+  zr: 2.27,
+  w: 0.9,
+  endR: 0.07,
+  wheelF: -1.35,
+  wheelR: 1.35,
+  wheelX: 0.8,
+  wheelRad: 0.34,
+  lift: 0,
+  tumble: 0.26,
+  // Hood, windshield, roof, rear window, trunk.
+  roofline: [
+    [-2.27, 0.67], [-2.12, 0.765], [-1.5, 0.85], [-0.92, 0.93], [-0.76, 0.975], [-0.1, 1.4],
+    [0.2, 1.445], [0.6, 1.45], [0.95, 1.42], [1.55, 1.04], [1.75, 1.02], [2.15, 1.0], [2.27, 0.93],
+  ],
+  creases: [-0.76, -0.1, 0.95, 1.55],
+  windshield: [-0.74, -0.12],
+  backlight: [0.97, 1.52],
+  windows: [[-0.58, 0.27], [0.39, 1.22]],
+  doorGaps: [-0.6, 0.33, 1.27],
+  tailY: 0.835,
+};
+
+/** Traffic body styles: Baku's streets are full of SUVs, compact hatchbacks and aubergine London-style cabs besides sedans. */
+export const BODY_STYLES = {
+  sedan: SEDAN,
+  // A big body-on-frame SUV: tall, square-shouldered, upright tailgate.
+  suv: {
+    zf: -2.4,
+    zr: 2.38,
+    w: 0.95,
+    endR: 0.08,
+    wheelF: -1.42,
+    wheelR: 1.4,
+    wheelX: 0.83,
+    wheelRad: 0.38,
+    lift: 0.14,
+    tumble: 0.12,
+    roofline: [
+      [-2.4, 0.86], [-2.27, 0.99], [-1.7, 1.08], [-1.08, 1.15], [-0.92, 1.19], [-0.22, 1.74],
+      [0.15, 1.8], [1.4, 1.8], [2.12, 1.77], [2.3, 1.3], [2.38, 1.08],
+    ],
+    creases: [-0.92, -0.22, 2.12, 2.3],
+    windshield: [-0.9, -0.24],
+    backlight: [2.14, 2.29],
+    windows: [[-0.82, 0.3], [0.4, 1.35], [1.45, 2.0]],
+    doorGaps: [-0.84, 0.35, 1.38],
+    tailY: 1.0,
+    cladding: 0.6,
+    rails: true,
+  },
+  // A compact five-door hatchback.
+  hatch: {
+    zf: -2.02,
+    zr: 2.02,
+    w: 0.86,
+    endR: 0.07,
+    wheelF: -1.24,
+    wheelR: 1.26,
+    wheelX: 0.76,
+    wheelRad: 0.31,
+    lift: 0.03,
+    tumble: 0.22,
+    roofline: [
+      [-2.02, 0.69], [-1.9, 0.79], [-1.35, 0.87], [-0.85, 0.94], [-0.7, 0.98], [-0.05, 1.44],
+      [0.3, 1.48], [1.15, 1.47], [1.62, 1.4], [1.92, 1.06], [2.02, 0.95],
+    ],
+    creases: [-0.7, -0.05, 1.62, 1.92],
+    windshield: [-0.68, -0.07],
+    backlight: [1.64, 1.9],
+    windows: [[-0.6, 0.3], [0.4, 1.25], [1.32, 1.58]],
+    doorGaps: [-0.62, 0.35, 1.3],
+    tailY: 0.9,
+  },
+  // The tall, upright London-style cab Baku runs as its taxi.
+  cab: {
+    zf: -2.29,
+    zr: 2.29,
+    w: 0.88,
+    endR: 0.1,
+    wheelF: -1.44,
+    wheelR: 1.44,
+    wheelX: 0.77,
+    wheelRad: 0.33,
+    lift: 0.07,
+    tumble: 0.1,
+    roofline: [
+      [-2.29, 0.78], [-2.15, 0.92], [-1.6, 1.0], [-1.12, 1.06], [-0.98, 1.1], [-0.55, 1.76],
+      [-0.3, 1.81], [1.6, 1.81], [2.02, 1.74], [2.22, 1.36], [2.29, 1.12],
+    ],
+    creases: [-0.98, -0.55, 2.02, 2.22],
+    windshield: [-0.96, -0.57],
+    backlight: [2.04, 2.21],
+    windows: [[-0.85, -0.05], [0.1, 1.15], [1.25, 1.9]],
+    doorGaps: [-0.9, 0.0, 1.2],
+    tailY: 0.95,
+  },
+} satisfies Record<string, BodySpec>;
+export type BodyStyle = keyof typeof BODY_STYLES;
+
+/** The body being built. Module-private and only swapped for the duration of a synchronous build. */
+let S: BodySpec = SEDAN;
 
 const smoothstep = (a: number, b: number, x: number): number => {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
@@ -66,33 +181,37 @@ function table(points: [number, number][], z: number): number {
 /** The roofline, lightly smoothed so the creases are soft but still read. */
 function topY(z: number): number {
   let s = 0;
-  for (let k = -2; k <= 2; k++) s += table(ROOFLINE, Math.min(Math.max(z + k * 0.035, ZF), ZR));
+  for (let k = -2; k <= 2; k++) s += table(S.roofline, Math.min(Math.max(z + k * 0.035, S.zf), S.zr));
   return s / 5;
 }
 
 /** Underside: bumpers lift toward the ends, and the wheel arches cut up into the sides. */
 function bottomY(z: number): number {
-  let y = 0.22 + 0.08 * smoothstep(1.85, 2.27, -z) + 0.12 * smoothstep(1.8, 2.27, z);
-  for (const zc of [-WHEEL_Z, WHEEL_Z]) {
-    const d = Math.abs(z - zc) / 0.44;
-    if (d < 1) y = Math.max(y, 0.22 + 0.54 * Math.sqrt(1 - d * d));
+  const base = 0.22 + S.lift;
+  let y = base + 0.08 * smoothstep(-S.zf - 0.42, -S.zf, -z) + 0.12 * smoothstep(S.zr - 0.47, S.zr, z);
+  const archTop = 2 * S.wheelRad + 0.08 + S.lift * 0.5;
+  for (const zc of [S.wheelF, S.wheelR]) {
+    const d = Math.abs(z - zc) / (S.wheelRad + 0.1);
+    if (d < 1) y = Math.max(y, base + (archTop - base) * Math.sqrt(1 - d * d));
   }
   return y;
 }
 
-const beltY = (z: number): number => 0.965 + 0.05 * smoothstep(-0.8, 1.6, z);
+const beltY = (z: number): number => 0.965 + S.lift + 0.05 * smoothstep(-0.8, 1.6, z);
+/** How far along from the middle toward the nose (z < 0) or tail, 0 to 1. */
+const endward = (z: number): number => (z < 0 ? z / S.zf : z / S.zr);
 /** Plan view: the body narrows toward the nose and tail. */
 const halfWidth = (z: number): number => {
-  const e = smoothstep(1.45, 2.27, Math.abs(z));
-  return W * (1 - 0.1 * e * e);
+  const e = smoothstep(0.64, 1, endward(z));
+  return S.w * (1 - 0.1 * e * e);
 };
 /** Below the belt the doors bulge out a little around y = 0.6. */
 const sideX = (y: number, w: number): number => {
-  const t = (y - 0.6) / 0.42;
+  const t = (y - 0.6 - S.lift) / 0.42;
   return w * (0.955 + 0.045 * Math.max(0, 1 - t * t));
 };
 /** The nose and tail curve back at the corners (plan view). */
-const bow = (x: number): number => 0.16 * (x / W) ** 2;
+const bow = (x: number): number => 0.16 * (x / S.w) ** 2;
 
 // Labels of the cross-section strips, from the underside to the roof's middle.
 const BOTTOM = 0, ROCKER = 1, LOWER = 2, BELT = 3, UPPER = 4, CORNER = 5, TOP = 6, END = 7;
@@ -133,7 +252,7 @@ function halfSection(z: number): Half {
   push(sideX(yLowTop, w), yLowTop, BELT);
   // The glasshouse leans in (tumblehome) above the belt.
   const hasUpper = ys > belt;
-  const xUp = (py: number): number => w * (0.955 - (0.26 * (py - belt)) / 0.45);
+  const xUp = (py: number): number => w * (0.955 - (S.tumble * (py - belt)) / 0.45);
   const yU0 = Math.min(belt + 0.025, ys);
   for (let k = 0; k < 5; k++) {
     if (hasUpper) {
@@ -229,29 +348,29 @@ function inset(r: number[], d: number): number[] {
 
 // Material slots of the body.
 const PAINT = 0, GLASS = 1, TRIM = 2, HEAD = 3, TAIL = 4, CHROME = 5;
-const DOOR_GAPS = [-0.6, 0.33, 1.27];
-const FRONT_WINDOW: [number, number] = [-0.58, 0.27];
-const REAR_WINDOW: [number, number] = [0.39, 1.22];
 
 function zoneOf(label: number, zc: number, yc: number, xc: number): number {
   const side = label === LOWER || label === BELT || label === CORNER;
-  if (side && zc < ZF + 0.32 && yc > 0.57 && yc < 0.68 && xc > 0.42) return HEAD;
-  if (side && zc > ZR - 0.2 && yc > 0.77 && yc < 0.9 && xc > 0.36) return TAIL;
+  if (side && zc < S.zf + 0.32 && yc > 0.57 + S.lift && yc < 0.68 + S.lift && xc > 0.47 * S.w) return HEAD;
+  if (side && zc > S.zr - 0.2 && Math.abs(yc - S.tailY) < 0.065 && xc > 0.4 * S.w) return TAIL;
+  const win = S.windows;
+  const first = win[0][0];
+  const last = win[win.length - 1][1];
   switch (label) {
     case BOTTOM:
     case ROCKER:
       return TRIM;
     case LOWER:
-      return DOOR_GAPS.some((g) => Math.abs(zc - g) < 0.007) && yc > 0.3 && yc < 0.97 ? TRIM : PAINT;
+      if (yc < (S.cladding ?? 0)) return TRIM;
+      return S.doorGaps.some((g) => Math.abs(zc - g) < 0.007) && yc > 0.3 + S.lift && yc < 0.97 + S.lift ? TRIM : PAINT;
     case BELT:
-      return zc > FRONT_WINDOW[0] - 0.04 && zc < REAR_WINDOW[1] + 0.04 ? CHROME : PAINT;
+      return zc > first - 0.04 && zc < last + 0.04 ? CHROME : PAINT;
     case UPPER:
-      if (zc > FRONT_WINDOW[1] && zc < REAR_WINDOW[0]) return TRIM; // B-pillar
-      if ((zc > FRONT_WINDOW[0] && zc < FRONT_WINDOW[1]) || (zc > REAR_WINDOW[0] && zc < REAR_WINDOW[1])) return GLASS;
-      return PAINT;
+      if (win.some(([a, b]) => zc > a && zc < b)) return GLASS;
+      return zc > first && zc < last ? TRIM : PAINT; // pillars between the windows
     case TOP:
-      if (zc > -0.74 && zc < -0.12) return GLASS; // windshield
-      if (zc > 0.97 && zc < 1.52) return GLASS; // rear window
+      if (zc > S.windshield[0] && zc < S.windshield[1]) return GLASS;
+      if (zc > S.backlight[0] && zc < S.backlight[1]) return GLASS;
       return PAINT;
     default:
       return PAINT;
@@ -262,22 +381,22 @@ function stationList(o: ShellOptions): { z: number; base: number; d: number }[] 
   const list: { z: number; base: number; d: number }[] = [];
   for (let k = 0; k <= o.ends; k++) {
     const phi = (Math.PI / 2) * (1 - k / o.ends);
-    list.push({ z: ZF + END_R - END_R * Math.sin(phi), base: ZF + END_R, d: END_R - END_R * Math.cos(phi) });
+    list.push({ z: S.zf + S.endR - S.endR * Math.sin(phi), base: S.zf + S.endR, d: S.endR - S.endR * Math.cos(phi) });
   }
-  const keys = [-0.76, -0.1, 0.95, 1.55, ...FRONT_WINDOW, ...REAR_WINDOW, -0.74, -0.12, 0.97, 1.52];
-  if (o.gaps) for (const g of DOOR_GAPS) keys.push(g - 0.006, g + 0.006);
-  for (const zc of [-WHEEL_Z, WHEEL_Z]) for (let k = -o.archSteps; k <= o.archSteps; k++) keys.push(zc + (k / o.archSteps) * 0.46);
-  for (let z = ZF + END_R + o.step; z < ZR - END_R - 0.02; z += o.step) keys.push(z);
+  const keys = [...S.creases, ...S.windows.flat(), ...S.windshield, ...S.backlight];
+  if (o.gaps) for (const g of S.doorGaps) keys.push(g - 0.006, g + 0.006);
+  for (const zc of [S.wheelF, S.wheelR]) for (let k = -o.archSteps; k <= o.archSteps; k++) keys.push(zc + (k / o.archSteps) * (S.wheelRad + 0.12));
+  for (let z = S.zf + S.endR + o.step; z < S.zr - S.endR - 0.02; z += o.step) keys.push(z);
   keys.sort((a, b) => a - b);
-  let last = ZF + END_R;
+  let last = S.zf + S.endR;
   for (const z of keys) {
-    if (z <= ZF + END_R + 0.004 || z >= ZR - END_R - 0.004 || z - last < 0.004) continue;
+    if (z <= S.zf + S.endR + 0.004 || z >= S.zr - S.endR - 0.004 || z - last < 0.004) continue;
     list.push({ z, base: z, d: 0 });
     last = z;
   }
   for (let k = 0; k <= o.ends; k++) {
     const phi = (Math.PI / 2) * (k / o.ends);
-    list.push({ z: ZR - END_R + END_R * Math.sin(phi), base: ZR - END_R, d: END_R - END_R * Math.cos(phi) });
+    list.push({ z: S.zr - S.endR + S.endR * Math.sin(phi), base: S.zr - S.endR, d: S.endR - S.endR * Math.cos(phi) });
   }
   return list;
 }
@@ -296,7 +415,7 @@ function buildBody(o: ShellOptions = HIGH): { body: BufferGeometry; front: numbe
     const r = inset(ring(h), s.d);
     N = r.length / 2;
     // Front: corners pulled back (+z); rear: corners pulled forward (-z).
-    const e = smoothstep(1.55, 2.27, Math.abs(s.base)) * Math.sign(s.base);
+    const e = smoothstep(0.68, 1, endward(s.base)) * Math.sign(s.base);
     const ring3: number[] = [];
     for (let j = 0; j < N; j++) ring3.push(r[j * 2], r[j * 2 + 1], s.z - bow(r[j * 2]) * e);
     pos.push(...ring3);
@@ -399,13 +518,13 @@ function plateTexture(): CanvasTexture {
 
 /** A thin box laid on the curved nose or tail, split so it follows the curve (geometry in car space). */
 function stripGeometries(width: number, height: number, depth: number, y: number, facing: 1 | -1, pieces = 1, x0 = 0): BufferGeometry[] {
-  const zEnd = facing < 0 ? ZF : ZR;
+  const zEnd = facing < 0 ? S.zf : S.zr;
   const pw = width / pieces;
   const out: BufferGeometry[] = [];
   for (let k = 0; k < pieces; k++) {
     const x = x0 - width / 2 + pw * (k + 0.5);
     const z = zEnd - facing * bow(x) + facing * (depth / 2 - 0.006);
-    out.push(new BoxGeometry(pw + 0.002, height, depth).rotateY(facing * Math.atan((0.32 * x) / (W * W))).translate(x, y, z));
+    out.push(new BoxGeometry(pw + 0.002, height, depth).rotateY(facing * Math.atan((0.32 * x) / (S.w * S.w))).translate(x, y, z));
   }
   return out;
 }
@@ -455,6 +574,10 @@ export function createCarModel(): VehicleModel {
   const disc = mat('#6f7276', 0.45, 0.7);
   const plate = new MeshStandardMaterial({ map: plateTexture(), roughness: 0.4 });
   const caliper = mat('#8e1b17', 0.5);
+  addSkyReflection(paint, 0.7);
+  addSkyReflection(glass, 0.9);
+  addSkyReflection(lens, 0.8);
+  for (const m of [chrome, rim]) addSkyReflection(m, 0.75);
 
   const root = new Group();
   const body = new Group();
@@ -488,7 +611,7 @@ export function createCarModel(): VehicleModel {
     // Projector lenses.
     for (const k of [0.5, 0.66]) {
       const x = sx * k;
-      const p = part(new CylinderGeometry(0.022, 0.022, 0.02, 16).rotateX(Math.PI / 2), chrome, x, 0.622, ZF + bow(x) - 0.012);
+      const p = part(new CylinderGeometry(0.022, 0.022, 0.02, 16).rotateX(Math.PI / 2), chrome, x, 0.622, S.zf + bow(x) - 0.012);
       body.add(p);
     }
   }
@@ -510,7 +633,7 @@ export function createCarModel(): VehicleModel {
     glassFace.scale.set(0.085, 0.048, 0.02);
     glassFace.rotation.x = -Math.PI / 2;
     body.add(glassFace);
-    for (const z of [-0.05, 0.92]) body.add(part(new BoxGeometry(0.02, 0.026, 0.13), chrome, sx * (sideX(0.9, W) + 0.006), 0.9, z));
+    for (const z of [-0.05, 0.92]) body.add(part(new BoxGeometry(0.02, 0.026, 0.13), chrome, sx * (sideX(0.9, S.w) + 0.006), 0.9, z));
   }
 
   // Inside, for the first-person view: dashboard, instrument glow, steering wheel.
@@ -535,9 +658,9 @@ export function createCarModel(): VehicleModel {
 
   const wheels: Object3D[] = [];
   const steering: Object3D[] = [];
-  for (const [x, z] of [[-WHEEL_X, -WHEEL_Z], [WHEEL_X, -WHEEL_Z], [-WHEEL_X, WHEEL_Z], [WHEEL_X, WHEEL_Z]] as const) {
+  for (const [x, z] of [[-S.wheelX, S.wheelF], [S.wheelX, S.wheelF], [-S.wheelX, S.wheelR], [S.wheelX, S.wheelR]] as const) {
     const pivot = new Group(); // steers
-    pivot.position.set(x, WHEEL_R, z);
+    pivot.position.set(x, S.wheelRad, z);
     const spin = new Group(); // spins
     const wheel = createWheel(tire, rim, dark, disc);
     if (x < 0) wheel.rotation.y = Math.PI; // outer face outward on the left too
@@ -572,24 +695,29 @@ function prism(profile: [number, number][], width: number): BufferGeometry {
 
 /** The distant car: body, glasshouse and roof as three prisms on four blocks, about 150 triangles. */
 function farCar(lists: BufferGeometry[][]): void {
-  const belt = ROOFLINE.slice(0, 5).concat(ROOFLINE.slice(9));
-  lists[PAINT].push(prism([...belt, [ZR, 0.3], [ZF, 0.3]], W * 1.96));
-  lists[GLASS].push(prism(ROOFLINE.slice(4, 10), W * 1.66));
-  lists[PAINT].push(prism([[-0.1, 1.385], [-0.1, 1.405], [0.2, 1.45], [0.6, 1.455], [0.95, 1.425], [0.95, 1.4]], W * 1.68));
-  for (const x of [-WHEEL_X, WHEEL_X]) {
-    for (const z of [-WHEEL_Z, WHEEL_Z]) lists[TRIM].push(new BoxGeometry(0.24, WHEEL_R * 1.8, WHEEL_R * 1.8).translate(x, WHEEL_R, z));
+  const belt = S.roofline.slice(0, 5).concat(S.roofline.slice(9));
+  lists[PAINT].push(prism([...belt, [S.zr, 0.3], [S.zf, 0.3]], S.w * 1.96));
+  lists[GLASS].push(prism(S.roofline.slice(4, 10), S.w * 1.66));
+  lists[PAINT].push(prism([[-0.1, 1.385], [-0.1, 1.405], [0.2, 1.45], [0.6, 1.455], [0.95, 1.425], [0.95, 1.4]], S.w * 1.68));
+  for (const x of [-S.wheelX, S.wheelX]) {
+    for (const z of [S.wheelF, S.wheelR]) lists[TRIM].push(new BoxGeometry(0.24, S.wheelRad * 1.8, S.wheelRad * 1.8).translate(x, S.wheelRad, z));
   }
   for (const sx of [-1, 1]) {
     // Oversized, so they still read as points of light from far away at night.
-    lists[LAMP].push(new BoxGeometry(0.36, 0.14, 0.06).translate(sx * 0.58, 0.64, ZF + 0.02));
-    lists[TAIL].push(new BoxGeometry(0.38, 0.14, 0.06).translate(sx * 0.56, 0.84, ZR - 0.02));
+    lists[LAMP].push(new BoxGeometry(0.36, 0.14, 0.06).translate(sx * 0.58, 0.64, S.zf + 0.02));
+    lists[TAIL].push(new BoxGeometry(0.38, 0.14, 0.06).translate(sx * 0.56, 0.84, S.zr - 0.02));
   }
 }
 
-export function createTrafficCarGeometry(detail: 'mid' | 'low' | 'far'): BufferGeometry {
+export function createTrafficCarGeometry(detail: 'mid' | 'low' | 'far', style: BodyStyle = 'sedan'): BufferGeometry {
   const lists: BufferGeometry[][] = TRAFFIC_SLOTS.map(() => []);
-  if (detail === 'far') farCar(lists);
-  else nearCar(lists, detail);
+  S = BODY_STYLES[style];
+  try {
+    if (detail === 'far') farCar(lists);
+    else nearCar(lists, detail, style);
+  } finally {
+    S = SEDAN;
+  }
   const merged = lists.map((list) => {
     const parts = list.map((g) => {
       const n = g.index ? g.toNonIndexed() : g;
@@ -610,7 +738,20 @@ export function createTrafficCarGeometry(detail: 'mid' | 'low' | 'far'): BufferG
   return geo;
 }
 
-function nearCar(lists: BufferGeometry[][], detail: 'mid' | 'low'): void {
+/** Alloy wheel face: a rim lip, five spokes and a hub on the tire's outer side (x sign sx). */
+function wheelFace(lists: BufferGeometry[][], sx: number, z: number): void {
+  const R = S.wheelRad;
+  const x = sx * (S.wheelX + 0.112);
+  const outward = (g: BufferGeometry): BufferGeometry => g.rotateY((sx * Math.PI) / 2).translate(x, R, z);
+  lists[CHROME].push(outward(new RingGeometry(R * 0.58, R * 0.67, 14)));
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    lists[CHROME].push(new BoxGeometry(0.018, R * 0.5, 0.05).translate(0, R * 0.31, 0).rotateX(a).translate(x - sx * 0.008, R, z));
+  }
+  lists[CHROME].push(new CylinderGeometry(R * 0.14, R * 0.14, 0.03, 8).rotateZ(Math.PI / 2).translate(x - sx * 0.006, R, z));
+}
+
+function nearCar(lists: BufferGeometry[][], detail: 'mid' | 'low', style: BodyStyle): void {
   const o = detail === 'mid' ? MID : LOW;
   const { body, front, rear } = buildBody(o);
   const index = body.getIndex()!;
@@ -626,26 +767,41 @@ function nearCar(lists: BufferGeometry[][], detail: 'mid' | 'low'): void {
   const strips = (slot: number, ...args: Parameters<typeof stripGeometries>): void => {
     lists[slot].push(...stripGeometries(...args));
   };
-  strips(TRIM, 0.86, 0.13, 0.03, 0.51, -1, 3);
-  strips(TRIM, 1.08, 0.08, 0.025, 0.335, -1, 3);
-  strips(TRIM, 1.2, 0.09, 0.03, 0.37, 1, 3);
+  // Nose and tail details sit at the same heights over the body's ride height, scaled to its width.
+  const k = S.w / 0.9;
+  const up = S.lift;
+  const tail = S.tailY;
+  strips(TRIM, 0.86 * k, 0.13, 0.03, 0.51 + up, -1, 3);
+  strips(TRIM, 1.08 * k, 0.08, 0.025, 0.335 + up, -1, 3);
+  strips(TRIM, 1.2 * k, 0.09, 0.03, 0.37 + up, 1, 3);
   for (const sx of [-1, 1]) {
-    strips(HEAD, 0.24, 0.05, 0.025, 0.612, -1, 1, sx * 0.58);
-    strips(LAMP, 0.22, 0.014, 0.032, 0.598, -1, 1, sx * 0.58);
-    strips(TAIL, 0.3, 0.07, 0.025, 0.79, 1, 1, sx * 0.56);
+    strips(HEAD, 0.24, 0.05, 0.025, 0.612 + up, -1, 1, sx * 0.58 * k);
+    strips(LAMP, 0.22, 0.014, 0.032, 0.598 + up, -1, 1, sx * 0.58 * k);
+    strips(TAIL, 0.3, 0.07, 0.025, tail - 0.045, 1, 1, sx * 0.56 * k);
   }
-  strips(TAIL, 1.3, 0.03, 0.02, 0.8, 1, 4);
-  strips(PLATE, 0.52, 0.112, 0.012, 0.4, -1);
-  strips(PLATE, 0.52, 0.112, 0.012, 0.6, 1);
+  strips(TAIL, 1.3 * k, 0.03, 0.02, tail - 0.035, 1, 4);
+  strips(PLATE, 0.52, 0.112, 0.012, 0.4 + up, -1);
+  strips(PLATE, 0.52, 0.112, 0.012, tail - 0.235, 1);
   const mid = detail === 'mid';
-  const sides = mid ? 12 : 6;
-  for (const x of [-WHEEL_X, WHEEL_X]) {
-    for (const z of [-WHEEL_Z, WHEEL_Z]) {
-      lists[TRIM].push(new CylinderGeometry(WHEEL_R, WHEEL_R, 0.22, sides).rotateZ(Math.PI / 2).translate(x, WHEEL_R, z));
-      if (mid) lists[CHROME].push(new CylinderGeometry(0.2, 0.2, 0.23, sides).rotateZ(Math.PI / 2).translate(x, WHEEL_R, z));
+  const sides = mid ? 14 : 6;
+  for (const x of [-S.wheelX, S.wheelX]) {
+    for (const z of [S.wheelF, S.wheelR]) {
+      lists[TRIM].push(new CylinderGeometry(S.wheelRad, S.wheelRad, 0.22, sides).rotateZ(Math.PI / 2).translate(x, S.wheelRad, z));
+      if (mid) wheelFace(lists, Math.sign(x), z);
     }
   }
   if (mid) {
-    for (const sx of [-1, 1]) lists[PAINT].push(new BoxGeometry(0.18, 0.1, 0.09).translate(sx * 0.95, 1.03, -0.56));
+    const zm = S.windows[0][0] + 0.02;
+    for (const sx of [-1, 1]) lists[PAINT].push(new BoxGeometry(0.15, 0.09, 0.07).translate(sx * (S.w + 0.035), beltY(zm) + 0.06, zm));
+  }
+  if (S.rails) {
+    const [z0, z1] = [S.windows[0][0] + 0.75, S.windows[S.windows.length - 1][1] - 0.05];
+    for (const sx of [-1, 1]) lists[TRIM].push(new BoxGeometry(0.04, 0.05, z1 - z0).translate(sx * 0.6 * S.w, topY((z0 + z1) / 2) + 0.035, (z0 + z1) / 2));
+  }
+  if (style === 'cab') {
+    // The roof sign.
+    const roof = topY(-0.2);
+    lists[PLATE].push(new BoxGeometry(0.46, 0.11, 0.15).translate(0, roof + 0.07, -0.2));
+    lists[TRIM].push(new BoxGeometry(0.5, 0.025, 0.18).translate(0, roof + 0.012, -0.2));
   }
 }

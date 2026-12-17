@@ -40,7 +40,7 @@ export interface Network {
  * given classes. Polylines are split where they share a point with another
  * kept road; the data pipeline keeps those junction points exact.
  */
-export function buildNetwork(data: CityData, classes: ReadonlySet<string>, respectOneway: boolean): Network {
+export function buildNetwork(data: Pick<CityData, 'roads' | 'roadClasses' | 'precision'>, classes: ReadonlySet<string>, respectOneway: boolean): Network {
   const s = 1 / data.precision;
   const keep = data.roads.filter(([cls]) => classes.has(data.roadClasses[cls]));
 

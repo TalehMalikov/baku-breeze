@@ -11,6 +11,7 @@ import {
   WebGLRenderer,
   type Mesh,
 } from 'three';
+import { loadBusStopsData, type BusStopsData } from './data/busStopsData';
 import { loadCityData } from './data/cityData';
 import { loadLandmarkData, type LandmarkData } from './data/landmarkData';
 import { loadPropsData, type PropsData } from './data/propsData';
@@ -38,6 +39,7 @@ import { updateSea } from './world/sea';
 import { createTrees, updateTrees } from './world/trees';
 import { updateBuildingDetail } from './world/buildings';
 import { Traffic } from './world/traffic';
+import { BusStops } from './world/busStops';
 import { Pedestrians } from './world/pedestrians';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
@@ -83,9 +85,10 @@ let data;
 let terrain;
 let landmarks: LandmarkData | null = null;
 let props: PropsData | null = null;
+let busStopsData: BusStopsData | null = null;
 try {
   const base = `${import.meta.env.BASE_URL}data/`;
-  const [cityData, terrainData, landmarkData, propsData] = await Promise.all([
+  const [cityData, terrainData, landmarkData, propsData, stopsData] = await Promise.all([
     loadCityData(`${base}area-a.json`),
     loadTerrainData(`${base}terrain-a.bin`),
     // The city still works without the landmarks; they fall back to plain boxes.
@@ -97,8 +100,13 @@ try {
       console.warn('Trees and street furniture unavailable:', err);
       return null;
     }),
+    loadBusStopsData(`${base}busStops.json`).catch((err: unknown) => {
+      console.warn('Bus stops unavailable:', err);
+      return null;
+    }),
   ]);
   props = propsData;
+  busStopsData = stopsData;
   data = cityData;
   landmarks = landmarkData;
   terrain = new Terrain(terrainData);
@@ -110,8 +118,11 @@ const city = createCity(data, terrain, landmarks);
 scene.add(city.group);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
 const traffic = new Traffic(data, terrain);
+const busStops = busStopsData ? new BusStops(busStopsData, terrain) : null;
+if (busStopsData) traffic.setStops(busStopsData);
 const pedestrians = new Pedestrians(data, terrain);
 scene.add(traffic.group, pedestrians.group);
+if (busStops) scene.add(busStops.group);
 hud.setStatus(null);
 
 const input = new Input(renderer.domElement);
@@ -150,7 +161,7 @@ new PlacesMenu((place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, 
 const viewLink = new ViewLink(player, () => timePanel.value);
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, pedestrians, farShadow, touch } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -183,6 +194,7 @@ renderer.setAnimationLoop((timestamp) => {
   updateLandmarks(timer.getElapsed());
   updateTrees(camera, altitude);
   traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);
+  busStops?.update(camera, altitude);
   pedestrians.update(dt, camera);
   updateStreetFurniture(camera, altitude, timer.getElapsed());
   updateSea(timer.getElapsed());

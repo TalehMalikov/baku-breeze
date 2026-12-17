@@ -1,7 +1,8 @@
 /**
  * Turns the raw downloads in data/raw/ into public/data/area-a.json (vector
  * data), public/data/props-a.json (trees and street furniture),
- * public/data/landmarks-a.json (landmark footprints) and
+ * public/data/busStops.json (bus stops), public/data/landmarks-a.json
+ * (landmark footprints) and
  * public/data/terrain-a.bin (heightfield).
  * Run on its own with `npm run data:process`.
  */
@@ -19,6 +20,7 @@ import { OLD_CITY_ID, processLandmarks } from './landmarks.ts';
 import { infillOldCity } from './infill.ts';
 import { classifyBuildings } from './styles.ts';
 import { processProps } from './props.ts';
+import { processBusStops } from './busStops.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
 
@@ -324,6 +326,13 @@ export async function processAll(): Promise<void> {
     const propsJson = JSON.stringify(props);
     await writeFile(propsFile, propsJson);
     console.log(`- wrote ${propsFile} (${(propsJson.length / 1024).toFixed(0)} KB)`);
+
+    // Bus stops keep clear of the trees, lamps and benches just placed.
+    const busStops = processBusStops(roads, roadClasses, raw, land, props, extraProps);
+    const busStopsFile = join(OUT_DIR, 'busStops.json');
+    const busStopsJson = JSON.stringify(busStops);
+    await writeFile(busStopsFile, busStopsJson);
+    console.log(`- wrote ${busStopsFile} (${(busStopsJson.length / 1024).toFixed(0)} KB)`);
   } else {
     console.warn('- no data/raw/props-a.json; run npm run data:fetch for trees and street furniture');
   }

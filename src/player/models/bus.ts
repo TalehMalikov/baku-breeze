@@ -16,15 +16,20 @@ const PAINT = 0, GLASS = 1, TRIM = 2, HEAD = 3, TAIL = 4, CHROME = 5, PLATE = 6,
 
 export const BUS_LENGTH = 12;
 const HW = 1.275; // half width
+export const BUS_WIDTH = HW * 2;
 const ZF = -BUS_LENGTH / 2;
 const ZR = BUS_LENGTH / 2;
 const FLOOR = 0.32; // underside of the body
 const ROOF = 3.0;
 const AXLES = [-3.3, 2.6];
+/** Meters from the bus's middle forward to its front axle, and back to its rear axle. */
+export const BUS_AXLES: readonly [number, number] = [-AXLES[0], AXLES[1]];
 const WHEEL = 0.5;
 const ARCH = 0.62;
 const BAND: [number, number] = [1.08, 2.72]; // the window band's bottom and top
 const DOORS: [number, number][] = [[-5.85, -4.65], [-0.65, 0.65], [3.6, 4.8]]; // on the right (+x)
+/** Meters from the bus's middle forward to its front door: it pulls up at a stop with that door at the pole. */
+export const BUS_FRONT_DOOR = -(DOORS[0][0] + DOORS[0][1]) / 2;
 
 /** The side silhouette (z, y), with wheel arches, pushed out across the full width. */
 function bodyShell(archSteps: number): BufferGeometry {
@@ -44,7 +49,8 @@ function bodyShell(archSteps: number): BufferGeometry {
     .translate(HW, 0, 0);
 }
 
-export function createTrafficBusGeometry(detail: 'mid' | 'low' | 'far'): BufferGeometry {
+/** `doorsOpen`: at a stop, the doors swung open (the near model only). */
+export function createTrafficBusGeometry(detail: 'mid' | 'low' | 'far', doorsOpen = false): BufferGeometry {
   const lists: BufferGeometry[][] = TRAFFIC_SLOTS.map(() => []);
   const box = (slot: number, w: number, h: number, d: number, x: number, y: number, z: number): void => {
     lists[slot].push(new BoxGeometry(w, h, d).translate(x, y, z));
@@ -82,7 +88,15 @@ export function createTrafficBusGeometry(detail: 'mid' | 'low' | 'far'): BufferG
   let z = ZF + 0.25;
   for (const [d0, d1] of DOORS) {
     if (d0 > z) side(CABIN, 1, z, d0 - 0.06, BAND[0], BAND[1]);
-    side(CABIN, 1, d0, d1, FLOOR + 0.12, BAND[1]); // door glass down to the step
+    if (doorsOpen && detail === 'mid') {
+      // The dark doorway, and the two leaves pushed out and slid aside, glass in a black frame.
+      side(TRIM, 1, d0, d1, FLOOR + 0.04, BAND[1], 0.004);
+      const w = (d1 - d0) / 2;
+      for (const zc of [Math.max(d0 - w / 2 + 0.08, ZF + 0.1 + w / 2), d1 + w / 2 - 0.08]) {
+        lists[CABIN].push(new BoxGeometry(0.03, BAND[1] - FLOOR - 0.12, w - 0.08).translate(HW + 0.13, (FLOOR + 0.12 + BAND[1]) / 2, zc));
+        lists[TRIM].push(new BoxGeometry(0.035, BAND[1] - FLOOR - 0.1, w).translate(HW + 0.125, (FLOOR + 0.12 + BAND[1]) / 2, zc));
+      }
+    } else side(CABIN, 1, d0, d1, FLOOR + 0.12, BAND[1]); // door glass down to the step
     z = d1 + 0.06;
   }
   side(CABIN, 1, z, ZR - 0.3, BAND[0], BAND[1]);

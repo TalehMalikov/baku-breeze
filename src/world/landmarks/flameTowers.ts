@@ -175,8 +175,18 @@ function buildTower(ring: V2[], height: number, base: number, groupCenter: V2): 
         ny = -ny;
         nz = -nz;
       }
-      const l = Math.hypot(nx, ny, nz) || 1;
-      normals.push(nx / l, ny / l, nz / l);
+      const l = Math.hypot(nx, ny, nz);
+      if (l < 1e-9) {
+        // The tip, where the ring has shrunk to a point and the surface has no
+        // tangents: carry on the normal of the row below. A zero normal here
+        // made the glass shader return NaN at the tip's pixel, which the bloom
+        // then smeared over the whole screen (the view flashed gray).
+        const i = normals.length - nc * 3;
+        if (i >= 0) normals.push(normals[i], normals[i + 1], normals[i + 2]);
+        else normals.push(0, 1, 0);
+      } else {
+        normals.push(nx / l, ny / l, nz / l);
+      }
       facade.push(c.col, y - base, cols, height);
     }
   }
@@ -292,11 +302,12 @@ function towerMaterial(): MeshStandardMaterial {
 		// floors the nearby blocks rise above the horizon, higher up they sink
 		// below it, and toward the bay (south-east) the ground is the sea.
 		vec3 rw = inverseTransformDirection( reflect( -geometryViewDir, geometryNormal ), viewMatrix );
-		float bearing = atan( rw.x, -rw.z );
+		// Straight up or down the bearing is undefined (and atan( 0, 0 ) NaN).
+		float bearing = atan( rw.x, abs( rw.x ) + abs( rw.z ) < 1e-6 ? 1.0 : -rw.z );
 		float b1 = fract( sin( floor( bearing * 24.0 ) * 91.73 ) * 4375.85 );
 		float b2 = fract( sin( floor( bearing * 67.0 + 3.0 ) * 37.13 ) * 2531.77 );
 		float skyline = ( 24.0 + 46.0 * b1 * b1 + 14.0 * b2 - vFacade.y ) / 320.0;
-		float bay = smoothstep( 0.3, 0.7, dot( normalize( rw.xz + vec2( 1e-5 ) ), vec2( 0.7071, 0.7071 ) ) );
+		float bay = smoothstep( 0.3, 0.7, dot( rw.xz * inversesqrt( max( dot( rw.xz, rw.xz ), 1e-10 ) ), vec2( 0.7071, 0.7071 ) ) );
 		skyline = mix( skyline, -0.03 - vFacade.y / 1500.0, bay );
 		float edge = max( fwidth( rw.y ), 2e-3 );
 		float ground = 1.0 - smoothstep( skyline - edge, skyline + edge, rw.y );
@@ -365,7 +376,8 @@ vec2 ftMirror( vec3 origin, vec3 dir, float dirFw ) {
 		for ( int k = 0; k < 2; k++ ) {
 			s = -b - sqrt( max( r * r - perp * perp, 0.0 ) );
 			f = ( origin.y + dir.y * s * inv - ftTowerBase[ i ] ) / tw.w;
-			r = tw.z * pow( max( 1.0 - pow( clamp( f, 0.0, 1.0 ), 4.0 ), 0.0 ), 0.9 );
+			float fc = clamp( f, 0.0, 1.0 );
+			r = tw.z * pow( max( 1.0 - fc * fc * fc * fc, 0.0 ), 0.9 );
 		}
 		float dist = s * inv;
 		float edge = max( dist * dirFw, 0.3 );
@@ -444,15 +456,21 @@ vec3 ledFlag( float u, float h, float cols, float height, float t ) {
 	vec3 green = vec3( 0.08, 0.34, 0.028 );
 	vec3 c = hw > 0.62 ? blue : hw > 0.34 ? red : green;
 	// Crescent and star in meters on the facade, centered in the red band.
-	float s = ( 1.0 + 0.09 * sin( 3.14159 * h ) ) * pow( max( 1.0 - pow( h, 4.0 ), 0.0 ), 0.9 ); // across()
+	// h is below zero at the foot of the tower, and pow() of a negative number is
+	// NaN, which this code would leak even by day (the compiler runs it unbranched).
+	float hc = clamp( h, 0.0, 1.0 );
+	float s = ( 1.0 + 0.09 * sin( 3.14159 * h ) ) * pow( max( 1.0 - hc * hc * hc * hc, 0.0 ), 0.9 ); // across()
 	vec2 m = vec2( du * cols * ${COLUMN.toFixed(1)} * s, ( hw - 0.48 ) * height );
 	float band = 0.28 * height;
 	float outer = length( m - vec2( -0.02 * band, 0.0 ) ) - 0.3 * band;
 	float inner = length( m - vec2( 0.05 * band, 0.0 ) ) - 0.25 * band;
 	float crescent = step( outer, 0.0 ) * step( 0.0, inner );
 	vec2 q = m - vec2( 0.3 * band, 0.0 );
-	float a = atan( q.y, q.x );
-	float starR = 0.13 * band * ( 0.55 + 0.45 * pow( abs( cos( a * 4.0 ) ), 4.0 ) );
+	// cos( 4 * angle ) without atan(), which is undefined at the star's center.
+	vec2 qn = q * inversesqrt( max( dot( q, q ), 1e-8 ) );
+	float c2 = qn.x * qn.x - qn.y * qn.y;
+	float c4 = abs( 2.0 * c2 * c2 - 1.0 );
+	float starR = 0.13 * band * ( 0.55 + 0.45 * c4 * c4 * c4 * c4 );
 	float star = step( length( q ), starR );
 	return mix( c, vec3( 1.0 ), max( crescent, star ) * step( 0.34, hw ) * step( hw, 0.62 ) );
 }

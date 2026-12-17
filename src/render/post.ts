@@ -1,4 +1,4 @@
-import { HalfFloatType, Vector2, WebGLRenderTarget, type Camera, type Scene, type WebGLRenderer } from 'three';
+import { HalfFloatType, Vector2, WebGLRenderTarget, type Camera, type Scene, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -12,6 +12,23 @@ const BLOOM_ONSET = { day: 4.5, night: 1.5 };
 // Weights of the five blur levels, finest first. By day the glow is broad and soft; at night it
 // hugs each light (a lens glow, not fog), so the wide levels nearly drop out.
 const BLOOM_LEVELS = { day: [0.64, 0.62, 0.6, 0.58, 0.56], night: [1.0, 0.42, 0.16, 0.06, 0.02] };
+
+/**
+ * Makes a pass read the scene with any NaN or infinite pixel cleaned out. One
+ * such pixel (a degenerate triangle, a shader's edge case) would otherwise be
+ * blurred by the bloom over the whole screen, and the frame would flash blank.
+ * GPUs' max() and min() return the other operand when one is NaN, so clamping
+ * to the half-float range catches both.
+ */
+function scrub(material: ShaderMaterial, read: string): void {
+  if (!material.fragmentShader.includes(read)) throw new Error(`Post shader line not found: ${read}`);
+  const [lhs, rhs] = read.split(' = ');
+  material.fragmentShader = material.fragmentShader.replace(
+    read,
+    `${lhs} = min( max( ${rhs.replace(/;$/, '')}, vec4( 0.0 ) ), vec4( 65504.0 ) );`,
+  );
+  material.needsUpdate = true;
+}
 
 /**
  * Renders the scene in HDR (half-float), adds bloom, tone maps (ACES) and
@@ -29,8 +46,11 @@ export class PostProcessing {
     this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, camera));
     this.bloom = new UnrealBloomPass(size.clone(), 0.3, 0, 2);
+    scrub(this.bloom.materialHighPassFilter, 'vec4 texel = texture2D( tDiffuse, vUv );');
     this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
+    const output = new OutputPass();
+    scrub(output.material, 'gl_FragColor = texture2D( tDiffuse, vUv );');
+    this.composer.addPass(output);
     this.composer.addPass(new FXAAPass());
     this.pixelRatio = renderer.getPixelRatio();
     this.setSize(size.x / this.pixelRatio, size.y / this.pixelRatio);

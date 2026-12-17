@@ -42,7 +42,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
   group.add(flame.group);
   footprints.push(...flame.footprints);
 
-  const skyline = createSkyline(data, terrain, limestone);
+  const skyline = createSkyline(data, terrain);
   group.add(skyline.group);
   footprints.push(...skyline.footprints);
 

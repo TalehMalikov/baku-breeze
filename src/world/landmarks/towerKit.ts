@@ -266,6 +266,10 @@ export interface GlassOptions {
    * too, mirroring like the panes, so from afar the tower reads as one sheet.
    */
   seamless?: number;
+  /** Floor band height as a share of the floor (0.1 by default). */
+  band?: number;
+  /** Mullion half-width as a share of the column (0.035 by default). */
+  mullion?: number;
 }
 
 /**
@@ -280,7 +284,10 @@ export function glassMaterial(o: GlassOptions): MeshStandardMaterial {
   const warmth = o.warmth ?? 0.3;
   const crown = o.crown;
   const seamless = o.seamless ?? 0;
-  patchMaterial(material, `glass-2-${o.tint}-${o.floor}-${occupancy}-${warmth}-${crown?.join(',') ?? ''}-${frame.join(',')}-${seamless}`, (shader) => {
+  const band = o.band ?? 0.1;
+  const mullion = o.mullion ?? 0.035;
+  const lines = o.band === undefined && o.mullion === undefined ? '' : `-${band}-${mullion}`;
+  patchMaterial(material, `glass-2-${o.tint}-${o.floor}-${occupancy}-${warmth}-${crown?.join(',') ?? ''}-${frame.join(',')}-${seamless}${lines}`, (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 facade;\nvarying vec4 vFacade;')
@@ -304,8 +311,8 @@ float glassHash( vec2 p ) {
 	vec2 gCell = vec2( vFacade.x, vFacade.y / ${o.floor.toFixed(2)} );
 	vec2 gW = max( fwidth( gCell ), vec2( 1e-4 ) );
 	float gFar = smoothstep( 0.25, 0.8, max( gW.x, gW.y ) );
-	float gMull = 1.0 - smoothstep( 0.035, 0.035 + gW.x * 1.5, 0.5 - abs( fract( gCell.x ) - 0.5 ) );
-	float gBand = 1.0 - smoothstep( 0.1, 0.1 + gW.y * 1.5, fract( gCell.y ) );
+	float gMull = 1.0 - smoothstep( ${mullion.toFixed(3)}, ${mullion.toFixed(3)} + gW.x * 1.5, 0.5 - abs( fract( gCell.x ) - 0.5 ) );
+	float gBand = 1.0 - smoothstep( ${band.toFixed(3)}, ${band.toFixed(3)} + gW.y * 1.5, fract( gCell.y ) );
 	float gFrame = gRoof ? 0.0 : mix( max( gMull * 0.8, gBand ), 0.2, gFar ) * ${(1 - 0.8 * seamless).toFixed(3)};
 	vec2 gId = floor( gCell );
 	float gPane = glassHash( gId + 0.37 );

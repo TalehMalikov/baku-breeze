@@ -4,7 +4,8 @@ import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
 import { createCityWalls } from './cityWalls';
 import { createCrystalHall, crystalUniforms } from './crystalHall';
-import { createFlagSquare, flagUniforms } from './flagSquare';
+import { updateFlag } from './flag';
+import { createFlagSquare } from './flagSquare';
 import { createFlameTowers, ledUniforms } from './flameTowers';
 import { createGovernmentHouse } from './governmentHouse';
 import { createHighlandPark, flameUniforms } from './highlandPark';
@@ -64,6 +65,6 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
 export function updateLandmarks(seconds: number): void {
   ledUniforms.ledTime.value = seconds;
   crystalUniforms.crystalTime.value = seconds;
-  flagUniforms.flagTime.value = seconds;
+  updateFlag(seconds);
   flameUniforms.flameTime.value = seconds;
 }

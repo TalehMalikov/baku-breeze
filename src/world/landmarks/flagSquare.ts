@@ -2,10 +2,7 @@ import {
   BoxGeometry,
   BufferGeometry,
   CanvasTexture,
-  Color,
   CylinderGeometry,
-  DoubleSide,
-  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
@@ -19,21 +16,25 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { LandmarkData } from '../../data/landmarkData';
 import { addFloodlight, cityLightUniforms, patchMaterial } from '../../render/patches';
+import { createFlag } from './flag';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
 import { MeshBuilder, ringArea, toV2, type ProfilePoint, type V2 } from './meshBuilder';
 import { stoneMaterial } from './stone';
 
-/** Animation time for the flag, seconds. */
-export const flagUniforms = { flagTime: { value: 0 } };
-
-const FLAG_LENGTH = 72; // meters (the flag raised in 2024 measured 36 x 72 m)
-const FLAG_HEIGHT = 36;
 const POLE_BASE_RADIUS = 2.85; // 5.7 m across at the foot
 const POLE_TOP_RADIUS = 1.03; // 2.06 m across at the top
 const POLE_SECTIONS = 10;
-const PEDESTAL = 6.1; // the museum's roof, where the pole starts: 195 m pole, about 201 m in all
+const POLE_TOP = 201.1; // meters from the square to the top of the pole
+/** The housing at the top of the pole (for the halyard's sheaves), wider than the pole as in photos. */
+const HEAD_RADIUS = 1.45;
+const HEAD_HEIGHT = 2.8;
+/** The pole's white base: a low eight-sided pyramid on a pad, as in aerial photos. */
+const BASE_RADIUS = 25; // to the pad's corners
+const BASE_RIM = 0.6;
+const BASE_RISE = 3.0;
+const PEDESTAL = BASE_RIM + BASE_RISE; // where the pole starts
 /** The retaining walls around the upper square: tiers, how far each steps out, and how much each drops. */
 const TIERS = 3;
 const TERRACE = 2.6;
@@ -45,10 +46,9 @@ const LAMP_INSET = 9; // meters in from the edge
 const WIND: V2 = [Math.cos(0.3), Math.sin(0.3)];
 
 /**
- * State Flag Square on the Bayil cape: the paved upper square, the National
- * Flag Museum shaped as an eight-pointed star under the pole, the tapered
- * ten-section flagpole and the flag itself, waving in the wind and floodlit
- * at night.
+ * State Flag Square on the Bayil cape: the paved upper square, the white
+ * octagonal base under the pole, the tapered ten-section flagpole and the flag
+ * itself, a simulated cloth in the wind, floodlit at night.
  */
 export function createFlagSquare(square: LandmarkData['flagSquare'], terrain: Terrain): { group: Group; footprints: Footprint[] } {
   const group = new Group();
@@ -121,91 +121,65 @@ export function createFlagSquare(square: LandmarkData['flagSquare'], terrain: Te
   wallMesh.name = 'flag-square-walls';
   group.add(deckMesh, wallMesh, squareLamps(platform, top));
 
-  // The museum: two tiers of eight-pointed stars, white marble over a dark glass band.
+  // The pole's base: a white octagonal pad with a low rim, and on it a shallow eight-sided
+  // pyramid rising to the pole's foot, as in aerial photos of the square.
   const marble = stoneMaterial('marble', { roughness: 0.45 });
-  const museum = new MeshBuilder();
-  museum.ground = top;
-  const lower = star(px, pz, 24, 0);
-  museum.prism(star(px, pz, 24.2, 0), top, top + 0.9);
-  museum.cap(star(px, pz, 24.2, 0), top + 0.9);
-  museum.prism(star(px, pz, 24.4, 0), top + 3.6, top + 4.5);
-  museum.cap(star(px, pz, 24.4, 0), top + 4.5);
-  museum.cap(star(px, pz, 24.4, 0), top + 3.6, false);
-  museum.prism(star(px, pz, 15, Math.PI / 8), top + 4.5, top + PEDESTAL);
-  museum.cap(star(px, pz, 15, Math.PI / 8), top + PEDESTAL);
-  const museumMesh = new Mesh(museum.build(), marble);
-  museumMesh.castShadow = true;
-  museumMesh.receiveShadow = true;
-  museumMesh.name = 'flag-museum';
-  group.add(museumMesh);
+  const base = new MeshBuilder();
+  base.ground = top;
+  const facets = { faceted: true, phase: Math.PI / 8 };
+  const inset = BASE_RADIUS - 1.6;
+  const foot = POLE_BASE_RADIUS + 1.3;
+  base.lathe(px, pz, [{ r: BASE_RADIUS, y: top - 0.5 }, { r: BASE_RADIUS, y: top + BASE_RIM }], 8, facets);
+  base.lathe(px, pz, [{ r: BASE_RADIUS, y: top + BASE_RIM }, { r: inset, y: top + BASE_RIM }], 8, facets);
+  base.lathe(px, pz, [{ r: inset, y: top + BASE_RIM }, { r: foot, y: top + PEDESTAL }], 8, facets);
+  base.lathe(px, pz, [{ r: foot, y: top + PEDESTAL }, { r: POLE_BASE_RADIUS, y: top + PEDESTAL }], 8, facets);
+  const baseMesh = new Mesh(base.build(), marble);
+  baseMesh.castShadow = true;
+  baseMesh.receiveShadow = true;
+  baseMesh.name = 'flagpole-base';
+  group.add(baseMesh);
+  const outline: V2[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = Math.PI / 8 + (i / 8) * Math.PI * 2;
+    outline.push([px + BASE_RADIUS * Math.cos(a), pz + BASE_RADIUS * Math.sin(a)]);
+  }
 
-  const band = new MeshBuilder();
-  band.floodlit = false;
-  band.prism(star(px, pz, 23.6, 0), top + 0.9, top + 3.6);
-  const glass = new MeshStandardMaterial({ color: 0x1c2730, metalness: 0.6, roughness: 0.12, emissive: 0xffd9a0, emissiveIntensity: 0 });
-  patchMaterial(glass, 'museum-glass', (shader) => {
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float cityLights;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3( 1.0, 0.82, 0.6 ) * 0.5 * cityLights;');
-  });
-  const bandMesh = new Mesh(band.build(), glass);
-  bandMesh.name = 'flag-museum-glass';
-  group.add(bandMesh);
-
-  // Gilded trim: a rim around the upper star.
-  const gold = new MeshStandardMaterial({ color: 0xd4a640, metalness: 1, roughness: 0.3 });
-  addFloodlight(gold, 0.3);
-  const trim = new MeshBuilder();
-  trim.ground = top;
-  trim.prism(star(px, pz, 15.25, Math.PI / 8), top + PEDESTAL - 0.35, top + PEDESTAL + 0.05);
-  const trimMesh = new Mesh(trim.build(), gold);
-  trimMesh.name = 'flag-gold';
-  group.add(trimMesh);
-
-  // The pole: ten sections tapering from 5.7 m to 2.06 m, with flanged joints, painted
-  // white, under a plain cap and a lightning rod.
+  // The pole: ten sections tapering from 5.7 m to 2.06 m, painted white, with faint seams at
+  // the joints, under the wider housing for the halyard's sheaves, a railing and a lightning rod.
   const paint = new MeshStandardMaterial({ color: 0xecedea, metalness: 0.15, roughness: 0.36 });
   addFloodlight(paint, 0.5, 40);
   const pole = new MeshBuilder();
   pole.ground = top + PEDESTAL;
-  pole.lathe(px, pz, poleProfile(top + PEDESTAL), 28);
-  const capY = top + PEDESTAL + 195;
-  pole.lathe(px, pz, [
-    { r: POLE_TOP_RADIUS + 0.08, y: capY },
-    { r: POLE_TOP_RADIUS + 0.08, y: capY + 0.7 },
-    { r: 0.55, y: capY + 1.2 },
-    { r: 0.1, y: capY + 1.35 },
-    { r: 0.07, y: capY + 5.5 },
-    { r: 0, y: capY + 5.6 },
-  ], 16);
+  const headY = top + POLE_TOP - HEAD_HEIGHT + 0.4; // the housing's underside
+  const shaft = headY - (top + PEDESTAL);
+  pole.lathe(px, pz, poleProfile(top + PEDESTAL, shaft), 28);
+  pole.lathe(px, pz, [{ r: POLE_TOP_RADIUS, y: headY }, { r: HEAD_RADIUS - 0.08, y: headY }], 28);
+  pole.lathe(px, pz, [{ r: HEAD_RADIUS - 0.08, y: headY }, { r: HEAD_RADIUS, y: headY + 0.1 }], 28);
+  pole.lathe(px, pz, [{ r: HEAD_RADIUS, y: headY + 0.1 }, { r: HEAD_RADIUS, y: headY + HEAD_HEIGHT }], 28);
+  pole.lathe(px, pz, [{ r: HEAD_RADIUS, y: headY + HEAD_HEIGHT }, { r: 0.12, y: headY + HEAD_HEIGHT }], 28);
+  const roof = headY + HEAD_HEIGHT;
+  // A low railing around the housing's roof, on eight posts.
+  pole.lathe(px, pz, [{ r: HEAD_RADIUS - 0.12, y: roof + 0.5 }, { r: HEAD_RADIUS - 0.05, y: roof + 0.5 }, { r: HEAD_RADIUS - 0.05, y: roof + 0.56 }, { r: HEAD_RADIUS - 0.12, y: roof + 0.56 }], 28);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    pole.lathe(px + (HEAD_RADIUS - 0.09) * Math.cos(a), pz + (HEAD_RADIUS - 0.09) * Math.sin(a), [{ r: 0.03, y: roof }, { r: 0.03, y: roof + 0.53 }], 6);
+  }
+  // The lightning rod on a short stub.
+  pole.lathe(px, pz, [{ r: 0.12, y: roof }, { r: 0.12, y: roof + 0.35 }, { r: 0.05, y: roof + 0.45 }, { r: 0.035, y: roof + 2.6 }, { r: 0, y: roof + 2.75 }], 10);
   const poleMesh = new Mesh(pole.build(), paint);
   poleMesh.castShadow = true;
   poleMesh.name = 'flagpole';
   group.add(poleMesh);
 
-  // The flag hangs from just below the top, on the downwind side.
-  const flag = new Mesh(flagGeometry(), flagMaterial());
-  const flagTop = top + PEDESTAL + 195 - 1.5;
-  flag.position.set(px + WIND[0] * (POLE_TOP_RADIUS + 0.4), flagTop - FLAG_HEIGHT / 2, pz + WIND[1] * (POLE_TOP_RADIUS + 0.4));
-  flag.rotation.y = -Math.atan2(WIND[1], WIND[0]);
-  flag.name = 'state-flag';
-  flag.frustumCulled = false; // the shader moves it beyond its plane's bounds
-  group.add(flag);
+  // The flag hangs from just below the housing on the downwind side, lit at night from the
+  // square on both sides of it.
+  const flagTop = headY - 0.6;
+  const shaftRadius = (y: number) => POLE_BASE_RADIUS + (POLE_TOP_RADIUS - POLE_BASE_RADIUS) * ((y - top - PEDESTAL) / shaft);
+  const across: V2 = [-WIND[1], WIND[0]];
+  const floods = [-1, 1].map((s) => new Vector3(px + WIND[0] * 30 + across[0] * s * 125, top + 1, pz + WIND[1] * 30 + across[1] * s * 125));
+  group.add(createFlag(new Vector3(px, flagTop, pz), WIND, shaftRadius(flagTop), (POLE_BASE_RADIUS - POLE_TOP_RADIUS) / shaft, floods));
 
-  return { group, footprints: [footprintFromRing(lower)] };
-}
-
-/** An eight-pointed star of two overlapping squares: points at radius r, turned by `phase`. */
-function star(cx: number, cz: number, r: number, phase: number): V2[] {
-  const inner = (r * Math.cos(Math.PI / 4)) / Math.cos(Math.PI / 8);
-  const out: V2[] = [];
-  for (let i = 0; i < 16; i++) {
-    const a = phase + (i / 16) * Math.PI * 2;
-    const rr = i % 2 === 0 ? r : inner;
-    out.push([cx + rr * Math.cos(a), cz + rr * Math.sin(a)]);
-  }
-  return out;
+  return { group, footprints: [footprintFromRing(outline)] };
 }
 
 /** "DÖVLƏT BAYRAĞI MEYDANI" (State Flag Square) in white capitals on two lines, `width` meters across. */
@@ -335,136 +309,20 @@ function squareLamps(platform: V2[], y: number): Group {
   return group;
 }
 
-function poleProfile(y0: number): ProfilePoint[] {
-  const len = 195;
+function poleProfile(y0: number, len: number): ProfilePoint[] {
   const radius = (y: number) => POLE_BASE_RADIUS + (POLE_TOP_RADIUS - POLE_BASE_RADIUS) * (y / len);
   const p: ProfilePoint[] = [
     { r: POLE_BASE_RADIUS + 0.9, y: y0 },
     { r: POLE_BASE_RADIUS + 0.9, y: y0 + 1.2 },
     { r: POLE_BASE_RADIUS + 0.35, y: y0 + 1.6 },
+    { r: radius(2.2), y: y0 + 2.2 },
   ];
+  // The joints between sections: a faint seam, as in close photos (no flanges show).
   for (let k = 1; k < POLE_SECTIONS; k++) {
     const y = (k / POLE_SECTIONS) * len;
     const r = radius(y);
-    p.push({ r, y: y0 + y - 0.35 }, { r: r + 0.12, y: y0 + y - 0.3 }, { r: r + 0.12, y: y0 + y + 0.3 }, { r, y: y0 + y + 0.35 });
+    p.push({ r, y: y0 + y - 0.12 }, { r: r + 0.025, y: y0 + y - 0.06 }, { r: r + 0.025, y: y0 + y + 0.06 }, { r, y: y0 + y + 0.12 });
   }
-  p.push({ r: POLE_TOP_RADIUS, y: y0 + len }, { r: 0, y: y0 + len });
+  p.push({ r: POLE_TOP_RADIUS, y: y0 + len });
   return p;
-}
-
-/** A grid in the flag's plane: x from the hoist (0) to the fly, y up from the middle. */
-function flagGeometry(): BufferGeometry {
-  const nu = 120;
-  const nv = 40;
-  const pos: number[] = [];
-  const index: number[] = [];
-  for (let j = 0; j <= nv; j++) {
-    for (let i = 0; i <= nu; i++) pos.push((i / nu) * FLAG_LENGTH, (j / nv - 0.5) * FLAG_HEIGHT, 0);
-  }
-  for (let j = 0; j < nv; j++) {
-    for (let i = 0; i < nu; i++) {
-      const a = j * (nu + 1) + i;
-      index.push(a, a + 1, a + nu + 2, a, a + nu + 2, a + nu + 1);
-    }
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new Float32BufferAttribute(new Array(pos.length).fill(0).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
-  g.setIndex(index);
-  return g;
-}
-
-const glslColor = (hex: number) => {
-  const c = new Color(hex);
-  return `vec3( ${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)} )`;
-};
-
-/**
- * The flag of Azerbaijan, drawn in the shader: blue, red and green bands with
- * the white crescent and eight-pointed star, on cloth that waves in traveling
- * folds growing toward the fly end.
- */
-function flagMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ roughness: 0.62, metalness: 0, side: DoubleSide });
-  patchMaterial(material, 'state-flag', (shader) => {
-    shader.uniforms.flagTime = flagUniforms.flagTime;
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    const wave = /* glsl */ `
-uniform float flagTime;
-varying vec2 vFlagUv;
-varying float vFlagFold;
-// Height of the cloth out of its plane, and its slope along x and y. Big billows travel
-// down the flag and grow toward the fly end, with finer ripples riding on them, and the
-// folds run a little diagonally, the way a huge flag's cloth twists in the wind.
-vec3 flagWave( vec2 p ) {
-	float s = p.x / ${FLAG_LENGTH.toFixed(1)};
-	float amp = 0.5 + 4.0 * pow( s, 1.15 );
-	float dAmp = 4.0 * 1.15 * pow( max( s, 1e-3 ), 0.15 ) / ${FLAG_LENGTH.toFixed(1)};
-	// Folds about 30, 17 and 57 m long traveling at about the wind's speed, and fine ripples.
-	float t = flagTime;
-	float a1 = p.x * 0.21 - t * 2.3 + p.y * 0.06;
-	float a2 = p.x * 0.37 - t * 4.0 + p.y * 0.11 + 1.7;
-	float a3 = p.x * 0.11 - t * 1.2 - p.y * 0.05 + 0.4;
-	float a4 = p.x * 0.8 - t * 8.0 + p.y * 0.25 + 0.9;
-	float w = 0.52 * sin( a1 ) + 0.24 * sin( a2 ) + 0.18 * sin( a3 ) + 0.06 * sin( a4 );
-	float dwx = 0.52 * 0.21 * cos( a1 ) + 0.24 * 0.37 * cos( a2 ) + 0.18 * 0.11 * cos( a3 ) + 0.06 * 0.8 * cos( a4 );
-	float dwy = 0.52 * 0.06 * cos( a1 ) + 0.24 * 0.11 * cos( a2 ) - 0.18 * 0.05 * cos( a3 ) + 0.06 * 0.25 * cos( a4 );
-	vFlagFold = w;
-	return vec3( amp * w, dAmp * w + amp * dwx, amp * dwy );
-}`;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${wave}`)
-      .replace(
-        '#include <beginnormal_vertex>',
-        /* glsl */ `vec3 fw = flagWave( position.xy );
-	vec3 objectNormal = normalize( vec3( - fw.y, - fw.z, 1.0 ) );
-	vFlagUv = vec2( position.x / ${FLAG_LENGTH.toFixed(1)}, position.y / ${FLAG_HEIGHT.toFixed(1)} + 0.5 );
-#ifdef USE_TANGENT
-	vec3 objectTangent = vec3( tangent.xyz );
-#endif`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        // The billows take up length, and the fly end sags under its own weight.
-        /* glsl */ `vec3 transformed = vec3( position.x * 0.94, position.y - 5.0 * vFlagUv.x * vFlagUv.x, fw.x );`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        /* glsl */ `#include <common>
-uniform float cityLights;
-varying vec2 vFlagUv;
-varying float vFlagFold;
-vec3 flagColor( vec2 uv ) {
-	// The official colors, as dyed cloth: a little less light than the printed swatches, so
-	// in full sun they stay deep and vivid instead of washing out to pastels.
-	vec3 c = ( uv.y > 2.0 / 3.0 ? ${glslColor(0x00b5e2)} : uv.y > 1.0 / 3.0 ? ${glslColor(0xef3340)} : ${glslColor(0x509e2f)} ) * 0.6;
-	// In units of the flag's height, from its middle.
-	vec2 p = vec2( ( uv.x - 0.5 ) * 2.0, uv.y - 0.5 );
-	float aa = max( fwidth( p.x ), fwidth( p.y ) ) * 0.75 + 1e-5;
-	float outer = smoothstep( 0.12 + aa, 0.12 - aa, length( p - vec2( -0.02, 0.0 ) ) );
-	float inner = smoothstep( 0.1 - aa, 0.1 + aa, length( p - vec2( 0.01, 0.0 ) ) );
-	vec2 q = p - vec2( 0.075, 0.0 );
-	float sector = PI / 4.0;
-	float a = abs( mod( atan( q.y, q.x ) + sector * 0.5, sector ) - sector * 0.5 );
-	vec2 f = length( q ) * vec2( cos( a ), sin( a ) );
-	vec2 p0 = vec2( 0.05, 0.0 );
-	vec2 e = 0.022 * vec2( cos( sector * 0.5 ), sin( sector * 0.5 ) ) - p0;
-	float side = ( e.x * ( f.y - p0.y ) - e.y * ( f.x - p0.x ) ) / length( e );
-	float starMask = smoothstep( -aa, aa, side );
-	// Bands meet with a soft seam.
-	return mix( c, vec3( 0.7 ), max( outer * inner, starMask ) );
-}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        // Hollows of the folds, seen from either side, are darker: the cloth shades itself there.
-        '#include <color_fragment>\n\tdiffuseColor.rgb = flagColor( vFlagUv );\n\tfloat fold = gl_FrontFacing ? vFlagFold : - vFlagFold;\n\tdiffuseColor.rgb *= 0.62 + 0.38 * smoothstep( -0.85, 0.55, fold ) * ( 0.6 + 0.4 * vFlagUv.x ) + 0.15 * ( 1.0 - vFlagUv.x );',
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * 0.45 * cityLights;',
-      );
-  });
-  return material;
 }

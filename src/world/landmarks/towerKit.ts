@@ -1,5 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, MeshStandardMaterial } from 'three';
-import { cityLightUniforms, patchMaterial } from '../../render/patches';
+import { addSkyReflection, cityLightUniforms, patchMaterial } from '../../render/patches';
 import type { V2 } from './meshBuilder';
 
 /** Ring and grid helpers shared by the glass towers. */
@@ -343,14 +343,23 @@ float glassHash( vec2 p ) {
 		float r = glassHash( room * vec2( 1.0, 7.0 ) + vFacade.w );
 		float lit = gId.y < 0.5 ? 1.0 : step( r, ${occupancy.toFixed(2)} );
 		vec3 warm = mix( vec3( 0.75, 0.85, 1.0 ), vec3( 1.0, 0.72, 0.45 ), ${warmth.toFixed(2)} );
-		vec3 tone = warm * ( 0.75 + 0.5 * fract( r * 13.7 ) );
+		// Most rooms dimly lit, a few bright, the odd one under cool LEDs.
+		float rb = fract( r * 13.7 );
+		vec3 tone = mix( warm, vec3( 0.85, 0.92, 1.0 ), step( 0.82, fract( r * 5.3 ) ) * 0.7 ) * ( 0.35 + rb * rb );
 		float glass = 1.0 - max( gMull * 0.85, gBand );
-		vec3 lights = mix( tone * lit * glass, warm * ${(occupancy * 0.7).toFixed(3)}, gFar ) * 0.5;
+		// Farther off, pairs of rooms still read lit or dark, so a tower is speckled rather than one
+		// glowing slab; only once a pair is under a pixel do they average out.
+		float gB = glassHash( floor( gCell / vec2( 2.0, 1.0 ) ) * vec2( 1.0, 5.0 ) + vFacade.w + 9.1 );
+		float gBlockFar = smoothstep( 0.25, 0.7, max( gW.x / 2.0, gW.y ) );
+		vec3 far = warm * ${(occupancy * 0.5).toFixed(3)} * mix( 0.35 + 1.05 * gB * gB, 0.7, gBlockFar );
+		vec3 lights = mix( tone * lit * glass, far, gFar ) * 0.5;
 		${crown ? `float gTop = smoothstep( vFacade.w - 6.0, vFacade.w - 1.5, vFacade.y );
 		lights += vec3( ${crown.map((v) => v.toFixed(3)).join(', ')} ) * gTop;` : ''}
 		totalEmissiveRadiance += lights * cityLights;
 	}`,
       );
   });
+  // Mirror glass reflects the sky at its real brightness, not the dimmed ambient copy.
+  addSkyReflection(material, 1);
   return material;
 }

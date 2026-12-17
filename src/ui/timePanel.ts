@@ -45,6 +45,8 @@ export class TimePanel {
       if (y && m && d) this.set({ ...this.time, year: y, month: m, day: d }, true);
     });
     top.append(this.clock, this.date);
+    // On a phone the panel folds down to the clock; tapping it opens the rest.
+    this.clock.addEventListener('click', () => root.classList.toggle('open'));
 
     this.slider = document.createElement('input');
     this.slider.type = 'range';

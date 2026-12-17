@@ -23,13 +23,17 @@ import type { CityData } from '../data/cityData';
 import { InstanceRing } from '../render/instanceRing';
 import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
+import { QUALITY } from '../render/quality';
+import { landTest } from './landTest';
 import { buildNetwork, sampleLane, type Lane } from './network';
 import type { Terrain } from './terrain';
 
 /** Where people walk, and how many of them each kind of path gets per meter. */
 const PATHS: Record<string, number> = { pedestrian: 5, footway: 1, living_street: 1.5, path: 0.6, steps: 0.4 };
+/** Piers and jetties out over the sea get this share of a path's walkers: the odd stroller, not a procession. */
+const OVER_WATER = 0.06;
 
-const COUNT = 600;
+const COUNT = QUALITY.people;
 const LIVE = 340; // meters from the camera beyond which someone is moved somewhere closer
 const SPAWN_MIN = 150;
 const SPAWN_MAX = 300;
@@ -242,6 +246,16 @@ class Crowd {
   }
 }
 
+/** The share of a lane's length that runs over water. */
+function wetShare(lane: Lane, onLand: (x: number, z: number) => boolean): number {
+  const p = lane.pts;
+  let wet = 0;
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    if (!onLand((p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2)) wet += lane.cum[i / 2 + 1] - lane.cum[i / 2];
+  }
+  return lane.length > 0 ? wet / lane.length : 0;
+}
+
 /**
  * People out walking on the city's footways, squares and pedestrian streets,
  * in winter coats, with swinging arms and legs. They live around the camera;
@@ -279,7 +293,8 @@ export class Pedestrians {
   ) {
     const network = buildNetwork(data, new Set(Object.keys(PATHS)), false);
     this.lanes = network.lanes;
-    this.weights = Float32Array.from(this.lanes, (l) => PATHS[data.roadClasses[l.cls]]);
+    const onLand = landTest(data);
+    this.weights = Float32Array.from(this.lanes, (l) => PATHS[data.roadClasses[l.cls]] * (1 - (1 - OVER_WATER) * wetShare(l, onLand)));
     const m = material();
     this.near = new Crowd(personGeometry(), m, 'pedestrians-near', true);
     this.far = new Crowd(farPersonGeometry(), m, 'pedestrians-far', false);

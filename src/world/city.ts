@@ -7,6 +7,7 @@ import { CollisionWorld, footprintFromPolygon } from './collision';
 import { createLand } from './land';
 import { createLandmarks } from './landmarks';
 import { createMosques } from './mosques';
+import { createPiers } from './piers';
 import { createRoads } from './roads';
 import { createSurfaces } from './surfaces';
 import type { Terrain } from './terrain';
@@ -29,6 +30,8 @@ export function createCity(
     buildings,
     createMosques(data, terrain, skip, landmarks?.oldCity ?? null),
   );
+  const piers = createPiers(data, terrain);
+  if (piers) group.add(piers);
   if (landmarks) {
     const built = createLandmarks(landmarks, terrain);
     group.add(built.group);

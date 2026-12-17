@@ -10,17 +10,24 @@ export interface HudState {
 }
 
 const MODE_KEYS = 'Tab next mode (1 walk · 2 bike · 3 car · 4 fly) · Go to menu top left';
+const TOUCH_HINT = 'Drag to move · pinch to zoom · twist to turn · two fingers up or down to tilt · double-tap to zoom in';
+const TOUCH_HINT_GESTURES = 4; // the touch hint fades after this many gestures...
+const TOUCH_HINT_SECONDS = 25; // ...or this long
 
 /** A small, quiet overlay: current mode, speed, and the controls. */
 export class Hud {
+  private readonly root: HTMLElement;
   private readonly mode: HTMLElement;
   private readonly hint: HTMLElement;
   private readonly status: HTMLElement;
   private last = '';
+  private touch = false;
+  private shownFor = 0;
 
   constructor() {
     const root = document.createElement('div');
     root.className = 'hud';
+    this.root = root;
     this.mode = document.createElement('div');
     this.mode.className = 'hud-mode';
     this.hint = document.createElement('div');
@@ -36,7 +43,22 @@ export class Hud {
     this.status.hidden = !text;
   }
 
+  /** Phones and tablets: show the touch gestures instead of the keys, and let them fade once learned. */
+  useTouch(): void {
+    this.touch = true;
+    this.root.classList.add('hud-touch');
+    this.mode.textContent = '';
+    this.hint.textContent = TOUCH_HINT;
+  }
+
+  /** Per frame on touch screens: fades the hint after a few gestures or some time. */
+  updateTouch(dt: number, gestures: number): void {
+    this.shownFor += dt;
+    if (gestures >= TOUCH_HINT_GESTURES || this.shownFor > TOUCH_HINT_SECONDS) this.root.classList.add('hud-faded');
+  }
+
   update(s: HudState): void {
+    if (this.touch) return;
     const kmh = Math.round(s.speed * 3.6);
     const label =
       s.mode === 'fly'

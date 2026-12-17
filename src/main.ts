@@ -17,11 +17,13 @@ import { loadPropsData, type PropsData } from './data/propsData';
 import { loadTerrainData } from './data/terrainData';
 import { Input } from './player/input';
 import { Player } from './player/player';
+import { TouchControls } from './player/touch';
 import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink';
 import { FarShadow, addFarShadow } from './render/farShadow';
 import { Lighting } from './render/lighting';
 import { addHaze } from './render/patches';
 import { PostProcessing } from './render/post';
+import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
 import { Hud } from './ui/hud';
 import { PlacesMenu } from './ui/placesMenu';
@@ -44,15 +46,18 @@ const container = document.getElementById('app');
 if (!container) throw new Error('Missing #app container');
 
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.pixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 container.appendChild(renderer.domElement);
 
+/** Vertical field of view for the screen's shape: wider on a portrait phone, so it doesn't feel like a keyhole. */
+const fitFov = (aspect: number) => (aspect < 1 ? 60 + (1 - aspect) * 30 : 60);
+
 const scene = new Scene();
-const camera = new PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.3, 40000);
+const camera = new PerspectiveCamera(fitFov(window.innerWidth / window.innerHeight), window.innerWidth / window.innerHeight, 0.3, 40000);
 const post = new PostProcessing(renderer, scene, camera);
 
 // Sun, sky, haze and night, for the time in the link or else early afternoon today in Baku.
@@ -110,11 +115,17 @@ hud.setStatus(null);
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
+player.baseFov = camera.fov;
+window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
+// Touch gestures work on any touch screen; phones and tablets also get the touch hints.
+const touch = new TouchControls(renderer.domElement, player, camera, terrain);
+if (TOUCH_FIRST) hud.useTouch();
 if (!readViewFromHash(player)) {
   player.position.set(START.x, START.y, START.z);
   player.yaw = MathUtils.degToRad(START.yaw);
-  player.pitch = MathUtils.degToRad(START.pitch);
+  // A tall phone screen shows more sky: look a little further down.
+  player.pitch = MathUtils.degToRad(START.pitch - (camera.aspect < 1 ? 8 : 0));
 }
 
 // Every lit surface fades into the sky's horizon color with distance, and takes
@@ -136,7 +147,7 @@ new PlacesMenu((place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, 
 const viewLink = new ViewLink(player, () => timePanel.value);
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, pedestrians, farShadow } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, pedestrians, farShadow, touch } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -147,6 +158,7 @@ renderer.setAnimationLoop((timestamp) => {
   timer.update(timestamp);
   const dt = Math.min(timer.getDelta(), 0.1);
 
+  touch.update(dt);
   player.update(dt, input);
   input.endFrame();
   player.applyTo(camera, dt);
@@ -183,6 +195,7 @@ renderer.setAnimationLoop((timestamp) => {
     firstPerson: player.firstPersonInVehicles,
     locked: input.locked,
   });
+  if (TOUCH_FIRST) hud.updateTouch(dt, touch.gestures);
   viewLink.update(dt);
   post.render(dt);
 });

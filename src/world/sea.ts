@@ -1,5 +1,9 @@
 import type { MeshStandardMaterial } from 'three';
 import { patchMaterial } from '../render/patches';
+import { QUALITY } from '../render/quality';
+
+/** Noise octaves in the chop: the light quality setting drops the two finest ripples. */
+const OCTAVES = QUALITY.low ? 6 : 8;
 
 /** Shared clock for the sea's waves (seconds). */
 export const seaUniforms = { seaTime: { value: 0 } };
@@ -21,7 +25,7 @@ export const seaUniforms = { seaTime: { value: 0 } };
  * (strong at grazing angles, by Fresnel), with a deep blue-green body below.
  */
 export function addSeaWaves(material: MeshStandardMaterial): void {
-  patchMaterial(material, 'sea-waves-4', (shader) => {
+  patchMaterial(material, `sea-waves-5-${OCTAVES}`, (shader) => {
     shader.uniforms.seaTime = seaUniforms.seaTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSeaPos;')
@@ -30,6 +34,7 @@ export function addSeaWaves(material: MeshStandardMaterial): void {
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
+#define SEA_OCTAVES ${OCTAVES}
 uniform float seaTime;
 varying vec3 vSeaPos;
 float seaHeight;
@@ -79,6 +84,15 @@ vec2 seaGradient( vec2 p ) {
 	float ang = 0.0;
 	float crest = 0.0;
 	for ( int o = 0; o < 8; o++ ) {
+		float fade = 1.0 - smoothstep( 0.12, 0.45, fw / wl );
+		// Ripples smaller than a pixel only roughen the surface: skip their noise. Every
+		// finer octave is smaller still. The light quality setting also drops the two finest.
+		if ( fade <= 0.0 || o >= SEA_OCTAVES ) {
+			seaHidden += steep * ( o < 2 ? 1.0 : gust * 0.75 );
+			wl *= 0.58;
+			steep *= 0.93;
+			continue;
+		}
 		// Each octave runs off the wind at its own angle (crossing seas), and is
 		// stretched across its direction so the ripples have long crests.
 		float c = cos( ang );
@@ -94,7 +108,6 @@ vec2 seaGradient( vec2 p ) {
 		// Back to world slopes: d/dp of noise( x(p) ).
 		vec2 ga = ( along * na.y + side * ( na.z / stretch ) ) / wl;
 		vec2 gb = ( along * ( nb.y / 1.3 ) + side * ( nb.z / 1.6 ) ) / wl;
-		float fade = 1.0 - smoothstep( 0.12, 0.45, fw / wl );
 		// The local gust also varies per octave, so patches differ in texture, not just strength.
 		float local = gust * ( 0.75 + 0.5 * seaNoised( p / ( wl * 9.0 ) + float( o ) * 3.3 ).x * 2.0 );
 		float amp = steep * wl * ( o < 2 ? 0.55 + 0.45 * local : local );

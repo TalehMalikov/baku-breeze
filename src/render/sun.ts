@@ -1,4 +1,5 @@
 import { DirectionalLight, MathUtils, Vector3 } from 'three';
+import { QUALITY } from './quality';
 
 /**
  * Unit vector pointing from the ground toward the sun.
@@ -12,7 +13,7 @@ export function sunDirection(elevationDeg: number, azimuthDeg: number, out = new
   return out.set(Math.sin(az) * h, Math.sin(el), -Math.cos(az) * h);
 }
 
-const SHADOW_MAP = 2048;
+const SHADOW_MAP = QUALITY.shadowMap;
 const SUN_DISTANCE = 1500; // how far the light sits from its target, meters
 
 const UP = new Vector3(0, 1, 0);

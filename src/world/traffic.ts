@@ -19,6 +19,7 @@ import { createTrafficCarGeometry } from '../player/models/car';
 import { InstanceRing } from '../render/instanceRing';
 import { addLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
+import { QUALITY } from '../render/quality';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
 import type { Terrain } from './terrain';
 
@@ -37,7 +38,7 @@ const CLASSES: Record<string, { speed: number; weight: number }> = {
   living_street: { speed: 4, weight: 0.15 },
 };
 
-const COUNT = 600;
+const COUNT = QUALITY.cars;
 const LIVE = 1300; // meters from the camera beyond which a car is moved somewhere closer
 const SPAWN_MIN = 250; // respawned cars appear on stretches this far away or more...
 const SPAWN_MAX = 1100; // ...and no further than this

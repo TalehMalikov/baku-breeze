@@ -36,6 +36,8 @@ export class Player {
   pitch = 0;
   flySpeed = FLY.speed;
   firstPersonInVehicles = false;
+  /** Vertical field of view at rest, degrees; wider on portrait screens. */
+  baseFov = BASE_FOV;
   readonly vehicles = new Group();
 
   private readonly car: Vehicle;
@@ -89,6 +91,16 @@ export class Player {
   get effectiveFlySpeed(): number {
     const above = this.position.y - Math.max(this.ground.heightAt(this.position.x, this.position.z), 0);
     return this.flySpeed * MathUtils.clamp(1 + (above - FLY_ALTITUDE.start) / FLY_ALTITUDE.per, 1, FLY_ALTITUDE.max);
+  }
+
+  /**
+   * Hands the camera to direct manipulation (touch gestures): stops a menu
+   * flight and any drift, and takes off if on the ground.
+   */
+  takeControl(): void {
+    this.travel = null;
+    if (this.mode !== 'fly') this.setMode('fly');
+    this.velocity.set(0, 0, 0);
   }
 
   /** True while flying to a place picked from the menu. */
@@ -340,7 +352,7 @@ export class Player {
 
   applyTo(camera: PerspectiveCamera, dt: number): void {
     const v = this.vehicle;
-    let fov = BASE_FOV;
+    let fov = this.baseFov;
     if (!v) {
       camera.position.copy(this.position);
       if (this.mode === 'walk') camera.position.y += Math.sin(this.bobPhase * 2) * 0.04 * this.bobAmount;

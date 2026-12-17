@@ -20,6 +20,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { patchMaterial } from './patches';
+import { QUALITY } from './quality';
 
 /*
  * Shadows for the far city. The sun's own shadow map covers only the few
@@ -29,8 +30,8 @@ import { patchMaterial } from './patches';
  * Buildings don't move, so it is drawn only when the sun moves or the camera
  * travels far from where it was last drawn, not every frame.
  */
-const SIZE = 3072; // texels across
-const HALF = 3000; // meters from the center to each edge (about 2 m per texel)
+const SIZE = QUALITY.farShadowMap; // texels across
+const HALF = 3000; // meters from the center to each edge (about 2 m per texel at full quality)
 const RECENTER = 500; // the center snaps to this grid, so it is redrawn only after traveling this far
 const DEPTH = 6000; // meters from the center to the shadow camera, along the sun
 const MIN_TURN = 0.002; // radians the sun moves before the map is redrawn

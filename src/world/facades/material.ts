@@ -116,12 +116,23 @@ float fHash( vec3 p ) {
 	p += dot( p, p.yzx + 33.33 );
 	return fract( ( p.x + p.y ) * p.z );
 }
+// An integer hash of the wall run's seed (k / 9973) and two whole numbers: exact, so the
+// buildings' 3D balconies and shah-nishins (buildings.ts) land where these tiles paint them.
+float iHash( float seed, float a, float b ) {
+	uint h = ( uint( seed * 9973.0 + 0.5 ) * 0x9E3779B1u ) ^ ( uint( a ) * 0x85EBCA77u ) ^ ( uint( b ) * 0xC2B2AE3Du );
+	h ^= h >> 15u;
+	h *= 0x2C1B3C6Du;
+	h ^= h >> 12u;
+	h *= 0x297A2D39u;
+	h ^= h >> 15u;
+	return float( h >> 8u ) / 16777216.0;
+}
 // Which upper-storey tile: 0-2 are variants, 6 is a blank wall.
 float facadeUpper( float style, float seed, float fl, float col, float bays ) {
 	float mirrored = min( col, bays - 1.0 - col ); // facades are symmetric
 	float perFloor = fHash( vec3( seed * 91.0, fl, 1.0 ) );
-	float perColumn = fHash( vec3( seed * 37.0, mirrored, 2.0 ) );
-	float perWindow = fHash( vec3( seed * 53.0, fl, col ) );
+	float perColumn = iHash( seed, mirrored, 2.0 );
+	float perWindow = iHash( seed, fl * 256.0 + col, 3.0 );
 	float perWall = fHash( vec3( seed * 11.0, 4.0, 3.0 ) );
 	if ( style < 0.5 ) { // Old City: sparse windows, an occasional shah-nishin
 		if ( perWindow < 0.3 ) return 6.0;

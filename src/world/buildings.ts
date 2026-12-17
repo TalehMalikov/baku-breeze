@@ -239,6 +239,138 @@ function addLedges(
   });
 }
 
+/** The facade shader's iHash: an integer hash of a wall run's seed (k / 9973) and two whole numbers. */
+function iHash(seed: number, a: number, b: number): number {
+  let h = (Math.imul(Math.round(Math.fround(seed) * 9973), 0x9e3779b1) ^ Math.imul(a, 0x85ebca77) ^ Math.imul(b, 0xc2b2ae3d)) >>> 0;
+  h = (h ^ (h >>> 15)) >>> 0;
+  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  h = (h ^ (h >>> 12)) >>> 0;
+  h = Math.imul(h, 0x297a2d39) >>> 0;
+  h = (h ^ (h >>> 15)) >>> 0;
+  return (h >>> 8) / 16777216;
+}
+
+/** Whether the shader's facadeUpper picks the projecting variant (a balcony, a shah-nishin) for this storey and bay. */
+function projects(style: FacadeStyle, seed: number, fl: number, col: number, bays: number): boolean {
+  const perColumn = iHash(seed, Math.min(col, bays - 1 - col), 2);
+  if (style === 'oldcity') return iHash(seed, fl * 256 + col, 3) >= 0.3 && perColumn < 0.16 && fl < 1.5;
+  if (style === 'classic') return perColumn < 0.3 && fl < 2.5 && bays > 2 && col > 0 && col < bays - 1;
+  return false;
+}
+
+/**
+ * Where a tile paints something that stands out of the wall, as fractions of
+ * the tile: its sides (x), and heights (y, in tile meters) of its parts.
+ */
+const PROJECTIONS = {
+  // The limestone balcony: slab (0.2 to 0.38), stone balustrade up to its coping at 1.32, end posts.
+  classic: { x0: 0.1324, x1: 0.8676, post: 0.047, depth: 0.62 },
+  // The shah-nishin: wooden box from 0.62 to 2.98 under a dark cap up to 3.14.
+  oldcity: { x0: 0.1094, x1: 0.8906, post: 0.02, depth: 0.55 },
+} as const;
+
+/** Emits a quad (two triangles) wound to face along n. */
+function quad(out: GeometryBuilder, p: number[][], f: number[][], n: number[], layout: readonly number[], color: Color): void {
+  const ex = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+  const ey = [p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]];
+  const facing = (ex[1] * ey[2] - ex[2] * ey[1]) * n[0] + (ex[2] * ey[0] - ex[0] * ey[2]) * n[1] + (ex[0] * ey[1] - ex[1] * ey[0]) * n[2];
+  const order = facing >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+  for (const k of order) out.vertex(p[k][0], p[k][1], p[k][2], n, f[k], layout, color);
+}
+
+/**
+ * The 3D part of a balcony or shah-nishin painted at (storey fl, bay col) of a
+ * wall run, on the straight edge a -> b. Its faces show the very tile behind
+ * them (same u, v, seed and code), so the shader paints the balustrade or the
+ * latticed windows onto the front, and the slab or wood onto the rest.
+ */
+function addProjection(
+  out: GeometryBuilder,
+  style: 'classic' | 'oldcity',
+  edge: { ax: number; az: number; ux: number; uz: number; cum: number },
+  run: { total: number; unit: number; seed: number; code: number },
+  col: number,
+  base: number,
+  storey: number,
+  ground: number,
+  layout: readonly number[],
+  color: Color,
+): void {
+  const spec = STYLE_SPECS[style];
+  const P = PROJECTIONS[style];
+  const k = storey / spec.floor;
+  const { ax, az, ux, uz, cum } = edge;
+  const nx = uz;
+  const nz = -ux;
+  // Along-edge offsets of the sides, from u = (total - s) / unit.
+  const sAt = (u: number) => run.total - u * run.unit - cum;
+  const uAt = (s: number) => (run.total - cum - s) / run.unit;
+  const s0 = sAt(col + P.x1);
+  const s1 = sAt(col + P.x0);
+  const pt = (s: number, d: number, y: number) => [ax + ux * s + nx * d, ground + y, az + uz * s + nz * d];
+  const fa = (u: number, v: number) => [u, v, run.seed, run.code];
+  const up = [0, 1, 0];
+  const down = [0, -1, 0];
+  const outward = [nx, 0, nz];
+  const inward = [-nx, 0, -nz];
+  const left = [-ux, 0, -uz];
+  const right = [ux, 0, uz];
+  const D = P.depth;
+  const q = (p: number[][], f: number[][], n: number[]) => quad(out, p, f, n, layout, color);
+  // A box face spanning s from sa to sb at depth d, heights y0 to y1, showing heights v0 to v1.
+  const front = (sa: number, sb: number, d: number, y0: number, y1: number, n: number[]) =>
+    q([pt(sa, d, y0), pt(sb, d, y0), pt(sb, d, y1), pt(sa, d, y1)], [fa(uAt(sa), y0), fa(uAt(sb), y0), fa(uAt(sb), y1), fa(uAt(sa), y1)], n);
+  // A level face from the wall (d0) to d1 at height y, showing one row of the tile (v).
+  const level = (sa: number, sb: number, d0: number, d1: number, y: number, v: number, n: number[]) =>
+    q([pt(sa, d0, y), pt(sb, d0, y), pt(sb, d1, y), pt(sa, d1, y)], [fa(uAt(sa), v), fa(uAt(sb), v), fa(uAt(sb), v), fa(uAt(sa), v)], n);
+  // A side face at s from the wall out to d1, showing one column of the tile (u).
+  const side = (s: number, d1: number, y0: number, y1: number, u: number, n: number[]) =>
+    q([pt(s, 0, y0), pt(s, d1, y0), pt(s, d1, y1), pt(s, 0, y1)], [fa(u, y0), fa(u, y0), fa(u, y1), fa(u, y1)], n);
+  const uPost0 = col + P.x1 - P.post;
+  const uPost1 = col + P.x0 + P.post;
+
+  if (style === 'classic') {
+    const y0 = base + 0.2 * k;
+    const yS = base + 0.38 * k;
+    const yR = base + 1.32 * k;
+    const t = 0.12;
+    // The slab: underside, front edge, ends, and the floor inside the balustrade.
+    level(s0, s1, 0, D, y0, y0 + 0.05 * k, down);
+    front(s0, s1, D, y0, yS, outward);
+    side(s0, D, y0, yS, uPost0, left);
+    side(s1, D, y0, yS, uPost1, right);
+    level(s0 + t, s1 - t, 0, D - t, yS, yS - 0.05 * k, up);
+    // The balustrade: front (outer and inner faces, coping), and its two returns to the wall.
+    front(s0, s1, D, yS, yR, outward);
+    front(s0 + t, s1 - t, D - t, yS, yR, inward);
+    level(s0, s1, D - t, D, yR, yR - 0.05 * k, up);
+    for (const [s, sIn, u, n, nIn] of [
+      [s0, s0 + t, uPost0, left, right],
+      [s1, s1 - t, uPost1, right, left],
+    ] as const) {
+      side(s, D, yS, yR, u, n);
+      side(sIn, D - t, yS, yR, u, nIn);
+      level(Math.min(s, sIn), Math.max(s, sIn), 0, D, yR, yR - 0.05 * k, up);
+    }
+  } else {
+    const y0 = base + 0.62 * k;
+    const y1 = base + 2.98 * k;
+    const yc = base + 3.14 * k;
+    const c = 0.08; // the cap's overhang
+    level(s0, s1, 0, D, y0, y0 + 0.05 * k, down);
+    front(s0, s1, D, y0, y1, outward);
+    side(s0, D, y0, y1, uPost0, left);
+    side(s1, D, y0, y1, uPost1, right);
+    // The cap: a dark board a little wider and deeper than the box.
+    const vc = (y1 + yc) / 2;
+    level(s0 - c, s1 + c, 0, D + c, y1, vc, down);
+    front(s0 - c, s1 + c, D + c, y1, yc, outward);
+    side(s0 - c, D + c, y1, yc, uPost0, left);
+    side(s1 + c, D + c, y1, yc, uPost1, right);
+    level(s0 - c, s1 + c, 0, D + c, yc, vc, up);
+  }
+}
+
 function addBuilding(
   out: GeometryBuilder,
   rings: Float64Array[],
@@ -311,6 +443,29 @@ function addBuilding(
           out.vertex(ax, height, az, inward, pa1, layout, wallColor);
         }
       });
+      // Balconies and shah-nishins where the tiles paint them, on straight stretches only.
+      const floors = layout[2] > layout[0] + 0.5 ? Math.round((layout[2] - layout[0]) / layout[1]) : 0;
+      if ((style === 'classic' || style === 'oldcity') && bays > 0 && floors > 0 && !floating) {
+        const P = PROJECTIONS[style];
+        for (let col = 0; col < bays; col++) {
+          // The run's edge holding this bay's projection from side to side.
+          const sa = total - (col + P.x1) * unit;
+          const sb = total - (col + P.x0) * unit;
+          let cum = 0;
+          let k = 0;
+          while (k < run.length && cum + lengths[k] < sb - 0.05) cum += lengths[k++];
+          if (k === run.length || sa < cum - 0.05) continue;
+          const i = run[k];
+          const j = (i + 1) % n;
+          const len = lengths[k];
+          if (len < 0.5) continue;
+          const edge = { ax: r[i * 2], az: r[i * 2 + 1], ux: (r[j * 2] - r[i * 2]) / len, uz: (r[j * 2 + 1] - r[i * 2 + 1]) / len, cum };
+          for (let fl = 0; fl < Math.min(floors, 3); fl++) {
+            if (!projects(style, seed, fl, col, bays)) continue;
+            addProjection(out, style, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor);
+          }
+        }
+      }
     }
   });
 

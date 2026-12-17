@@ -73,6 +73,7 @@ export const GROUND_KIND = {
   water: 5,
   service: 6,
   cobbles: 7,
+  promenade: 8,
 } as const;
 
 /**
@@ -242,6 +243,34 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 	float band = 1.0 - smoothstep( 0.25 - max( gw.x, gw.y ), 0.25 + max( gw.x, gw.y ), border );
 	gc = mix( gc, vec3( 0.25, 0.22, 0.19 ) * ( 0.9 + 0.2 * gFine ), band * 0.85 );
 	gRough = 0.75;
+} else if ( gKind == 8.0 ) {
+	// The Boulevard's promenade, laid along the shore (meters along, meters inland; w = its width):
+	// pale limestone slabs in courses, a lattice of gray granite bands across them, and gray
+	// borders along the balustrade and the inland edge.
+	vec2 q = vSurface.yz;
+	vec2 qw = max( fwidth( q ), vec2( 1e-4 ) );
+	vec2 s = gSlabs( q, qw, vec2( 1.2, 0.6 ), 0.006 );
+	vec3 stone = mix( vec3( 0.6, 0.575, 0.52 ), vec3( 0.68, 0.655, 0.6 ), s.y ) * ( 0.95 + 0.07 * gFine + 0.04 * gMid );
+	gc = mix( stone * 0.8, stone, s.x );
+	vec3 granite = vec3( 0.29, 0.285, 0.27 ) * ( 0.9 + 0.15 * gFine );
+	// Two families of diagonals, 11 m along and 7.5 m across, 0.3 m wide.
+	vec2 inv = vec2( 1.0 / 11.0, 1.0 / 7.5 );
+	float g = length( inv );
+	float band = 0.0;
+	for ( int k = 0; k < 2; k++ ) {
+		float f = q.x * inv.x + ( k == 0 ? 1.0 : -1.0 ) * ( q.y - 0.9 ) * inv.y;
+		float d = abs( fract( f + 0.5 ) - 0.5 ) / g; // meters to the band's center line
+		float px = fwidth( f ) / g;
+		float line = 1.0 - smoothstep( 0.15 - px, 0.15 + px, d );
+		band = max( band, mix( line, 0.3 * g, clamp( px / 0.15 - 1.0, 0.0, 1.0 ) ) );
+	}
+	// Borders: a gray course along the balustrade and another at the inland edge.
+	float pw = qw.y;
+	float edgeIn = vSurface.w - q.y;
+	float border = max( 1.0 - smoothstep( 0.9 - pw, 0.9 + pw, q.y ), 1.0 - smoothstep( 0.7 - pw, 0.7 + pw, edgeIn ) );
+	band = max( band * step( 0.9, q.y ) * step( 0.7, edgeIn ), border );
+	gc = mix( gc, granite, band );
+	gRough = 0.72;
 } else if ( gKind == 5.0 ) {
 	gc = vec3( 0.03, 0.07, 0.09 ) * ( 0.9 + 0.2 * gFine );
 	gRough = 0.08;

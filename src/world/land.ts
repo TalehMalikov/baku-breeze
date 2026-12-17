@@ -2,6 +2,7 @@ import { BufferGeometry, Float32BufferAttribute, Mesh, MeshStandardMaterial, Sha
 import type { Polygon } from '../data/cityData';
 import { addLampLight } from '../render/lampLight';
 import { DrapeBuilder } from './drape';
+import type { PromenadeSite } from './boulevard';
 import { addEmbankmentStone, ShoreRailing } from './embankment';
 import { addGroundDetail } from './groundDetail';
 import type { Terrain } from './terrain';
@@ -36,12 +37,13 @@ export function createLand(
   land: Polygon[],
   scale: number,
   context: { minX: number; maxX: number; minZ: number; maxZ: number },
+  site: PromenadeSite | null = null,
 ): Object3D[] {
   const { xs, zs, nx, nz } = terrain;
   const cells = new Map<number, Chain[]>();
   const edges: number[] = []; // ax, az, bx, bz for every ring edge
   const wall = new WallBuilder(terrain);
-  const railing = new ShoreRailing(terrain);
+  const railing = new ShoreRailing(terrain, site);
 
   // Is a segment along the context box's edge (the land's artificial boundary, not a shore)?
   const onBox = (ax: number, az: number, bx: number, bz: number) => {

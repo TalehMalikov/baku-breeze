@@ -28,9 +28,13 @@ const MARGIN = 40; // meters of map around the outermost lamps
 const KINDS = [
   { height: 4.0, reach: 11, peak: 0.5 }, // classic lanterns: warm globes on low posts
   { height: 8.4, reach: 26, peak: 1.0 }, // modern street lights: LED heads over the road
+  { height: 9.6, reach: 24, peak: 0.75 }, // the Boulevard's double-arm LED lamps
+  { height: 6.0, reach: 15, peak: 0.6 }, // the Boulevard's four-globe lamps
 ];
 // Where the lights are aimed: the modern heads hang out over the road.
-const REACH_OUT = [0, 2.2];
+const REACH_OUT = [0, 2.2, 0, 0];
+// Which channel each kind lights: warm globes (red) or LEDs (green).
+const CHANNEL = [0, 1, 1, 0];
 const FULL = 1.6; // map value 255: a lamp's peak plus most of a neighbor's
 
 /** Shared by every lamp-lit material. */
@@ -67,7 +71,7 @@ export function bakeLampLight(lamps: readonly { x: number; z: number; kind: numb
     const a = (l.heading * Math.PI) / 180;
     const cx = l.x + Math.sin(a) * out;
     const cz = l.z + Math.cos(a) * out;
-    const field = light[l.kind === 0 ? 0 : 1];
+    const field = light[CHANNEL[l.kind] ?? 1];
     const h2 = kind.height * kind.height;
     const r = Math.ceil(kind.reach / texel);
     const gx = Math.floor((cx - x0) / texel);

@@ -6,7 +6,6 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  IcosahedronGeometry,
   InstancedMesh,
   LatheGeometry,
   Matrix4,
@@ -20,46 +19,16 @@ import {
   Vector3,
   type Camera,
 } from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropsData } from '../data/propsData';
 import { bakeLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
-import { promenadeFurniture } from './embankment';
+import { promenadeFurniture, promenadeGround, type PromenadeKind } from './boulevard';
+import { FLOWERS, grandLamp, GRAND_GLOBE_HEIGHT, planter, ringBin, thuja, TULIP_HEAD_HEIGHT, tulipLamp } from './boulevardProps';
+import { at, GALVANIZED, GLASS, globe, IRON, merge, part, tilted, WOOD } from './propKit';
 import type { Terrain } from './terrain';
 
 const CHUNK = 250;
 const DRAW_DISTANCE = 420; // meters to a chunk's edge (in 3D); beyond it lamps are just far lights
-
-const IRON = new Color('#1d1e20');
-const GALVANIZED = new Color('#8d9195');
-const GLASS = new Color('#f2eee4');
-const WOOD = new Color('#6b4a2c');
-
-/** A part of a prop: geometry, its color, and whether it lights up at night. */
-function part(g: BufferGeometry, color: Color, lit = 0): BufferGeometry {
-  const geo = g.index ? g.toNonIndexed() : g;
-  geo.deleteAttribute('uv');
-  const n = geo.getAttribute('position').count;
-  const colors = new Float32Array(n * 3);
-  const glow = new Float32Array(n).fill(lit);
-  for (let i = 0; i < n; i++) colors.set([color.r, color.g, color.b], i * 3);
-  geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
-  geo.setAttribute('lit', new Float32BufferAttribute(glow, 1));
-  return geo;
-}
-
-function at<T extends BufferGeometry>(g: T, x: number, y: number, z: number, rotZ = 0, rotY = 0): T {
-  if (rotZ) g.rotateZ(rotZ);
-  if (rotY) g.rotateY(rotY);
-  g.translate(x, y, z);
-  return g;
-}
-
-function merge(parts: BufferGeometry[]): BufferGeometry {
-  const g = mergeGeometries(parts);
-  if (!g) throw new Error('Could not merge prop parts');
-  return mergeVertices(g);
-}
 
 /**
  * The cast-iron lamp of Baku's center and the Boulevard: a fluted post on a
@@ -86,19 +55,6 @@ function classicLamp(): BufferGeometry {
   return merge(parts);
 }
 
-/** A low-poly globe with smooth normals, so it still reads as round. */
-function globe(r: number): BufferGeometry {
-  const g = new IcosahedronGeometry(r, 0);
-  const pos = g.getAttribute('position');
-  const nrm = g.getAttribute('normal');
-  const v = new Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).normalize();
-    nrm.setXYZ(i, v.x, v.y, v.z);
-  }
-  return g;
-}
-
 /** A tall galvanized street light with an arm reaching over the road (+Z) and an LED head. */
 function modernLamp(): BufferGeometry {
   return merge([
@@ -108,14 +64,6 @@ function modernLamp(): BufferGeometry {
     part(at(new BoxGeometry(0.3, 0.1, 0.7), 0, 8.45, 1.8), GALVANIZED),
     part(at(new BoxGeometry(0.24, 0.02, 0.58), 0, 8.39, 1.8), GLASS, 1),
   ]);
-}
-
-/** A box tilted about X (its own center), placed at (x, y, z). */
-function tilted(w: number, h: number, d: number, tilt: number, x: number, y: number, z: number): BufferGeometry {
-  const g = new BoxGeometry(w, h, d);
-  g.rotateX(tilt);
-  g.translate(x, y, z);
-  return g;
 }
 
 /**
@@ -168,22 +116,77 @@ function drumBin(): BufferGeometry {
   ]);
 }
 
-/** Props are lit like everything else, and their lamp glass glows warm after dark. */
+/**
+ * Props are lit like everything else, and their lamp glass glows warm after
+ * dark (lit = 1). Foliage (lit = -1: clipped shrubs; -2: flower beds) gets a
+ * fine leafy texture in color and relief, fading out with distance.
+ */
 function propMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
   patchMaterial(material, 'prop-lights', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float lit;\nvarying float vLit;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = lit;');
+      .replace('#include <common>', '#include <common>\nattribute float lit;\nvarying float vLit;\nvarying vec3 vLeafPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLit = lit;\nvLeafPos = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying float vLit;')
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif ( vLit > 0.5 ) roughnessFactor = 0.2;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif ( vLit > 0.5 ) metalnessFactor = 0.0;')
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+uniform float cityLights;
+varying float vLit;
+varying vec3 vLeafPos;
+float leafHash( vec3 p ) {
+	return fract( sin( dot( p, vec3( 127.1, 311.7, 74.7 ) ) ) * 43758.5453 );
+}
+float leafNoise( vec3 p ) {
+	vec3 i = floor( p );
+	vec3 f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix(
+		mix( mix( leafHash( i ), leafHash( i + vec3( 1.0, 0.0, 0.0 ) ), f.x ), mix( leafHash( i + vec3( 0.0, 1.0, 0.0 ) ), leafHash( i + vec3( 1.0, 1.0, 0.0 ) ), f.x ), f.y ),
+		mix( mix( leafHash( i + vec3( 0.0, 0.0, 1.0 ) ), leafHash( i + vec3( 1.0, 0.0, 1.0 ) ), f.x ), mix( leafHash( i + vec3( 0.0, 1.0, 1.0 ) ), leafHash( i + vec3( 1.0, 1.0, 1.0 ) ), f.x ), f.y ),
+		f.z );
+}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+float leafH = 0.0;
+if ( vLit < -0.5 ) {
+	// Sprays of leaves: two octaves of noise, the gaps between them dark.
+	float near = 1.0 - smoothstep( 0.01, 0.04, length( fwidth( vLeafPos ) ) );
+	leafH = ( 0.6 * leafNoise( vLeafPos * 11.0 ) + 0.4 * leafNoise( vLeafPos * 29.0 + 3.7 ) ) * near;
+	if ( vLit < -1.5 ) {
+		// Flower beds: the vertex color is the blooms', scattered among leaves; from afar, their average.
+		float bloom = leafNoise( vLeafPos * 58.0 + 1.3 );
+		float share = mix( 0.45, smoothstep( 0.52, 0.62, bloom ), near );
+		diffuseColor.rgb = mix( vec3( 0.06, 0.15, 0.04 ), diffuseColor.rgb, share );
+		leafH = max( leafH, bloom * near );
+	}
+	diffuseColor.rgb *= mix( 1.0, 0.45 + 1.1 * leafH, near );
+}`,
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+if ( vLit < -0.5 ) {
+	// Relief from the leaves' height (surface gradient), so the sun picks out the sprays.
+	vec3 sp = - vViewPosition;
+	vec3 sx = dFdx( sp );
+	vec3 sy = dFdy( sp );
+	vec2 dh = vec2( dFdx( leafH ), dFdy( leafH ) ) * 0.06;
+	vec3 r1 = cross( sy, normal );
+	vec3 r2 = cross( normal, sx );
+	float det = dot( sx, r1 );
+	normal = normalize( abs( det ) * normal - sign( det ) * ( dh.x * r1 + dh.y * r2 ) );
+}`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif ( vLit > 0.5 ) roughnessFactor = 0.2;\nif ( vLit < -0.5 ) roughnessFactor = 0.9;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif ( vLit > 0.5 ) metalnessFactor = 0.0;\nif ( vLit < -0.5 ) metalnessFactor = 0.0;')
       .replace(
         '#include <emissivemap_fragment>',
         // Dimmer far away: dozens of lanterns a few pixels apart would bloom together into a haze.
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3( 1.0, 0.78, 0.5 ) * vLit * cityLights * 2.4 * mix( 1.0, 0.25, smoothstep( 80.0, 350.0, length( vViewPosition ) ) );',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3( 1.0, 0.78, 0.5 ) * max( vLit, 0.0 ) * cityLights * 2.4 * mix( 1.0, 0.25, smoothstep( 80.0, 350.0, length( vViewPosition ) ) );',
       );
   });
   return material;
@@ -297,10 +300,10 @@ function farLights(lamps: { x: number; z: number; kind: number; heading: number 
   const positions = new Float32Array(lamps.length * 3);
   lamps.forEach((l, k) => {
     const h = (l.heading * Math.PI) / 180;
-    // At the lanterns: the classic lamp's globes, or the modern lamp's head out over the road.
-    const reach = l.kind === 0 ? 0 : 1.8;
+    // At the lanterns: the classic lamp's globes, the modern lamp's head out over the road, the Boulevard lamps' heads and globes.
+    const reach = l.kind === 1 ? 1.8 : 0;
     positions[k * 3] = l.x + Math.sin(h) * reach;
-    positions[k * 3 + 1] = terrain.heightAt(l.x, l.z) + (l.kind === 0 ? 3.7 : 8.35);
+    positions[k * 3 + 1] = terrain.heightAt(l.x, l.z) + [3.7, 8.35, TULIP_HEAD_HEIGHT, GRAND_GLOBE_HEIGHT][l.kind];
     positions[k * 3 + 2] = l.z + Math.cos(h) * reach;
   });
   const g = new BufferGeometry();
@@ -346,40 +349,61 @@ interface Chunk {
 const chunks: Chunk[] = [];
 const nightOnly: Points[] = []; // far lights, skipped by day
 
-/** Street lamps (their light is baked into the lamp map), benches, the Boulevard's bins, and fountains. */
+/** Lamp models by kind: classic lantern, modern pole, the Boulevard's double-arm LED lamp and its four-globe lamp. */
+const LAMP_KIND: Partial<Record<PromenadeKind, number>> = { tulip: 2, grand: 3 };
+/** The other models by name, in the order of their meshes. */
+const OTHER = ['bench', 'barrel', 'ringBin', 'planter', 'planterRed', 'thuja'] as const;
+
+/** Street lamps (their light is baked into the lamp map), benches, the Boulevard's furniture, and fountains. */
 export function createStreetFurniture(props: PropsData, terrain: Terrain): Group {
   const group = new Group();
   group.name = 'street-furniture';
   const s = 1 / props.precision;
   const material = propMaterial();
-  const models = [classicLamp(), modernLamp()];
-  const benchModel = bench();
-  const binModel = drumBin();
+  const models = [classicLamp(), modernLamp(), tulipLamp(), grandLamp()];
+  const others: Record<(typeof OTHER)[number], BufferGeometry> = {
+    bench: bench(),
+    barrel: drumBin(),
+    ringBin: ringBin(),
+    planter: planter(FLOWERS[0]),
+    planterRed: planter(FLOWERS[1]),
+    thuja: thuja(),
+  };
 
-  // y, when given, is the height to stand at (the Boulevard's walkway is out over the water).
+  // y, when given, is the height to stand at.
   type Item = { x: number; z: number; heading: number; kind: number; y?: number };
-  const buckets = new Map<string, { lamps: Item[][]; benches: Item[]; bins: Item[] }>();
+  const buckets = new Map<string, { lamps: Item[][]; others: Map<string, Item[]> }>();
   const bucket = (x: number, z: number) => {
     const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
     let b = buckets.get(key);
-    if (!b) buckets.set(key, (b = { lamps: [[], []], benches: [], bins: [] }));
+    if (!b) buckets.set(key, (b = { lamps: [[], [], [], []], others: new Map() }));
     return b;
   };
+  const addOther = (name: string, item: Item) => {
+    const list = bucket(item.x, item.z).others;
+    let found = list.get(name);
+    if (!found) list.set(name, (found = []));
+    found.push(item);
+  };
+  // The Boulevard's promenade has its own lamps and benches, so the generic ones are left off it.
   const L = props.lamps;
   for (let i = 0; i < L.length; i += 4) {
     const x = L[i] * s;
     const z = L[i + 1] * s;
+    if (promenadeGround.contains(x, z)) continue;
     bucket(x, z).lamps[L[i + 2]].push({ x, z, heading: L[i + 3], kind: L[i + 2] });
   }
   const B = props.benches;
   for (let i = 0; i < B.length; i += 3) {
     const x = B[i] * s;
     const z = B[i + 1] * s;
-    bucket(x, z).benches.push({ x, z, heading: B[i + 2], kind: 0 });
+    if (promenadeGround.contains(x, z)) continue;
+    addOther('bench', { x, z, heading: B[i + 2], kind: 0 });
   }
   for (const item of promenadeFurniture()) {
-    const b = bucket(item.x, item.z);
-    (item.kind === 0 ? b.benches : b.bins).push(item);
+    const lamp = LAMP_KIND[item.kind];
+    if (lamp !== undefined) bucket(item.x, item.z).lamps[lamp].push({ ...item, kind: lamp });
+    else addOther(item.kind, { ...item, kind: 0 });
   }
 
   const m = new Matrix4();
@@ -405,12 +429,10 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
       chunk.meshes.push(mesh);
       allLamps.push(...list);
     });
-    for (const [list, model, name] of [
-      [b.benches, benchModel, 'benches'],
-      [b.bins, binModel, 'bins'],
-    ] as const) {
-      if (!list.length) continue;
-      const mesh = new InstancedMesh(model, material, list.length);
+    for (const name of OTHER) {
+      const list = b.others.get(name);
+      if (!list) continue;
+      const mesh = new InstancedMesh(others[name], material, list.length);
       mesh.name = name;
       list.forEach((item, k) => mesh.setMatrixAt(k, place(item, 0)));
       mesh.castShadow = true;

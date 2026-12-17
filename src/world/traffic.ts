@@ -46,6 +46,8 @@ const NEAR = 115; // closer than this a car uses the detailed mesh...
 const MIDDLE = 300; // ...closer than this the simpler one, and beyond it a few blocks
 const CAR_LENGTH = 4.6;
 const JUNCTION_ZONE = 14; // meters before a junction where a car asks to cross it
+const MERGE_COS = Math.cos((35 * Math.PI) / 180); // lanes meeting closer to parallel than this merge or fork
+const MERGE_ZONE = 35; // meters either side of a merge or fork where cars on the other lane count as ahead
 const GIVE_UP = 7; // seconds a car waits at a junction before going anyway
 
 // Intelligent driver model.
@@ -222,6 +224,16 @@ export class Traffic {
   private readonly hold: Int16Array;
   private readonly holdLane: Int32Array;
   private readonly holdSince: Float32Array;
+  /** Per node: how far its junction box reaches from the node, from the widest road meeting there. */
+  private readonly radius: Float32Array;
+  /** Per node: whether cars must take turns there (lanes come in from more than one direction). */
+  private readonly crossing: Uint8Array;
+  /** Per lane: the lanes running into its end node alongside it (a merge). */
+  private readonly merges: number[][];
+  /** Per lane: the lanes running out of its start node alongside it (a fork). */
+  private readonly forks: number[][];
+  /** Per lane: which flow it joins at its end junction (lanes that merge share one). */
+  private readonly flow: Int32Array;
 
   private readonly spawnLanes: number[] = [];
   private readonly spawnCum: number[] = [];
@@ -257,6 +269,41 @@ export class Traffic {
     this.hold = new Int16Array(nodes);
     this.holdLane = new Int32Array(nodes).fill(-1);
     this.holdSince = new Float32Array(nodes);
+    this.radius = new Float32Array(nodes);
+    for (const l of this.lanes) {
+      const r = l.half + Math.abs(l.shift);
+      this.radius[l.from] = Math.max(this.radius[l.from], r);
+      this.radius[l.to] = Math.max(this.radius[l.to], r);
+    }
+    const into: number[][] = Array.from({ length: nodes }, () => []);
+    const outOf: number[][] = Array.from({ length: nodes }, () => []);
+    this.lanes.forEach((l, i) => {
+      into[l.to].push(i);
+      outOf[l.from].push(i);
+    });
+    const d = this.dirs;
+    this.merges = this.lanes.map(() => []);
+    this.forks = this.lanes.map(() => []);
+    for (let n = 0; n < nodes; n++) {
+      for (const a of into[n]) for (const b of into[n]) {
+        if (a !== b && d[a * 4 + 2] * d[b * 4 + 2] + d[a * 4 + 3] * d[b * 4 + 3] > MERGE_COS) this.merges[a].push(b);
+      }
+      for (const a of outOf[n]) for (const b of outOf[n]) {
+        if (a !== b && d[a * 4] * d[b * 4] + d[a * 4 + 1] * d[b * 4 + 1] > MERGE_COS) this.forks[a].push(b);
+      }
+    }
+    // Two lanes that both fork and merge (parallel ways between the same nodes) only merge, so
+    // the order between cars on them is never both ways round.
+    this.forks = this.forks.map((f, a) => f.filter((b) => !this.merges[a].includes(b)));
+    this.flow = Int32Array.from(this.lanes, (_, i) => i);
+    for (let pass = 0; pass < 3; pass++) {
+      for (let a = 0; a < this.lanes.length; a++) for (const b of this.merges[a]) this.flow[a] = Math.min(this.flow[a], this.flow[b]);
+    }
+    // Where everything coming in merges into one flow (a fork, or one-way streets joining), nobody
+    // crosses anybody's path: the merge sorts itself out by zipping.
+    this.crossing = Uint8Array.from({ length: nodes }, (_, n) =>
+      this.degree[n] > 2 && into[n].some((l) => this.flow[l] !== this.flow[into[n][0]]) ? 1 : 0,
+    );
 
     const materials = createMaterials();
     this.mid = STYLES.map(({ style }) => new CarLayer(createTrafficCarGeometry('mid', style), materials, `traffic-near-${style}`, true));
@@ -330,7 +377,8 @@ export class Traffic {
   private claim(car: Car, node: number): boolean {
     if (car.claimed === node) return true;
     const free = this.hold[node] === 0;
-    const sameFlow = this.holdLane[node] === car.lane && this.time - this.holdSince[node] < 6;
+    const held = this.holdLane[node];
+    const sameFlow = held >= 0 && this.flow[held] === this.flow[car.lane] && this.time - this.holdSince[node] < 6;
     if (!free && !sameFlow && car.wait < GIVE_UP) return false;
     this.release(car);
     if (free) {
@@ -340,6 +388,16 @@ export class Traffic {
     this.hold[node]++;
     car.claimed = node;
     car.claimLane = car.lane;
+    return true;
+  }
+
+  /** Whether a car turning into lane `lane`, sub-lane `sub`, at s would have room there. */
+  private roomAt(lane: number, sub: number, s: number, self: number): boolean {
+    for (let j = this.head[lane]; j >= 0; j = this.chain[j]) {
+      if (j === self) continue;
+      const o = this.cars[j];
+      if (o.lane === lane && o.sub === sub && Math.abs(o.s - s) < CAR_LENGTH * 1.3) return false;
+    }
     return true;
   }
 
@@ -398,8 +456,51 @@ export class Traffic {
         }
       }
     }
+    // Where two lanes merge, whoever is nearer the junction goes first (a zip); where they fork, the
+    // car further out on either branch is ahead, until the branches part.
+    const lane = this.lanes[car.lane];
+    const toEnd = lane.length - car.s;
+    if (toEnd < MERGE_ZONE) {
+      for (const m of this.merges[car.lane]) {
+        const len = this.lanes[m].length;
+        for (let j = this.head[m]; j >= 0; j = this.chain[j]) {
+          const o = this.cars[j];
+          const oEnd = len - o.s;
+          if (oEnd > toEnd || (oEnd === toEnd && j > i) || !this.inPath(car, o)) continue;
+          const g = toEnd - oEnd - CAR_LENGTH;
+          if (g < gap) {
+            gap = g;
+            speed = o.v;
+          }
+        }
+      }
+    }
     this.gap = gap;
     this.leadSpeed = speed;
+    if (toEnd < MERGE_ZONE && car.next >= 0) this.forkAhead(car.next, -toEnd, i, car);
+    if (car.s < MERGE_ZONE) this.forkAhead(car.lane, car.s, i, car);
+  }
+
+  /** Narrows the gap to a car ahead on the lanes forking off alongside `lane`, for a car `s` along it. */
+  private forkAhead(lane: number, s: number, i: number, car: Car): void {
+    for (const f of this.forks[lane]) {
+      for (let j = this.head[f]; j >= 0; j = this.chain[j]) {
+        const o = this.cars[j];
+        if (o.s < s || (o.s === s && j > i) || o.s > MERGE_ZONE || !this.inPath(car, o)) continue;
+        const g = o.s - s - CAR_LENGTH;
+        if (g < this.gap) {
+          this.gap = g;
+          this.leadSpeed = o.v;
+        }
+      }
+    }
+  }
+
+  /** Whether car `o` sits across the path straight ahead of `car` (or behind it). */
+  private inPath(car: Car, o: Car): boolean {
+    const fx = -Math.sin(car.heading);
+    const fz = -Math.cos(car.heading);
+    return Math.abs((o.x - car.x) * fz - (o.z - car.z) * fx) < 2.6;
   }
 
   update(dt: number, camera: Camera, obstacle: Vector3 | null): void {
@@ -453,12 +554,14 @@ export class Traffic {
       let gap = this.gap;
       let leadSpeed = this.leadSpeed;
 
-      // Wait at the stop line until the junction ahead is clear.
-      if (toEnd < JUNCTION_ZONE && this.degree[lane.to] > 2) {
+      // Wait at the stop line, clear of the junction box, until the junction ahead is clear (on a
+      // short stretch between two junctions, no closer than halfway along it).
+      const stopBack = Math.min(Math.max(this.radius[lane.to] + 1, 2.5), lane.length * 0.5);
+      if (toEnd < JUNCTION_ZONE + stopBack && this.crossing[lane.to]) {
         if (car.claimed >= 0 && car.claimed !== lane.to && car.lane !== car.claimLane) this.release(car);
         if (!this.claim(car, lane.to)) {
           car.wait += dt;
-          const stop = toEnd - 2.5;
+          const stop = toEnd - stopBack;
           if (stop < gap) {
             gap = Math.max(stop, 0.1);
             leadSpeed = 0;
@@ -497,20 +600,36 @@ export class Traffic {
           lane = this.lanes[car.lane];
           break;
         }
-        car.s -= lane.length;
         const prevOffset = this.offsets[car.lane][car.sub];
-        car.lane = car.next;
-        lane = this.lanes[car.lane];
-        const offs = this.offsets[car.lane];
-        // Keep to the closest lane, with the odd lane change.
+        const offs = this.offsets[car.next];
+        const enter = car.s - lane.length;
+        // Keep to the closest lane, with the odd lane change, but only into a lane with room.
         let best = 0;
         for (let k = 1; k < offs.length; k++) if (Math.abs(offs[k] - prevOffset) < Math.abs(offs[best] - prevOffset)) best = k;
-        if (offs.length > 1 && Math.random() < 0.15) best = Math.min(Math.max(best + (Math.random() < 0.5 ? -1 : 1), 0), offs.length - 1);
+        if (offs.length > 1 && Math.random() < 0.15) {
+          const other = Math.min(Math.max(best + (Math.random() < 0.5 ? -1 : 1), 0), offs.length - 1);
+          if (this.roomAt(car.next, other, enter, i)) best = other;
+        }
+        if (!this.roomAt(car.next, best, enter, i)) {
+          let free = -1;
+          for (let k = 0; k < offs.length; k++) if (this.roomAt(car.next, k, enter, i) && (free < 0 || Math.abs(offs[k] - prevOffset) < Math.abs(offs[free] - prevOffset))) free = k;
+          if (free < 0) {
+            // No room yet (another car just turned in): wait here.
+            car.s = lane.length;
+            car.v = 0;
+            break;
+          }
+          best = free;
+        }
+        car.s = enter;
+        car.lane = car.next;
+        lane = this.lanes[car.lane];
         car.sub = best;
         car.seg = 0;
         car.next = this.chooseNext(car.lane);
       }
-      if (car.claimed >= 0 && car.lane !== car.claimLane && car.s > 6) this.release(car);
+      // Let go of the junction once clear of its box.
+      if (car.claimed >= 0 && car.lane !== car.claimLane && car.s > Math.max(6, this.radius[lane.from] + CAR_LENGTH)) this.release(car);
 
       // Ease toward the lane so corners and lane changes are rounded off.
       car.seg = sampleLane(lane, car.s, this.offsets[car.lane][car.sub], car.seg, this.sample);

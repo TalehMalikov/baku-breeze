@@ -92,6 +92,16 @@ const ROCK_SPACING = 1.15;
 const TERRACE_COLOR = 0xb8b0a2;
 const ROCK_COLOR = 0x8b867d;
 
+// The Boulevard's sea balustrade along the walkway's outer edge: a low pale
+// stone plinth, square stone piers with caps, and three steel tube rails
+// between them with a slim post in the middle of each span.
+const BALUSTRADE_SETBACK = 0.4; // from the walkway's outer face
+const PLINTH = { half: 0.21, height: 0.26 };
+const PIER = { spacing: 6.2, half: 0.24, height: 1.0, capHalf: 0.29, cap: 0.08 };
+const RAILS = [0.48, 0.67, 0.86]; // heights above the walkway
+const STONE_COLOR = 0xd8d1c2;
+const STEEL_COLOR = 0x9ea3a7;
+
 /**
  * The promenade's edge along the shore near the center. Shore pieces arrive
  * in ring order with the land on their left; they are gathered into runs and
@@ -109,6 +119,8 @@ export class ShoreRailing {
   private run: ShorePoint[] = [];
   private readonly steps = new Map<string, Piece>();
   private readonly rocks = new Map<string, number[]>(); // x, y, z, scale, yaw per rock
+  private readonly stone = new Map<string, Piece>(); // balustrade plinth and piers
+  private readonly steel = new Map<string, Piece>(); // balustrade rails
 
   constructor(private readonly terrain: Terrain) {}
 
@@ -274,6 +286,7 @@ export class ShoreRailing {
       const len = Math.hypot(b.x - a.x, b.z - a.z);
       let rocks = this.rocks.get(key);
       if (!rocks) this.rocks.set(key, (rocks = []));
+      this.balustradeSegment(at(k, [out + WALKWAY - BALUSTRADE_SETBACK, () => WALKWAY_HEIGHT]), at(k + 1, [out + WALKWAY - BALUSTRADE_SETBACK, () => WALKWAY_HEIGHT]), key, k === 0);
       for (let d = 0; d < len; d += ROCK_SPACING) {
         const f = d / len;
         const h = hash2(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f);
@@ -283,6 +296,47 @@ export class ShoreRailing {
         rocks.push(a.x + (b.x - a.x) * f + mx * reach, -0.12 + h * 0.18, a.z + (b.z - a.z) * f + mz * reach, 0.42 + 0.36 * fract(h * 7.31), h * 6.28);
       }
     }
+  }
+
+  private runDistance = 0; // along the current run's balustrade
+
+  /** One stretch of the sea balustrade, from a to b on top of the walkway (y is the walkway's height). */
+  private balustradeSegment(a: number[], b: number[], key: string, first: boolean): void {
+    const [ax, y, az] = a;
+    const [bx, , bz] = b;
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1e-4) return;
+    const piece = (map: Map<string, Piece>): Piece => {
+      let p = map.get(key);
+      if (!p) map.set(key, (p = { positions: [], normals: [], indices: [] }));
+      return p;
+    };
+    // Stretch the plinth a little past both ends so the miters close.
+    const ux = (bx - ax) / len;
+    const uz = (bz - az) / len;
+    const e = PLINTH.half * 0.5;
+    this.target = piece(this.stone);
+    this.bar(ax - ux * e, y + PLINTH.height / 2, az - uz * e, bx + ux * e, y + PLINTH.height / 2, bz + uz * e, PLINTH.half, PLINTH.height / 2);
+    this.target = piece(this.steel);
+    for (const h of RAILS) this.bar(ax, y + h, az, bx, y + h, bz, 0.022, 0.022);
+    // Piers every PIER.spacing along the run, slim posts halfway between them.
+    if (first) this.runDistance = 0;
+    const half = PIER.spacing / 2;
+    const s0 = this.runDistance;
+    for (let n = Math.ceil(s0 / half - 1e-6); n * half < s0 + len; n++) {
+      const f = (n * half - s0) / len;
+      const px = ax + (bx - ax) * f;
+      const pz = az + (bz - az) * f;
+      if (n % 2 === 0) {
+        this.target = piece(this.stone);
+        this.box(px, y, pz, ux, uz, PIER.half, PIER.height, PIER.half);
+        this.box(px, y + PIER.height, pz, ux, uz, PIER.capHalf, PIER.cap, PIER.capHalf);
+      } else {
+        this.target = piece(this.steel);
+        this.box(px, y + PLINTH.height, pz, ux, uz, 0.018, RAILS[2] - PLINTH.height + 0.02, 0.018);
+      }
+    }
+    this.runDistance = s0 + len;
   }
 
   /** A square bar from a to b, half-width w and half-height h. */
@@ -374,6 +428,8 @@ export class ShoreRailing {
     };
     add(this.pieces, material, 'railing');
     add(this.steps, terraceMaterial, 'terrace');
+    add(this.stone, new MeshStandardMaterial({ color: STONE_COLOR, roughness: 0.7, metalness: 0 }), 'balustrade');
+    add(this.steel, new MeshStandardMaterial({ color: STEEL_COLOR, roughness: 0.32, metalness: 0.85 }), 'balustrade-rails');
     const rockGeometry = rockShape();
     const rockMaterial = new MeshStandardMaterial({ color: ROCK_COLOR, roughness: 0.92, metalness: 0 });
     const m = new Matrix4();

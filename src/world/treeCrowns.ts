@@ -336,10 +336,12 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
   } else if (spec.limbs === 'tiers') {
     // Pine: whorls of limbs up the trunk, reaching out and slightly up.
     const crownTop = Math.max(...blobs.map((b) => b.y + (b.ry ?? b.r)));
-    limb(top, new Vector3(0, crownTop * 0.92, 0), trunk.radius * 0.72, 0.04);
-    for (let y = trunk.height * 0.85; y < crownTop * 0.85; y += 0.9) {
+    // How far the crown spreads at height y, so no limb pokes out of it.
+    const spread = (y: number) => Math.max(0, ...blobs.map((b) => { const t = (y - b.y) / (b.ry ?? b.r); return t * t < 1 ? b.r * Math.sqrt(1 - t * t) : 0; }));
+    limb(top, new Vector3(0, crownTop * 0.8, 0), trunk.radius * 0.72, 0.04);
+    for (let y = trunk.height * 0.85; y < crownTop * 0.8; y += 0.9) {
       const n = 2;
-      const reach = 1.2 + (1 - y / crownTop) * 2.2;
+      const reach = Math.min(1.2 + (1 - y / crownTop) * 2.2, spread(y + 0.5) * 0.75);
       for (let k = 0; k < n; k++) {
         const a = r() * Math.PI * 2;
         const from = new Vector3(0, y, 0);
@@ -376,7 +378,8 @@ export function leafGeometry(spec: CrownSpec, seed: number): BufferGeometry {
   const r = rng(seed);
   const { blobs } = spec;
   const { center, top, bottom, radius } = crownBounds(blobs);
-  const volumes = blobs.map((b) => b.r * b.r * (b.ry ?? b.r));
+  // Shared out by each lobe's surface rather than its volume, so small lobes (a crown's tip) aren't bare.
+  const volumes = blobs.map((b) => b.r * Math.max(b.r, b.ry ?? b.r));
   const total = volumes.reduce((a, v) => a + v, 0);
   const pos: number[] = [];
   const nrm: number[] = [];
@@ -431,7 +434,8 @@ export function leafGeometry(spec: CrownSpec, seed: number): BufferGeometry {
       t.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(n).normalize();
       b.crossVectors(n, t);
     }
-    const half = (spec.cardSize[0] + r() * (spec.cardSize[1] - spec.cardSize[0])) / 2;
+    // No card wider than the lobe it sits in, or small lobes (a pine's tip) wear them like plates.
+    const half = Math.min((spec.cardSize[0] + r() * (spec.cardSize[1] - spec.cardSize[0])) / 2, blob.r * 0.6);
     const base = pos.length / 3;
     const corners: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
     for (const [cx, cy] of corners) {
@@ -485,9 +489,9 @@ export const CROWNS: Record<TreeSpecies, CrownSpec> = {
       { x: -0.2, y: 8.0, z: -0.3, r: 1.4, ry: 1.2 },
       { x: 0.1, y: 9.2, z: 0.1, r: 0.8, ry: 0.9 },
     ],
-    cards: 110,
-    cardSize: [1.5, 2.3],
-    flat: 0.6,
+    cards: 130,
+    cardSize: [1.4, 2.1],
+    flat: 0.3,
     tile: 1,
     leaf: '#2f4a2c',
     bark: '#5b4636',

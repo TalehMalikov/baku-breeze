@@ -679,7 +679,8 @@ export function createCarModel(): VehicleModel {
 // Traffic: the same sedan as one merged geometry, at two coarser levels.
 
 /** Material slots of the traffic car geometry, in group order. */
-export const TRAFFIC_SLOTS = ['paint', 'glass', 'trim', 'lens', 'tail', 'chrome', 'plate', 'lamp'] as const;
+/** Material slots of traffic geometry, in the order traffic's materials come in ('cabin': bus windows lit inside at night). */
+export const TRAFFIC_SLOTS = ['paint', 'glass', 'trim', 'lens', 'tail', 'chrome', 'plate', 'lamp', 'cabin'] as const;
 const PLATE = 6;
 const LAMP = 7;
 const MID: ShellOptions = { keep: [0, 2, 4, 6, 8, 10, 12, 13, 15, 18, 20, 22, 25, 27], step: 0.32, archSteps: 4, ends: 2, gaps: false };
@@ -718,6 +719,11 @@ export function createTrafficCarGeometry(detail: 'mid' | 'low' | 'far', style: B
   } finally {
     S = SEDAN;
   }
+  return mergeTrafficSlots(lists);
+}
+
+/** One geometry from per-slot part lists (in TRAFFIC_SLOTS order), with a group per slot. */
+export function mergeTrafficSlots(lists: BufferGeometry[][]): BufferGeometry {
   const merged = lists.map((list) => {
     const parts = list.map((g) => {
       const n = g.index ? g.toNonIndexed() : g;

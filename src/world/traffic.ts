@@ -15,6 +15,7 @@ import {
   type Material,
 } from 'three';
 import { laneCount, type CityData } from '../data/cityData';
+import { BUS_LENGTH, createTrafficBusGeometry } from '../player/models/bus';
 import { createTrafficCarGeometry, type BodyStyle } from '../player/models/car';
 import { InstanceRing } from '../render/instanceRing';
 import { addLampLight } from '../render/lampLight';
@@ -67,14 +68,22 @@ const PALETTE: [string, number][] = [
   ['#c9b99a', 5],
   ['#2b3a2c', 2],
 ];
-/** Body styles and their shares: sedans, many big SUVs, compact hatchbacks, and the aubergine London-style cabs. */
-const STYLES: { style: BodyStyle; share: number }[] = [
-  { style: 'sedan', share: 0.5 },
+/**
+ * Body styles and their shares: sedans, many big SUVs, compact hatchbacks, the aubergine London-style
+ * cabs, and BakuBus buses on the main roads.
+ */
+const STYLES: { style: BodyStyle | 'bus'; share: number }[] = [
+  { style: 'sedan', share: 0.47 },
   { style: 'suv', share: 0.27 },
   { style: 'hatch', share: 0.16 },
   { style: 'cab', share: 0.07 },
+  { style: 'bus', share: 0.03 },
 ];
 const CAB_COLOR = new Color('#3f2244');
+/** BakuBus red, and the green of the newer electric buses. */
+const BUS_COLORS = [new Color('#a3121c'), new Color('#23853a')];
+/** Road classes a bus keeps to. */
+const BUS_ROADS = new Set(['trunk', 'primary', 'secondary', 'tertiary', 'trunk_link', 'primary_link', 'secondary_link', 'tertiary_link']);
 
 interface Car {
   lane: number;
@@ -88,6 +97,8 @@ interface Car {
   claimLane: number;
   wait: number;
   style: number; // index into STYLES
+  bus: boolean;
+  len: number; // meters, bumper to bumper
   color: Color;
   x: number;
   z: number;
@@ -145,8 +156,12 @@ function createMaterials(): Material[] {
   const plate = new MeshStandardMaterial({ color: '#e6e6e0', roughness: 0.5 });
   const lamp = new MeshStandardMaterial({ color: '#ffffff', emissive: '#fff6e6', emissiveIntensity: 1, roughness: 0.2 });
   nightGlow(lamp, 1.6, 4);
+  // A bus's windows: the same dark glass, lit from inside by the cabin's cool strip lights after dark.
+  const cabin = new MeshPhysicalMaterial({ color: '#0b1015', roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#dfe8ff', emissiveIntensity: 0.01 });
+  addSkyReflection(cabin, 0.9);
+  nightGlow(cabin, 0, 1);
   for (const m of [paint, trim, plate]) addLampLight(m, { perVertex: true, strength: 0.8 });
-  return [paint, ...[glass, trim, lens, tail, chrome, plate, lamp].map(untinted)];
+  return [paint, ...[glass, trim, lens, tail, chrome, plate, lamp, cabin].map(untinted)];
 }
 
 function pickStyle(rand: number): number {
@@ -214,6 +229,9 @@ export class Traffic {
   private readonly mid: CarLayer[]; // per body style
   private readonly low: CarLayer[];
   private readonly far: CarLayer; // too far for the style to show
+  private readonly farBus: CarLayer;
+  /** Per lane: whether a bus may drive it (a main road). */
+  private readonly busLane: Uint8Array;
 
   // Per-lane chains of the cars on it, rebuilt every frame.
   private readonly head: Int32Array;
@@ -261,6 +279,7 @@ export class Traffic {
     this.degree = network.degree;
     this.offsets = this.lanes.map(laneOffsets);
     this.speeds = Float32Array.from(this.lanes, (l) => CLASSES[data.roadClasses[l.cls]].speed);
+    this.busLane = Uint8Array.from(this.lanes, (l) => (BUS_ROADS.has(data.roadClasses[l.cls]) ? 1 : 0));
     this.weights = Float32Array.from(this.lanes, (l, i) => CLASSES[data.roadClasses[l.cls]].weight * this.offsets[i].length);
     this.dirs = new Float32Array(this.lanes.length * 4);
     this.lanes.forEach((l, i) => this.dirs.set([...laneDirection(l, false), ...laneDirection(l, true)], i * 4));
@@ -306,10 +325,13 @@ export class Traffic {
     );
 
     const materials = createMaterials();
-    this.mid = STYLES.map(({ style }) => new CarLayer(createTrafficCarGeometry('mid', style), materials, `traffic-near-${style}`, true));
-    this.low = STYLES.map(({ style }) => new CarLayer(createTrafficCarGeometry('low', style), materials, `traffic-middle-${style}`, false));
+    const geometry = (detail: 'mid' | 'low', style: BodyStyle | 'bus') =>
+      style === 'bus' ? createTrafficBusGeometry(detail) : createTrafficCarGeometry(detail, style);
+    this.mid = STYLES.map(({ style }) => new CarLayer(geometry('mid', style), materials, `traffic-near-${style}`, true));
+    this.low = STYLES.map(({ style }) => new CarLayer(geometry('low', style), materials, `traffic-middle-${style}`, false));
     this.far = new CarLayer(createTrafficCarGeometry('far'), materials, 'traffic-far', false);
-    this.group.add(...this.mid.map((l) => l.mesh), ...this.low.map((l) => l.mesh), this.far.mesh);
+    this.farBus = new CarLayer(createTrafficBusGeometry('far'), materials, 'traffic-far-bus', false);
+    this.group.add(...this.mid.map((l) => l.mesh), ...this.low.map((l) => l.mesh), this.far.mesh, this.farBus.mesh);
     this.group.name = 'traffic';
   }
 
@@ -345,10 +367,11 @@ export class Traffic {
     for (let attempt = 0; attempt < 12; attempt++) {
       const lane = this.randomLane();
       if (lane < 0) return false;
+      if (car.bus && !this.busLane[lane]) continue;
       const l = this.lanes[lane];
       const sub = Math.floor(Math.random() * this.offsets[lane].length);
       const s = Math.random() * l.length;
-      if (this.cars.some((o) => o !== car && o.lane === lane && o.sub === sub && Math.abs(o.s - s) < CAR_LENGTH * 2.5)) continue;
+      if (this.cars.some((o) => o !== car && o.lane === lane && o.sub === sub && Math.abs(o.s - s) < (o.len + car.len) * 1.25)) continue;
       this.release(car);
       car.lane = lane;
       car.sub = sub;
@@ -391,26 +414,28 @@ export class Traffic {
     return true;
   }
 
-  /** Whether a car turning into lane `lane`, sub-lane `sub`, at s would have room there. */
+  /** Whether car `self` turning into lane `lane`, sub-lane `sub`, at s would have room there. */
   private roomAt(lane: number, sub: number, s: number, self: number): boolean {
+    const len = this.cars[self].len;
     for (let j = this.head[lane]; j >= 0; j = this.chain[j]) {
       if (j === self) continue;
       const o = this.cars[j];
-      if (o.lane === lane && o.sub === sub && Math.abs(o.s - s) < CAR_LENGTH * 1.3) return false;
+      if (o.lane === lane && o.sub === sub && Math.abs(o.s - s) < (o.len + len) / 2 + 1.4) return false;
     }
     return true;
   }
 
-  /** A lane to turn into at the end of `lane`: mostly straight on, and onto bigger roads. */
-  private chooseNext(lane: number): number {
+  /** A lane to turn into at the end of `lane`: mostly straight on, and onto bigger roads (a bus keeps to them). */
+  private chooseNext(lane: number, bus = false): number {
     const l = this.lanes[lane];
     if (!l.next.length) return -1;
     if (l.next.length === 1) return l.next[0];
     const d = this.dirs;
+    const busRoad = bus && l.next.some((j) => this.busLane[j]);
     let total = 0;
     const w = l.next.map((j) => {
       const straight = d[lane * 4 + 2] * d[j * 4] + d[lane * 4 + 3] * d[j * 4 + 1];
-      const weight = this.weights[j] * (straight > 0.8 ? 3 : straight > -0.3 ? 1 : 0.15);
+      const weight = busRoad && !this.busLane[j] ? 0 : this.weights[j] * (straight > 0.8 ? 3 : straight > -0.3 ? 1 : 0.15);
       total += weight;
       return weight;
     });
@@ -437,7 +462,7 @@ export class Traffic {
       if (j === i) continue;
       const o = this.cars[j];
       if (o.sub !== car.sub || o.s <= car.s) continue;
-      const g = o.s - car.s - CAR_LENGTH;
+      const g = o.s - car.s - (o.len + car.len) / 2;
       if (g < gap) {
         gap = g;
         speed = o.v;
@@ -449,7 +474,7 @@ export class Traffic {
       for (let j = this.head[car.next]; j >= 0; j = this.chain[j]) {
         const o = this.cars[j];
         if (o.sub !== sub) continue;
-        const g = toEnd + o.s - CAR_LENGTH;
+        const g = toEnd + o.s - (o.len + car.len) / 2;
         if (g < gap) {
           gap = g;
           speed = o.v;
@@ -467,7 +492,7 @@ export class Traffic {
           const o = this.cars[j];
           const oEnd = len - o.s;
           if (oEnd > toEnd || (oEnd === toEnd && j > i) || !this.inPath(car, o)) continue;
-          const g = toEnd - oEnd - CAR_LENGTH;
+          const g = toEnd - oEnd - (o.len + car.len) / 2;
           if (g < gap) {
             gap = g;
             speed = o.v;
@@ -487,7 +512,7 @@ export class Traffic {
       for (let j = this.head[f]; j >= 0; j = this.chain[j]) {
         const o = this.cars[j];
         if (o.s < s || (o.s === s && j > i) || o.s > MERGE_ZONE || !this.inPath(car, o)) continue;
-        const g = o.s - s - CAR_LENGTH;
+        const g = o.s - s - (o.len + car.len) / 2;
         if (g < this.gap) {
           this.gap = g;
           this.leadSpeed = o.v;
@@ -514,9 +539,12 @@ export class Traffic {
       this.refreshSpawnLanes(cx, cz, 0, SPAWN_MAX);
       for (let i = 0; i < COUNT; i++) {
         const style = pickStyle(Math.random());
+        const kind = STYLES[style].style;
+        const bus = kind === 'bus';
+        const color = bus ? BUS_COLORS[Math.random() < 0.7 ? 0 : 1] : kind === 'cab' ? CAB_COLOR : pickColor(Math.random());
         const car: Car = {
-          lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: 0.85 + Math.random() * 0.25, next: -1, claimed: -1, claimLane: -1, wait: 0,
-          style, color: STYLES[style].style === 'cab' ? CAB_COLOR : pickColor(Math.random()), x: 0, z: 0, y: 0, heading: 0, pitch: 0,
+          lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: bus ? 0.75 + Math.random() * 0.1 : 0.85 + Math.random() * 0.25, next: -1, claimed: -1,
+          claimLane: -1, wait: 0, style, bus, len: bus ? BUS_LENGTH : CAR_LENGTH, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
         };
         this.cars.push(car);
         if (!this.place(car)) car.lane = -1;
@@ -548,7 +576,7 @@ export class Traffic {
       if (Math.hypot(car.x - cx, car.z - cz) > LIVE && !this.place(car)) continue;
 
       let lane = this.lanes[car.lane];
-      if (car.next < 0) car.next = this.chooseNext(car.lane);
+      if (car.next < 0) car.next = this.chooseNext(car.lane, car.bus);
       const toEnd = lane.length - car.s;
       this.leader(i, car);
       let gap = this.gap;
@@ -561,7 +589,7 @@ export class Traffic {
         if (car.claimed >= 0 && car.claimed !== lane.to && car.lane !== car.claimLane) this.release(car);
         if (!this.claim(car, lane.to)) {
           car.wait += dt;
-          const stop = toEnd - stopBack;
+          const stop = toEnd - stopBack - (car.len - CAR_LENGTH) / 2;
           if (stop < gap) {
             gap = Math.max(stop, 0.1);
             leadSpeed = 0;
@@ -577,8 +605,9 @@ export class Traffic {
         const fz = -Math.cos(car.heading);
         const ahead = ox * fx + oz * fz;
         const side = Math.abs(ox * fz - oz * fx);
-        if (ahead > 0 && ahead < 40 && side < 1.8 && ahead - CAR_LENGTH < gap) {
-          gap = Math.max(ahead - CAR_LENGTH, 0.1);
+        const reach = car.len / 2 + CAR_LENGTH / 2;
+        if (ahead > 0 && ahead < 40 && side < 1.8 && ahead - reach < gap) {
+          gap = Math.max(ahead - reach, 0.1);
           leadSpeed = 0;
         }
       }
@@ -626,10 +655,10 @@ export class Traffic {
         lane = this.lanes[car.lane];
         car.sub = best;
         car.seg = 0;
-        car.next = this.chooseNext(car.lane);
+        car.next = this.chooseNext(car.lane, car.bus);
       }
       // Let go of the junction once clear of its box.
-      if (car.claimed >= 0 && car.lane !== car.claimLane && car.s > Math.max(6, this.radius[lane.from] + CAR_LENGTH)) this.release(car);
+      if (car.claimed >= 0 && car.lane !== car.claimLane && car.s > Math.max(6, this.radius[lane.from] + car.len)) this.release(car);
 
       // Ease toward the lane so corners and lane changes are rounded off.
       car.seg = sampleLane(lane, car.s, this.offsets[car.lane][car.sub], car.seg, this.sample);
@@ -663,25 +692,27 @@ export class Traffic {
       const fx = -Math.sin(car.heading);
       const fz = -Math.cos(car.heading);
       if (d < near) {
-        const front = this.terrain.heightAt(car.x + fx * 1.3, car.z + fz * 1.3);
-        const back = this.terrain.heightAt(car.x - fx * 1.3, car.z - fz * 1.3);
+        const reach = car.len * 0.3;
+        const front = this.terrain.heightAt(car.x + fx * reach, car.z + fz * reach);
+        const back = this.terrain.heightAt(car.x - fx * reach, car.z - fz * reach);
         car.y = (front + back) / 2;
-        car.pitch = Math.atan2(front - back, 2.6);
+        car.pitch = Math.atan2(front - back, reach * 2);
       } else {
         car.y = this.terrain.heightAt(car.x, car.z);
         car.pitch = 0;
       }
       this.sphere.center.set(car.x, car.y + 0.8, car.z);
-      this.sphere.radius = 2.6;
+      this.sphere.radius = car.len * 0.57;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
       this.euler.set(car.pitch, car.heading, 0);
       this.quat.setFromEuler(this.euler);
       this.pos.set(car.x, car.y, car.z);
       this.matrix.compose(this.pos, this.quat, this.one);
-      (d < near ? this.mid[car.style] : d < middle ? this.low[car.style] : this.far).add(this.matrix, car.color);
+      (d < near ? this.mid[car.style] : d < middle ? this.low[car.style] : car.bus ? this.farBus : this.far).add(this.matrix, car.color);
     }
     for (const layer of this.mid) layer.finish();
     for (const layer of this.low) layer.finish();
     this.far.finish();
+    this.farBus.finish();
   }
 }

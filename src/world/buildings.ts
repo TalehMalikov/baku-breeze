@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, ShapeUtils, Vector2 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, ShapeUtils, Vector2, type Camera } from 'three';
 import { FACADE_STYLES, type CityData, type FacadeStyle } from '../data/cityData';
 import { createFacadeMaterial } from './facades/material';
 import { STYLE_SPECS, type StyleSpec } from './facades/styles';
@@ -250,12 +250,17 @@ function iHash(seed: number, a: number, b: number): number {
   return (h >>> 8) / 16777216;
 }
 
-/** Whether the shader's facadeUpper picks the projecting variant (a balcony, a shah-nishin) for this storey and bay. */
-function projects(style: FacadeStyle, seed: number, fl: number, col: number, bays: number): boolean {
+/**
+ * Which projecting tile the shader's facadeUpper picks for this storey and bay: 0 none, 1 a
+ * balcony or shah-nishin (or a Soviet glazed-in loggia), 2 a Soviet open balcony.
+ */
+function projects(style: FacadeStyle, seed: number, fl: number, col: number, bays: number): number {
   const perColumn = iHash(seed, Math.min(col, bays - 1 - col), 2);
-  if (style === 'oldcity') return iHash(seed, fl * 256 + col, 3) >= 0.3 && perColumn < 0.16 && fl < 1.5;
-  if (style === 'classic') return perColumn < 0.3 && fl < 2.5 && bays > 2 && col > 0 && col < bays - 1;
-  return false;
+  const perWindow = iHash(seed, fl * 256 + col, 3);
+  if (style === 'oldcity') return perWindow >= 0.3 && perColumn < 0.16 && fl < 1.5 ? 1 : 0;
+  if (style === 'classic') return perColumn < 0.3 && fl < 2.5 && bays > 2 && col > 0 && col < bays - 1 ? 1 : 0;
+  if (style === 'soviet') return perColumn < 0.4 ? 0 : perWindow < 0.62 ? 1 : 2;
+  return 0;
 }
 
 /**
@@ -267,7 +272,11 @@ const PROJECTIONS = {
   classic: { x0: 0.1324, x1: 0.8676, post: 0.047, depth: 0.62 },
   // The shah-nishin: wooden box from 0.62 to 2.98 under a dark cap up to 3.14.
   oldcity: { x0: 0.1094, x1: 0.8906, post: 0.02, depth: 0.55 },
+  // The Soviet balcony, glazed in (cladding to 1.05, glass to 2.65, a cap to 2.77) or open
+  // (slab edge to 0.19, railing to 1.1): both stand out on a slab across 0.18 to 3.02 of 3.2 m.
+  soviet: { x0: 0.0563, x1: 0.9437, post: 0.035, depth: 0.85 },
 } as const;
+type Projecting = keyof typeof PROJECTIONS;
 
 /** Emits a quad (two triangles) wound to face along n. */
 function quad(out: GeometryBuilder, p: number[][], f: number[][], n: number[], layout: readonly number[], color: Color): void {
@@ -286,7 +295,8 @@ function quad(out: GeometryBuilder, p: number[][], f: number[][], n: number[], l
  */
 function addProjection(
   out: GeometryBuilder,
-  style: 'classic' | 'oldcity',
+  style: Projecting,
+  variant: number,
   edge: { ax: number; az: number; ux: number; uz: number; cum: number },
   run: { total: number; unit: number; seed: number; code: number },
   col: number,
@@ -295,6 +305,7 @@ function addProjection(
   ground: number,
   layout: readonly number[],
   color: Color,
+  stack = 1,
 ): void {
   const spec = STYLE_SPECS[style];
   const P = PROJECTIONS[style];
@@ -352,6 +363,32 @@ function addProjection(
       side(sIn, D - t, yS, yR, u, nIn);
       level(Math.min(s, sIn), Math.max(s, sIn), 0, D, yR, yR - 0.05 * k, up);
     }
+  } else if (style === 'soviet') {
+    const y0 = base + 0.05 * k;
+    if (variant === 1) {
+      // Glazed in: a box of cladding and glass on its slab; the sides show the end panes. A stack
+      // of them, one above the other, is one tall box; the bands between show as slab edges.
+      const y1 = base + (stack - 1) * storey + 2.77 * k;
+      const uSide0 = col + P.x1 - 0.06;
+      const uSide1 = col + P.x0 + 0.06;
+      level(s0, s1, 0, D, y0, y0 + 0.02 * k, down);
+      front(s0, s1, D, y0, y1, outward);
+      side(s0, D, y0, y1, uSide0, left);
+      side(s1, D, y0, y1, uSide1, right);
+      level(s0, s1, 0, D, y1, base + 2.71 * k, up);
+    } else {
+      // Open: the slab and a solid front with its railing painted on (the door stays on the wall);
+      // only the faces you can see from outside.
+      const yS = base + 0.19 * k;
+      const yR = base + 1.1 * k;
+      const t = 0.05;
+      level(s0, s1, 0, D, y0, y0 + 0.02 * k, down);
+      front(s0, s1, D, y0, yR, outward);
+      level(s0, s1, D - t, D, yR, yR - 0.03 * k, up);
+      level(s0, s1, 0, D - t, yS, yS - 0.03 * k, up);
+      side(s0, D, y0, yR, uPost0, left);
+      side(s1, D, y0, yR, uPost1, right);
+    }
   } else {
     const y0 = base + 0.62 * k;
     const y1 = base + 2.98 * k;
@@ -373,6 +410,7 @@ function addProjection(
 
 function addBuilding(
   out: GeometryBuilder,
+  detail: GeometryBuilder,
   rings: Float64Array[],
   height: number,
   minHeight: number,
@@ -445,7 +483,7 @@ function addBuilding(
       });
       // Balconies and shah-nishins where the tiles paint them, on straight stretches only.
       const floors = layout[2] > layout[0] + 0.5 ? Math.round((layout[2] - layout[0]) / layout[1]) : 0;
-      if ((style === 'classic' || style === 'oldcity') && bays > 0 && floors > 0 && !floating) {
+      if ((style === 'classic' || style === 'oldcity' || style === 'soviet') && bays > 0 && floors > 0 && !floating) {
         const P = PROJECTIONS[style];
         for (let col = 0; col < bays; col++) {
           // The run's edge holding this bay's projection from side to side.
@@ -460,9 +498,15 @@ function addBuilding(
           const len = lengths[k];
           if (len < 0.5) continue;
           const edge = { ax: r[i * 2], az: r[i * 2 + 1], ux: (r[j * 2] - r[i * 2]) / len, uz: (r[j * 2 + 1] - r[i * 2 + 1]) / len, cum };
-          for (let fl = 0; fl < Math.min(floors, 3); fl++) {
-            if (!projects(style, seed, fl, col, bays)) continue;
-            addProjection(out, style, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor);
+          const top = style === 'soviet' ? floors : Math.min(floors, 3);
+          for (let fl = 0; fl < top; fl++) {
+            const variant = projects(style, seed, fl, col, bays);
+            if (!variant) continue;
+            // Soviet glazed-in loggias stacked one above another become one box.
+            let stack = 1;
+            if (style === 'soviet' && variant === 1) while (fl + stack < top && projects(style, seed, fl + stack, col, bays) === 1) stack++;
+            addProjection(detail, style, variant, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor, stack);
+            fl += stack - 1;
           }
         }
       }
@@ -505,6 +549,21 @@ function addBuilding(
   return parapet > 0 ? roofY : Number.NaN;
 }
 
+/** Balconies, loggias and shah-nishins standing out of the walls: drawn only near the camera. */
+const detailTiles: { mesh: Mesh; cx: number; cz: number }[] = [];
+const DETAIL_RANGE = 350; // meters from the camera to a tile's edge; beyond, the painted tiles alone look the same
+
+/** Shows the buildings' projecting parts on tiles near the camera only (far off they'd be a pixel deep). */
+export function updateBuildingDetail(camera: Camera, altitude: number): void {
+  const { x, z } = camera.position;
+  const above = Math.max(altitude - 30, 0);
+  for (const t of detailTiles) {
+    const dx = Math.max(Math.abs(x - t.cx) - TILE / 2, 0);
+    const dz = Math.max(Math.abs(z - t.cz) - TILE / 2, 0);
+    t.mesh.visible = Math.hypot(dx, dz, above) < DETAIL_RANGE;
+  }
+}
+
 /** Builds every building except those in `skip` (drawn elsewhere, like the landmarks). */
 export function createBuildings(
   data: CityData,
@@ -512,7 +571,7 @@ export function createBuildings(
   skip: ReadonlySet<number> = new Set(),
 ): { group: Group; footprints: Footprint[] } {
   const s = 1 / data.precision;
-  const tiles = new Map<string, GeometryBuilder>();
+  const tiles = new Map<string, { main: GeometryBuilder; detail: GeometryBuilder }>();
   const footprints: Footprint[] = [];
   const rooftops = new RooftopClutter();
 
@@ -533,11 +592,11 @@ export function createBuildings(
 
     const key = `${Math.floor((minX + maxX) / 2 / TILE)},${Math.floor((minZ + maxZ) / 2 / TILE)}`;
     let tile = tiles.get(key);
-    if (!tile) tiles.set(key, (tile = new GeometryBuilder()));
+    if (!tile) tiles.set(key, (tile = { main: new GeometryBuilder(), detail: new GeometryBuilder() }));
     // Heights are above the ground, measured from its lowest point under the footprint.
     const base = terrain.minHeightUnder(outer) - SINK;
     const style = FACADE_STYLES[styleIndex] ?? 'classic';
-    const roofY = addBuilding(tile, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
+    const roofY = addBuilding(tile.main, tile.detail, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
     if (!Number.isNaN(roofY)) rooftops.add(rings, roofY, h * s - SINK, style, id);
 
     if (mh * s < GROUND_CONTACT) footprints.push({ rings, minX, minZ, maxX, maxZ });
@@ -546,12 +605,21 @@ export function createBuildings(
   const material = createFacadeMaterial();
   const group = new Group();
   group.name = 'buildings';
-  for (const [key, builder] of tiles) {
-    const mesh = new Mesh(builder.build(), material);
+  for (const [key, { main, detail }] of tiles) {
+    const mesh = new Mesh(main.build(), material);
     mesh.name = `buildings-${key}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
+    if (!detail.positions.length) continue;
+    const near = new Mesh(detail.build(), material);
+    near.name = `buildings-detail-${key}`;
+    near.castShadow = true;
+    near.receiveShadow = true;
+    near.renderOrder = -1; // drawn before the walls, so the wall behind each box isn't shaded for nothing
+    group.add(near);
+    const [gx, gz] = key.split(',').map(Number);
+    detailTiles.push({ mesh: near, cx: (gx + 0.5) * TILE, cz: (gz + 0.5) * TILE });
   }
   group.add(rooftops.build());
   return { group, footprints };

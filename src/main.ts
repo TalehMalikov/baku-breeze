@@ -36,6 +36,7 @@ import { createStreetFurniture, updateStreetFurniture } from './world/streetFurn
 import { updateRooftops } from './world/rooftops';
 import { updateSea } from './world/sea';
 import { createTrees, updateTrees } from './world/trees';
+import { updateBuildingDetail } from './world/buildings';
 import { Traffic } from './world/traffic';
 import { Pedestrians } from './world/pedestrians';
 
@@ -186,6 +187,7 @@ renderer.setAnimationLoop((timestamp) => {
   updateStreetFurniture(camera, altitude, timer.getElapsed());
   updateSea(timer.getElapsed());
   updateRooftops(camera, altitude);
+  updateBuildingDetail(camera, altitude);
   renderer.toneMappingExposure = lighting.exposure;
   post.setBloom(lighting.exposure, lighting.darkness);
 

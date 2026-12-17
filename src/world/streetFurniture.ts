@@ -29,6 +29,8 @@ import type { Terrain } from './terrain';
 
 const CHUNK = 250;
 const DRAW_DISTANCE = 420; // meters to a chunk's edge (in 3D); beyond it lamps are just far lights
+/** Nearer limits for the small things, a few pixels across beyond them, by mesh name. */
+const SMALL_DISTANCE: Record<string, number> = { bench: 300, barrel: 200, ringBin: 200, planter: 200, planterRed: 200, thuja: 240 };
 
 /**
  * The cast-iron lamp of Baku's center and the Boulevard: a fluted post on a
@@ -345,6 +347,8 @@ interface Chunk {
   cx: number;
   cz: number;
   meshes: InstancedMesh[];
+  /** Each mesh's draw distance. */
+  ranges: number[];
 }
 const chunks: Chunk[] = [];
 const nightOnly: Points[] = []; // far lights, skipped by day
@@ -420,7 +424,7 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
   const allLamps: Item[] = [];
   for (const [key, b] of buckets) {
     const [gx, gz] = key.split(',').map(Number);
-    const chunk: Chunk = { cx: (gx + 0.5) * CHUNK, cz: (gz + 0.5) * CHUNK, meshes: [] };
+    const chunk: Chunk = { cx: (gx + 0.5) * CHUNK, cz: (gz + 0.5) * CHUNK, meshes: [], ranges: [] };
     b.lamps.forEach((list, kind) => {
       if (!list.length) return;
       const mesh = new InstancedMesh(models[kind], material, list.length);
@@ -439,6 +443,7 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
       chunk.meshes.push(mesh);
     }
     for (const mesh of chunk.meshes) {
+      chunk.ranges.push(SMALL_DISTANCE[mesh.name] ?? DRAW_DISTANCE);
       mesh.computeBoundingSphere();
       mesh.receiveShadow = true;
       group.add(mesh);
@@ -466,7 +471,7 @@ export function updateStreetFurniture(camera: Camera, altitude: number, seconds:
   for (const c of chunks) {
     const dx = Math.max(Math.abs(x - c.cx) - CHUNK / 2, 0);
     const dz = Math.max(Math.abs(z - c.cz) - CHUNK / 2, 0);
-    const visible = Math.hypot(dx, dz, above) < DRAW_DISTANCE;
-    for (const mesh of c.meshes) mesh.visible = visible;
+    const d = Math.hypot(dx, dz, above);
+    for (let i = 0; i < c.meshes.length; i++) c.meshes[i].visible = d < c.ranges[i];
   }
 }

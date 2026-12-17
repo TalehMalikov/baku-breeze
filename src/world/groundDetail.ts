@@ -1,4 +1,4 @@
-import { Vector4, type Material } from 'three';
+import { CanvasTexture, NoColorSpace, RepeatWrapping, Vector4, type Material } from 'three';
 import { LANE_WIDTH } from '../data/cityData';
 import { bboxToWorld, CITY_AREAS } from '../data/geo';
 import { patchMaterial } from '../render/patches';
@@ -10,6 +10,58 @@ const cityRects = {
     return new Vector4(r.minX, r.minZ, r.maxX, r.maxZ);
   }),
 };
+
+/**
+ * Lawn grass seen from above: thousands of short blade strokes, darker underneath and lighter
+ * on top, with gaps where the soil shows. A tiling gray map (mean about 0.5) painted at
+ * startup; mipmaps and anisotropic filtering keep it from shimmering at a glance across a lawn.
+ */
+let grass: CanvasTexture | null = null;
+function grassTexture(): CanvasTexture {
+  if (grass) return grass;
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  let seed = 7;
+  const r = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  g.fillStyle = '#6e6e6e';
+  g.fillRect(0, 0, size, size);
+  // Tiles seamlessly: anything near an edge is drawn again on the far side.
+  const wrapped = (draw: (ox: number, oy: number) => void, x: number, y: number, reach: number) => {
+    for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+      if (x + ox < -reach || x + ox > size + reach || y + oy < -reach || y + oy > size + reach) continue;
+      draw(ox, oy);
+    }
+  };
+  // Soil and thatch showing between the clumps.
+  for (let i = 0; i < 260; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const rad = 2 + r() * 5;
+    g.fillStyle = `rgba(20, 20, 20, ${0.25 + r() * 0.3})`;
+    wrapped((ox, oy) => { g.beginPath(); g.arc(x + ox, y + oy, rad, 0, Math.PI * 2); g.fill(); }, x, y, rad);
+  }
+  g.lineCap = 'round';
+  const blades = 14000;
+  for (let i = 0; i < blades; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const a = r() * Math.PI * 2;
+    const len = 5 + r() * 12;
+    const v = Math.round(40 + (i / blades) * 150 + r() * 45); // later (upper) blades lighter
+    g.strokeStyle = `rgb(${v}, ${v}, ${v})`;
+    g.lineWidth = 1 + r() * 1.4;
+    const dx = Math.cos(a) * len;
+    const dy = Math.sin(a) * len;
+    wrapped((ox, oy) => { g.beginPath(); g.moveTo(x + ox, y + oy); g.quadraticCurveTo(x + ox + dx * 0.5 + dy * 0.15, y + oy + dy * 0.5 - dx * 0.15, x + ox + dx, y + oy + dy); g.stroke(); }, x, y, len);
+  }
+  grass = new CanvasTexture(c);
+  grass.wrapS = grass.wrapT = RepeatWrapping;
+  grass.colorSpace = NoColorSpace;
+  grass.anisotropy = 2; // 8 cost several fps where lawns fill the screen
+  return grass;
+}
 
 /** Surface kinds carried by draped ground geometry (the `surface` attribute's x). */
 export const GROUND_KIND = {
@@ -36,6 +88,7 @@ export const GROUND_KIND = {
 export function addGroundDetail(material: Material): void {
   patchMaterial(material, 'ground-detail', (shader) => {
     shader.uniforms.cityRects = cityRects;
+    shader.uniforms.grassMap = { value: grassTexture() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 surface;\nvarying vec4 vSurface;\nvarying vec2 vGroundXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;\nvGroundXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
@@ -46,6 +99,7 @@ export function addGroundDetail(material: Material): void {
 varying vec4 vSurface;
 varying vec2 vGroundXZ;
 uniform vec4 cityRects[ ${CITY_AREAS.length} ];
+uniform sampler2D grassMap;
 // Distance to the nearest of the city's boxes (0 inside one).
 float cityDistance( vec2 p ) {
 	float d = 1e9;
@@ -101,6 +155,7 @@ float gBig = gNoise( gp * 0.013 + 3.1 );
 float gMid = gNoiseAA( gp * 0.11, gw * 0.11 );
 float gFine = gNoiseAA( gp * 1.9, gw * 1.9 );
 float gRough = 0.92;
+float gBump = 0.0; // height for the bump below (grass blades)
 vec3 gc;
 if ( gKind == 1.0 || gKind == 6.0 ) {
 	// Asphalt: fine grain, darker patches, lighter repairs; curbs and markings on main roads.
@@ -162,6 +217,19 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 	gc = mix( lush, light, gMid * 0.8 + gBig * 0.3 );
 	gc = mix( gc, dry, smoothstep( 0.62, 0.8, gNoise( gp * 0.045 + 4.0 ) ) * 0.55 );
 	gc *= 0.85 + 0.3 * gFine;
+	// Blades from the painted grass map at two scales, turned against each other so the tiling
+	// doesn't show; filtered by the GPU, so they fade to their average far off without shimmering.
+	float blades = texture( grassMap, gp / 1.3 ).r * 0.55 + texture( grassMap, mat2( 0.8, -0.6, 0.6, 0.8 ) * gp / 0.47 + 0.37 ).r * 0.45;
+	gc *= 0.45 + 1.1 * blades;
+	gc = mix( gc, gc * vec3( 1.18, 1.14, 0.84 ), smoothstep( 0.55, 0.8, blades ) * 0.35 ); // sunlit tips
+	// Clover and weeds: small darker, bluer clumps here and there.
+	float clover = smoothstep( 0.66, 0.78, gNoiseAA( gp * 0.9 + 2.3, gw * 0.9 ) ) * ( 1.0 - smoothstep( 0.0, 0.6, gBig ) );
+	gc = mix( gc, vec3( 0.05, 0.12, 0.05 ), clover * 0.5 );
+	gBump = blades * 0.01; // meters: the clumps stand about a centimeter proud
+	// Seen low across a lawn, the blades' sides and the sky they mirror make it paler.
+	vec3 upView = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+	float graze = 1.0 - abs( dot( normalize( vViewPosition ), upView ) );
+	gc = mix( gc, gc * vec3( 1.3, 1.32, 1.25 ) + vec3( 0.025, 0.03, 0.035 ), pow( graze, 5.0 ) * 0.7 );
 	gRough = 0.97;
 } else if ( gKind == 4.0 ) {
 	// Squares: big pale slabs with darker bands every few meters.
@@ -190,6 +258,21 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 }
 diffuseColor.rgb = gc;`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gRough;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gRough;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+{
+	// Bump from the grass blades' height (Mikkelsen's surface-gradient method), so the low sun picks them out.
+	vec3 sp = - vViewPosition;
+	vec3 sx = dFdx( sp );
+	vec3 sy = dFdy( sp );
+	vec2 dh = vec2( dFdx( gBump ), dFdy( gBump ) );
+	vec3 r1 = cross( sy, normal );
+	vec3 r2 = cross( normal, sx );
+	float det = dot( sx, r1 );
+	normal = normalize( abs( det ) * normal - sign( det ) * ( dh.x * r1 + dh.y * r2 ) );
+}`,
+      );
   });
 }

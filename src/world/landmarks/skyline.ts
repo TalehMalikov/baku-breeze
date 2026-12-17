@@ -15,8 +15,10 @@ export function createSkyline(data: LandmarkData, terrain: Terrain, stone: MeshS
   const group = new Group();
   group.name = 'skyline';
   const footprints: Footprint[] = [];
-  const portGlass = glassMaterial({ tint: 0x3f78a8, floor: 3.9, occupancy: 0.32, warmth: 0.2, frame: [0.42, 0.5, 0.58] });
-  const cityGlass = glassMaterial({ tint: 0x87a0b4, floor: 4.0, occupancy: 0.3, warmth: 0.55, frame: [0.5, 0.53, 0.56] });
+  // Port Baku's towers are clad in silvery-blue mirror glass, almost frameless: they read as
+  // sheets reflecting the sky and the bay, not as grids.
+  const portGlass = glassMaterial({ tint: 0x7aa6cf, floor: 3.9, occupancy: 0.32, warmth: 0.2, frame: [0.16, 0.2, 0.25], seamless: 0.8 });
+  const cityGlass = glassMaterial({ tint: 0x87a0b4, floor: 4.0, occupancy: 0.3, warmth: 0.55, frame: [0.4, 0.44, 0.48], seamless: 0.45 });
 
   for (const s of data.sculpted) {
     const ring = toV2(s.ring);
@@ -165,7 +167,7 @@ function createCrescentHotel(hotel: LandmarkData['crescentHotel'], stone: MeshSt
     return [u, p[1] - base, v];
   }, pts);
   smoothSides(flat);
-  const material = glassMaterial({ tint: 0x88a1b5, floor: 4.2, occupancy: 0.35, warmth: 0.85, frame: [0.47, 0.5, 0.53] });
+  const material = glassMaterial({ tint: 0x7d9dbb, floor: 4.2, occupancy: 0.35, warmth: 0.85, frame: [0.36, 0.4, 0.45], seamless: 0.5 });
   const mesh = new Mesh(flat, material);
   mesh.name = 'Crescent Hotel';
   mesh.castShadow = true;

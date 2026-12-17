@@ -261,6 +261,11 @@ export interface GlassOptions {
   warmth?: number;
   /** A band of light around the top after dark (r, g, b), or none. */
   crown?: [number, number, number];
+  /**
+   * 0 for a framed curtain wall; toward 1 the mullions and spandrels are glass
+   * too, mirroring like the panes, so from afar the tower reads as one sheet.
+   */
+  seamless?: number;
 }
 
 /**
@@ -274,7 +279,8 @@ export function glassMaterial(o: GlassOptions): MeshStandardMaterial {
   const occupancy = o.occupancy ?? 0.35;
   const warmth = o.warmth ?? 0.3;
   const crown = o.crown;
-  patchMaterial(material, `glass-${o.tint}-${o.floor}-${occupancy}-${warmth}-${crown?.join(',') ?? ''}-${frame.join(',')}`, (shader) => {
+  const seamless = o.seamless ?? 0;
+  patchMaterial(material, `glass-2-${o.tint}-${o.floor}-${occupancy}-${warmth}-${crown?.join(',') ?? ''}-${frame.join(',')}-${seamless}`, (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 facade;\nvarying vec4 vFacade;')
@@ -300,7 +306,7 @@ float glassHash( vec2 p ) {
 	float gFar = smoothstep( 0.25, 0.8, max( gW.x, gW.y ) );
 	float gMull = 1.0 - smoothstep( 0.035, 0.035 + gW.x * 1.5, 0.5 - abs( fract( gCell.x ) - 0.5 ) );
 	float gBand = 1.0 - smoothstep( 0.1, 0.1 + gW.y * 1.5, fract( gCell.y ) );
-	float gFrame = gRoof ? 0.0 : mix( max( gMull * 0.8, gBand ), 0.2, gFar );
+	float gFrame = gRoof ? 0.0 : mix( max( gMull * 0.8, gBand ), 0.2, gFar ) * ${(1 - 0.8 * seamless).toFixed(3)};
 	vec2 gId = floor( gCell );
 	float gPane = glassHash( gId + 0.37 );
 	if ( gRoof ) diffuseColor.rgb = vec3( 0.32, 0.33, 0.34 );
@@ -310,6 +316,15 @@ float glassHash( vec2 p ) {
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\n\troughnessFactor = gRoof ? 0.85 : mix( roughnessFactor + 0.05 * gPane * ( 1.0 - gFar ), 0.5, gFrame );',
+      )
+      .replace(
+        // No two panes sit quite flat: each tilts a hair, so reflections break into a faint patchwork.
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+	if ( !gRoof ) {
+		vec3 gTilt = vec3( glassHash( gId + 1.3 ) - 0.5, glassHash( gId + 2.7 ) - 0.5, glassHash( gId + 4.1 ) - 0.5 );
+		normal = normalize( normal + ( viewMatrix * vec4( gTilt * 0.045 * ( 1.0 - gFar ), 0.0 ) ).xyz );
+	}`,
       )
       .replace(
         '#include <metalnessmap_fragment>',

@@ -180,6 +180,8 @@ interface Party {
   current: number;
   pause: number;
   size: number;
+  /** How close side by side they walk: under 1 where the path is narrow. */
+  squeeze: number;
 }
 
 /** Side-by-side places in a party of one, two or three, in meters from its middle. */
@@ -285,7 +287,9 @@ export class Pedestrians {
     sources: PeopleSources = {},
   ) {
     const onLand = landTest(data);
+    const t0 = performance.now();
     const places = buildPlaces(data, terrain, (x, z) => terrain.heightAt(x, z) > 2 || onLand(x, z), sources);
+    console.log('[people] build ms', Math.round(performance.now() - t0));
     this.ways = places.walkways;
     this.lanes = this.ways.lanes;
     this.spots = places.spots;
@@ -294,7 +298,7 @@ export class Pedestrians {
     const { day, night } = this.ways;
     this.passDay = Float32Array.from(this.lanes, (l, i) => (day[i] > 0 ? day[i] : l.next.length ? day[l.next[0]] : 0) + 0.02);
     this.passNight = Float32Array.from(this.lanes, (l, i) => (night[i] > 0 ? night[i] : l.next.length ? night[l.next[0]] : 0) + 0.02);
-    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1 });
+    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1 });
     for (let i = 0; i < TOTAL; i++) this.clock[i] = Math.random() * 100;
     const m = peopleMaterial();
     this.near = new Crowd(personGeometry(), m, 'pedestrians-near', true);
@@ -366,9 +370,7 @@ export class Pedestrians {
     p.current = p.speed;
     const firstFemale = r() < 0.5;
     const row = ROWS[p.size - 1];
-    const width = (row[row.length - 1] - row[0]) / 2;
-    const spread = this.ways.spread[lane];
-    p.across = this.ways.keepRight[lane] ? l.half * (0.55 + r() * 0.3) : (r() * 2 - 1) * Math.max(spread - width, 0);
+    this.fitParty(p, lane, -1);
     sampleLane(l, p.s, 0, 0, this.sample);
     const { x, z, dx, dz } = this.sample;
     const heading = Math.atan2(-dx, -dz);
@@ -382,13 +384,32 @@ export class Pedestrians {
       this.looks.dress(i, r, { female, child, elder: elder && !child }, extra);
       // Children walk between or beside their parents.
       this.row[i] = row[k] * (child ? 0.85 : 1);
-      const o = p.across + this.row[i];
+      const o = p.across + this.row[i] * p.squeeze;
       this.px[i] = x - dz * o;
       this.pz[i] = z + dx * o;
       this.heading[i] = heading;
       this.phase[i] = r() * Math.PI * 2;
     }
     return true;
+  }
+
+  /**
+   * Keeps a party inside the walkable width of a lane it has just started on
+   * (`from` is the lane it came from, -1 when new): anywhere across it at first,
+   * then where they were as near as the lane allows; on living streets, along
+   * the right-hand edge.
+   */
+  private fitParty(p: Party, lane: number, from: number): void {
+    const row = ROWS[p.size - 1];
+    const width = (row[row.length - 1] - row[0]) / 2;
+    const spread = this.ways.spread[lane];
+    p.squeeze = width > 0 ? Math.min(Math.max((spread + 0.4) / width, 0.7), 1) : 1;
+    const room = Math.max(spread - width * p.squeeze, 0);
+    if (this.ways.keepRight[lane]) {
+      if (from < 0 || !this.ways.keepRight[from]) p.across = this.lanes[lane].half * (0.55 + this.random() * 0.3);
+      p.across = Math.min(p.across, room);
+    } else if (from < 0) p.across = (this.random() * 2 - 1) * room;
+    else p.across = Math.min(Math.max(p.across, -room), room);
   }
 
   /** At the end of a lane: on to one of the next, the busier ones more often. */
@@ -511,6 +532,7 @@ export class Pedestrians {
         p.lane = this.nextLane(lane);
         if (p.lane < 0) p.lane = was;
         lane = this.lanes[p.lane];
+        this.fitParty(p, p.lane, was);
         p.seg = 0;
         if (this.random() < 0.05) p.pause = 2 + this.random() * 5;
       }
@@ -518,7 +540,7 @@ export class Pedestrians {
       const { x, z, dx, dz } = this.sample;
       for (let k = 0; k < p.size; k++) {
         const i = lead + k;
-        const o = p.across + this.row[i];
+        const o = p.across + this.row[i] * p.squeeze;
         const ox = this.px[i];
         const oz = this.pz[i];
         this.px[i] += (x - dz * o - ox) * smooth;

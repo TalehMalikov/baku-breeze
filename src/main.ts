@@ -121,7 +121,7 @@ if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, t
 const traffic = new Traffic(data, terrain);
 const busStops = busStopsData ? new BusStops(busStopsData, terrain) : null;
 if (busStopsData) traffic.setStops(busStopsData);
-const pedestrians = new Pedestrians(data, terrain, { props, landmarks, busStops: busStopsData });
+const pedestrians = new Pedestrians(data, terrain, { props, landmarks, busStops: busStopsData, collision: city.collision });
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group);
 if (busStops) scene.add(busStops.group);

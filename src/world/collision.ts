@@ -243,6 +243,14 @@ export class CollisionWorld {
     return this.water.find((w) => pointInFootprint(w, x, z));
   }
 
+  /** Is the point inside a building or landmark that comes down to the ground (the sea doesn't count)? */
+  buildingAt(x: number, z: number): boolean {
+    for (const i of this.footprintCells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []) {
+      if (pointInFootprint(this.footprints[i], x, z)) return true;
+    }
+    return false;
+  }
+
   /**
    * If the point is inside a building or the sea, moves it just outside the
    * nearest wall or onto the nearest shore. Returns true if it moved.

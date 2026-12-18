@@ -3,6 +3,7 @@ import { AREA_KINDS, type CityData } from '../data/cityData';
 import type { LandmarkData } from '../data/landmarkData';
 import type { PropsData } from '../data/propsData';
 import { promenadeFurniture, promenadeGround } from './boulevard';
+import type { CollisionWorld } from './collision';
 import { buildNetwork, sampleLane, type Lane } from './network';
 import { POSE } from './peopleBody';
 import type { Terrain } from './terrain';
@@ -152,6 +153,7 @@ class Obstacles {
     private readonly terrain: Terrain,
     props: PropsData | null,
     landmarks: LandmarkData | null,
+    private readonly solid: CollisionWorld | null,
   ) {
     const s = 1 / data.precision;
     for (const b of data.buildings) {
@@ -228,8 +230,9 @@ class Obstacles {
     this.roundGrid.add(id, x - r, z - r, x + r, z + r);
   }
 
-  /** Inside a building that comes down to the ground? */
+  /** Inside a building that comes down to the ground (or a landmark's walls, steps and podiums)? */
   building(x: number, z: number): boolean {
+    if (this.solid?.buildingAt(x, z)) return true;
     for (const id of this.ringGrid.query(x, z, x, z, this.ids)) {
       const b = this.rings[id];
       if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inRing(b.ring, x, z)) return true;
@@ -473,7 +476,7 @@ function plazaRuns(data: CityData, obstacles: Obstacles): Run[] {
         let ok = true;
         for (let k = 0; k <= steps && ok; k++) {
           const [x, z] = [ax + ((bx - ax) * k) / steps, az + ((bz - az) * k) / steps];
-          ok = inRing(ring, x, z) && !obstacles.building(x, z) && !obstacles.traffic(x, z, 0.5);
+          ok = inRing(ring, x, z) && !obstacles.building(x, z) && !obstacles.traffic(x, z, 0.5) && (k === 0 || clearLine(pts[pts.length - 2], pts[pts.length - 1], x, z, obstacles));
           pts.push(x, z);
         }
         if (ok) runs.push({ pts, spread: 1.5, weight: PLAZA });
@@ -501,9 +504,10 @@ function laneCheck(lane: Lane, obstacles: Obstacles, onLand: (x: number, z: numb
     const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
     const len = lane.cum[i / 2 + 1] - lane.cum[i / 2];
     if (!onLand((ax + bx) / 2, (az + bz) / 2)) wet += len;
+    // Every 2 m or so, ends included: a path that runs up to a wall would walk people into it.
     const n = Math.max(1, Math.ceil(len / 2));
-    for (let k = 0; k < n && !blocked; k++) {
-      const t = (k + 0.5) / n;
+    for (let k = 0; k <= n && !blocked; k++) {
+      const t = k / n;
       blocked = obstacles.building(ax + (bx - ax) * t, az + (bz - az) * t);
     }
   }
@@ -570,6 +574,7 @@ function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number,
         lane.next.push(j);
         continue;
       }
+      if (!clearLine(ex, ez, q[0], q[1], obstacles)) continue; // round the corner of a building, not through it
       // A crossing: a short lane of its own from this end to the next start.
       const c = lanes.push(laneFrom([ex, ez, q[0], q[1]], Math.min(lane.half, lanes[j].half), -1)) - 1;
       lanes[c].next = [j];
@@ -601,7 +606,45 @@ function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number,
     day[i] = w * b.day;
     night[i] = w * b.night;
   }
+  // Narrow lanes where a wall or a landmark comes close, so nobody walking at the edge brushes through it.
+  for (let i = 0; i < count; i++) {
+    const rev = lanes[i].reverse;
+    if (rev >= 0 && rev < i) spread[i] = spread[rev];
+    else spread[i] = fitSpread(lanes[i], spread[i], obstacles);
+  }
   return { lanes, day, night, spread, keepRight };
+}
+
+/** Half a person's width, kept clear of walls past the edge of a lane. */
+const SHOULDER = 0.3;
+
+/** Does the straight line between two points stay out of buildings? */
+function clearLine(ax: number, az: number, bx: number, bz: number, obstacles: Obstacles): boolean {
+  const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.8);
+  for (let k = 0; k <= n; k++) if (obstacles.building(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n)) return false;
+  return true;
+}
+
+/** The widest spread up to `spread` whose edges (plus a shoulder) stay out of buildings all along the lane. */
+function fitSpread(lane: Lane, spread: number, obstacles: Obstacles): number {
+  const p = lane.pts;
+  let sp = spread;
+  for (let i = 0; i + 3 < p.length && sp > 0; i += 2) {
+    const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1e-3) continue;
+    const [nx, nz] = [-(bz - az) / len, (bx - ax) / len];
+    const n = Math.ceil(len / 1.2);
+    for (let k = 0; k <= n && sp > 0; k++) {
+      const [x, z] = [ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n];
+      while (sp > 0) {
+        const o = sp + SHOULDER;
+        if (!obstacles.building(x + nx * o, z + nz * o) && !obstacles.building(x - nx * o, z - nz * o)) break;
+        sp = Math.max(sp - 0.2, 0);
+      }
+    }
+  }
+  return sp;
 }
 
 /** Someone who stays put: where, facing which way, and doing what. */
@@ -632,6 +675,8 @@ export interface PeopleSources {
   props?: PropsData | null;
   landmarks?: LandmarkData | null;
   busStops?: BusStopsData | null;
+  /** The city's walls as built, landmarks included: nobody walks or stands inside them. */
+  collision?: CollisionWorld | null;
 }
 
 const facing = (fx: number, fz: number) => Math.atan2(-fx, -fz);
@@ -820,7 +865,7 @@ export function buildPlaces(
   onLand: (x: number, z: number) => boolean,
   sources: PeopleSources,
 ): Places {
-  const obstacles = new Obstacles(data, terrain, sources.props ?? null, sources.landmarks ?? null);
+  const obstacles = new Obstacles(data, terrain, sources.props ?? null, sources.landmarks ?? null, sources.collision ?? null);
   const walkways = buildWalkways(data, obstacles, onLand);
   const spots = buildSpots(terrain, walkways, obstacles, sources);
   return { walkways, spots };

@@ -121,8 +121,7 @@ if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, t
 const traffic = new Traffic(data, terrain);
 const busStops = busStopsData ? new BusStops(busStopsData, terrain) : null;
 if (busStopsData) traffic.setStops(busStopsData);
-const pedestrians = new Pedestrians(data, terrain, { props, landmarks, busStops: busStopsData });
-pedestrians.setTime(startTime.hours);
+const pedestrians = new Pedestrians(data, terrain);
 scene.add(traffic.group, pedestrians.group);
 if (busStops) scene.add(busStops.group);
 hud.setStatus(null);
@@ -158,10 +157,7 @@ scene.traverse((o) => {
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 
-const timePanel = new TimePanel(startTime, (t) => {
-  lighting.setTime(t);
-  pedestrians.setTime(t.hours);
-});
+const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
 const viewLink = new ViewLink(player, () => timePanel.value);
 new ContextMenu(renderer.domElement, {
   goTo: (place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch),

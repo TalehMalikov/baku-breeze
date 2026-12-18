@@ -159,9 +159,9 @@ scene.traverse((o) => {
 });
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
-// The Government House district from DriveAtBaku's map arrives in the background.
+// The district from DriveAtBaku's map (his circuit; the Government House district on phones) arrives in the background.
 const district = DAB_ON ? new DriveAtBaku() : null;
-district?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow).catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
+district?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow, renderer, camera).catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
 
 const timePanel = new TimePanel(startTime, (t) => {
   lighting.setTime(t);

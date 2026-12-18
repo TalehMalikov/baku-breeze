@@ -1,20 +1,8 @@
-import {
-  BufferGeometry,
-  Euler,
-  Float32BufferAttribute,
-  Group,
-  IcosahedronGeometry,
-  InstancedMesh,
-  Matrix4,
-  Mesh,
-  MeshStandardMaterial,
-  Quaternion,
-  Vector3,
-} from 'three';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BufferGeometry, Float32BufferAttribute, Group, LOD, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three';
 import { addLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { buildPromenade, isOpening, PIER_SPACING, type PromenadeSite, type TerraceRun } from './boulevard';
+import { Riprap, type RunSampler } from './riprap';
 import type { Terrain } from './terrain';
 
 /** The promenade's railing runs along the shore this close to the Maiden Tower. */
@@ -92,10 +80,8 @@ const TERRACE_MAX_TURN = 0.6; // radians between neighbouring pieces
 const TOP = 1.0; // meters of coping at the promenade's height, under the balustrade
 const STEP = { rise: 0.36, tread: 1.3, min: 2, max: 7 };
 const WALKWAY = 6;
-const WALK_HEIGHT = { min: 0.25, max: 0.42 }; // above the sea
-const ROCK_SPACING = 1.15;
+const WALK_HEIGHT = { min: 0.35, max: 0.6 }; // above the sea
 const TERRACE_COLOR = 0xa8a59e;
-const ROCK_COLOR = 0x8b867d;
 
 // The sea balustrade along the top of the terraces: a pale stone plinth with a
 // coping, square stone piers with a base and a capping, and three round steel
@@ -103,10 +89,11 @@ const ROCK_COLOR = 0x8b867d;
 // often a span is left open as a stair down to the steps.
 const BALUSTRADE_OUT = TOP / 2; // its line, meters out from the shore
 const PLINTH = { half: 0.2, height: 0.32, copingHalf: 0.23, coping: 0.05 };
-const PIER = { baseHalf: 0.25, base: 0.12, half: 0.22, height: 1.0, capHalf: 0.27, cap: 0.07, topHalf: 0.21, top: 0.035 };
+const PIER = { baseHalf: 0.25, base: 0.12, half: 0.22, height: 1.0, capHalf: 0.27, cap: 0.08 };
 const RAILS = [0.52, 0.71, 0.9]; // heights above the promenade
 const STONE_COLOR = 0xddd6c8;
 const STEEL_COLOR = 0xa9aeb2;
+const RAILS_NEAR = 330; // meters from a chunk's center: farther off, the rails are well under a pixel
 
 /**
  * The promenade's edge along the shore near the center. Shore pieces arrive
@@ -124,7 +111,7 @@ export class ShoreRailing {
   private readonly runs: ShorePoint[][] = [];
   private run: ShorePoint[] = [];
   private readonly steps = new Map<string, Piece>();
-  private readonly rocks = new Map<string, number[]>(); // x, y, z, scale, yaw per rock
+  private readonly riprap = new Riprap();
   private readonly stone = new Map<string, Piece>(); // balustrade plinth and piers
   private readonly steel = new Map<string, Piece>(); // balustrade rails
   private readonly terraceRuns: TerraceRun[] = [];
@@ -309,21 +296,23 @@ export class ShoreRailing {
           uv(k, o1, 0),
         ]);
       }
-      // Rocks along the walkway's outer edge.
-      const a = run[k];
-      const b = run[k + 1];
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      let rocks = this.rocks.get(key);
-      if (!rocks) this.rocks.set(key, (rocks = []));
-      for (let d = 0; d < len; d += ROCK_SPACING) {
-        const f = d / len;
-        const h = hash2(a.x + (b.x - a.x) * f, a.z + (b.z - a.z) * f);
-        const reach = out + WALKWAY + 0.35 + h * 1.3;
-        const mx = miter[k][0] + (miter[k + 1][0] - miter[k][0]) * f;
-        const mz = miter[k][1] + (miter[k + 1][1] - miter[k][1]) * f;
-        rocks.push(a.x + (b.x - a.x) * f + mx * reach, -0.12 + h * 0.18, a.z + (b.z - a.z) * f + mz * reach, 0.42 + 0.36 * fract(h * 7.31), h * 6.28);
-      }
     }
+    // The rock armour along the walkway's outer edge.
+    let cursor = 1;
+    const runPoint: RunSampler = (s) => {
+      while (cursor < n - 1 && along[cursor] < s) cursor++;
+      while (cursor > 1 && along[cursor - 1] > s) cursor--;
+      const f = Math.min(Math.max((s - along[cursor - 1]) / (along[cursor] - along[cursor - 1] || 1), 0), 1);
+      const a = run[cursor - 1];
+      const b = run[cursor];
+      return [
+        a.x + (b.x - a.x) * f,
+        a.z + (b.z - a.z) * f,
+        miter[cursor - 1][0] + (miter[cursor][0] - miter[cursor - 1][0]) * f,
+        miter[cursor - 1][1] + (miter[cursor][1] - miter[cursor - 1][1]) * f,
+      ];
+    };
+    this.riprap.add(runPoint, along[n - 1], out + WALKWAY, walk);
     this.balustrade(run, miter, along);
   }
 
@@ -358,6 +347,13 @@ export class ShoreRailing {
     const spacing = total / spans;
     const marks: number[][] = [];
     for (let j = 0; j <= spans * 2; j++) marks.push(point((j * spacing) / 2));
+    // Spans a mapped path runs through (a pier's root, a stair down) are left open too.
+    const crossed: boolean[] = [];
+    for (let span = 0; span < spans; span++) {
+      const [ax, , az] = marks[span * 2];
+      const [bx, , bz] = marks[span * 2 + 2];
+      crossed.push(this.site?.crossesPath(ax, az, bx, bz) ?? false);
+    }
     for (let j = 0; j <= spans * 2; j++) {
       const p = marks[j];
       const prev = marks[Math.max(j - 1, 0)];
@@ -365,26 +361,28 @@ export class ShoreRailing {
       const dl = Math.hypot(next[0] - prev[0], next[2] - prev[2]) || 1;
       const ux = (next[0] - prev[0]) / dl;
       const uz = (next[2] - prev[2]) / dl;
-      const span = Math.floor(j / 2);
-      const openSpan = isOpening(span, spans);
+      const isOpen = (span: number) => isOpening(span, spans) || crossed[Math.min(span, spans - 1)];
       if (j % 2 === 0) {
         this.target = piece(this.stone, p);
         const [x, y, z] = p;
         this.box(x, y, z, ux, uz, PIER.baseHalf, PIER.base, PIER.baseHalf);
         this.box(x, y + PIER.base, z, ux, uz, PIER.half, PIER.height - PIER.base, PIER.half);
         this.box(x, y + PIER.height, z, ux, uz, PIER.capHalf, PIER.cap, PIER.capHalf);
-        this.box(x, y + PIER.height + PIER.cap, z, ux, uz, PIER.topHalf, PIER.top, PIER.topHalf);
-      } else if (!openSpan) {
+      } else if (!isOpen((j - 1) / 2)) {
         this.target = piece(this.steel, p);
         this.tube(p[0], p[1] + PLINTH.height + PLINTH.coping, p[2], p[0], p[1] + RAILS[2] + 0.02, p[2], 0.02);
       }
-      if (j === 0 || openSpan) continue;
-      // The length from the previous mark to this one.
+      // The length from the previous mark to this one, unless its span is open.
+      if (j === 0 || isOpen(Math.floor((j - 1) / 2))) continue;
       const [ax, ay, az] = marks[j - 1];
       const [bx, by, bz] = p;
-      this.target = piece(this.stone, p);
-      this.bar(ax, ay + PLINTH.height / 2, az, bx, by + PLINTH.height / 2, bz, PLINTH.half, PLINTH.height / 2);
-      this.bar(ax, ay + PLINTH.height + PLINTH.coping / 2, az, bx, by + PLINTH.height + PLINTH.coping / 2, bz, PLINTH.copingHalf, PLINTH.coping / 2);
+      if (j % 2 === 0) {
+        // The plinth and its coping in one length from pier to pier (their undersides are never seen).
+        const [cx, cy, cz] = marks[j - 2];
+        this.target = piece(this.stone, p);
+        this.bar(cx, cy + PLINTH.height / 2, cz, bx, by + PLINTH.height / 2, bz, PLINTH.half, PLINTH.height / 2, false);
+        this.bar(cx, cy + PLINTH.height + PLINTH.coping / 2, cz, bx, by + PLINTH.height + PLINTH.coping / 2, bz, PLINTH.copingHalf, PLINTH.coping / 2, false);
+      }
       this.target = piece(this.steel, p);
       for (const h of RAILS) this.tube(ax, ay + h, az, bx, by + h, bz, 0.024);
     }
@@ -416,8 +414,8 @@ export class ShoreRailing {
     }
   }
 
-  /** A square bar from a to b, half-width w and half-height h. */
-  private bar(ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, h: number): void {
+  /** A square bar from a to b, half-width w and half-height h (without its underside if `bottom` is false). */
+  private bar(ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, h: number, bottom = true): void {
     const len = Math.hypot(bx - ax, bz - az);
     const sx = (-(bz - az) / len) * w;
     const sz = ((bx - ax) / len) * w;
@@ -435,6 +433,7 @@ export class ShoreRailing {
       [sx / w, 0, sz / w],
     ];
     for (let k = 0; k < 4; k++) {
+      if (k === 2 && !bottom) continue;
       const c0 = corners[k];
       const c1 = corners[(k + 1) % 4];
       const n = faceNormals[k];
@@ -492,7 +491,9 @@ export class ShoreRailing {
     addLampLight(terraceMaterial);
     const stoneMaterial = new MeshStandardMaterial({ color: STONE_COLOR, roughness: 0.6, metalness: 0 });
     addLampLight(stoneMaterial, { perVertex: true });
-    const add = (pieces: Map<string, Piece>, mat: MeshStandardMaterial, name: string) => {
+    addNightFill(stoneMaterial, 0.11);
+    // `near`: drawn only within that many meters of its chunk's center (thin things, sub-pixel beyond).
+    const add = (pieces: Map<string, Piece>, mat: MeshStandardMaterial, name: string, near = 0) => {
       for (const [key, piece] of pieces) {
         if (piece.positions.length === 0) continue;
         const g = new BufferGeometry();
@@ -503,67 +504,48 @@ export class ShoreRailing {
         g.computeBoundingSphere();
         const mesh = new Mesh(g, mat);
         mesh.name = `${name}-${key}`;
-        mesh.castShadow = true;
+        mesh.castShadow = !near;
         mesh.receiveShadow = true;
-        group.add(mesh);
+        if (!near) {
+          group.add(mesh);
+          continue;
+        }
+        const [gx, gz] = key.split(',').map(Number);
+        const lod = new LOD();
+        lod.position.set((gx + 0.5) * CHUNK, 0, (gz + 0.5) * CHUNK);
+        mesh.position.set(-lod.position.x, 0, -lod.position.z);
+        lod.addLevel(mesh, 0);
+        lod.addLevel(new Object3D(), near);
+        lod.name = `${name}-lod-${key}`;
+        group.add(lod);
       }
     };
     add(this.pieces, material, 'railing');
     add(this.steps, terraceMaterial, 'terrace');
     add(this.stone, stoneMaterial, 'balustrade');
-    add(this.steel, new MeshStandardMaterial({ color: STEEL_COLOR, roughness: 0.25, metalness: 0.9 }), 'balustrade-rails');
-    const promenade = buildPromenade(this.terraceRuns, this.site, this.terrain);
-    if (promenade) group.add(promenade);
-    const rockGeometry = rockShape();
-    const rockMaterial = new MeshStandardMaterial({ color: ROCK_COLOR, roughness: 0.92, metalness: 0 });
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const e = new Euler();
-    const v = new Vector3();
-    const sc = new Vector3();
-    for (const [key, r] of this.rocks) {
-      const count = r.length / 5;
-      if (count === 0) continue;
-      const mesh = new InstancedMesh(rockGeometry, rockMaterial, count);
-      for (let k = 0; k < count; k++) {
-        const [x, y, z, s, yaw] = r.slice(k * 5, k * 5 + 5);
-        e.set(yaw * 0.7, yaw, yaw * 1.3);
-        q.setFromEuler(e);
-        sc.set(s * 1.25, s * 0.7, s);
-        m.compose(v.set(x, y, z), q, sc);
-        mesh.setMatrixAt(k, m);
-      }
-      mesh.computeBoundingSphere();
-      mesh.name = `rocks-${key}`;
-      mesh.castShadow = false; // too small and too many to be worth a shadow pass
-      mesh.receiveShadow = true;
-      group.add(mesh);
-    }
+    // The steel rails are a few centimeters thick: no shadows, and only near the camera.
+    add(this.steel, new MeshStandardMaterial({ color: STEEL_COLOR, roughness: 0.25, metalness: 0.9 }), 'balustrade-rails', RAILS_NEAR);
+    for (const mesh of buildPromenade(this.terraceRuns, this.site, this.terrain)) group.add(mesh);
+    this.riprap.build(group);
     return group;
   }
 }
 
-/** A lumpy boulder: an icosahedron (20 triangles, there are thousands) with smooth normals and its points pushed in and out. */
-function rockShape(): BufferGeometry {
-  const g = mergeVertices(new IcosahedronGeometry(1, 0).deleteAttribute('normal').deleteAttribute('uv'));
-  const pos = g.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const k = 0.78 + 0.34 * hash2(x * 3.1 + y * 1.7, z * 2.3 - y);
-    pos.setXYZ(i, x * k, y * k, z * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
-
-function fract(v: number): number {
-  return v - Math.floor(v);
-}
-
-function hash2(x: number, z: number): number {
-  return fract(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453);
+/**
+ * After dark the pale balustrade catches the light of the whole lit promenade
+ * around it (its lamps stand back at the lawns' edge, so the lamp map alone
+ * leaves it dark), and reads as the pale line it is in night photos.
+ */
+function addNightFill(material: MeshStandardMaterial, strength: number): void {
+  patchMaterial(material, `night-fill-${strength}`, (shader) => {
+    shader.uniforms.fillCityLights = cityLightUniforms.cityLights;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float fillCityLights;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.86, 0.68 ) * ( ${strength.toFixed(3)} * fillCityLights );`,
+      );
+  });
 }
 
 /**
@@ -609,12 +591,17 @@ float tGlow = 0.0;
 	vec2 size;
 	float tone = 1.0;
 	float wet = 0.0;
+	float vary = 0.12; // how much one block's tone differs from the next
+	float jointDark = 0.62;
 	if ( vTerraceUp > 0.5 ) {
 		if ( wv >= 0.0 ) {
+			// Big pale granite slabs, and a curb of long stones at the water.
 			bool curb = wv > ${f(WALKWAY - 0.5)};
 			p = vec2( u, wv );
-			size = curb ? vec2( 1.0, 0.5 ) : vec2( 0.8, 0.4 );
-			tone = curb ? 1.1 : 1.0;
+			size = curb ? vec2( 1.0, 0.5 ) : vec2( 1.2, 0.6 );
+			tone = curb ? 1.06 : 1.02;
+			vary = 0.09;
+			jointDark = 0.72;
 		} else if ( off < ${f(TOP)} ) {
 			p = vec2( u, off );
 			size = vec2( 0.9, 1.0 );
@@ -633,6 +620,7 @@ float tGlow = 0.0;
 		p = vec2( u, vTerraceY );
 		size = vec2( 1.15, 0.48 );
 		tone = 0.85;
+		vary = 0.2;
 		wet = 1.0 - smoothstep( 0.15, 0.6, vTerraceY );
 	} else {
 		p = vec2( u, h );
@@ -651,7 +639,7 @@ float tGlow = 0.0;
 		smoothstep( 0.0, 0.01 / size.y + fw.y, min( fq.y, 1.0 - fq.y ) ) );
 	joint *= 1.0 - smoothstep( 0.1, 0.3, max( fw.x, fw.y ) );
 	float bv = terraceHash( floor( q ) );
-	diffuseColor.rgb *= tone * ( 0.88 + 0.22 * bv ) * mix( 1.0, 0.6, joint );
+	diffuseColor.rgb *= tone * ( 1.0 + vary * ( bv - 0.5 ) ) * mix( 1.0, jointDark, joint );
 	// Granite speckle, fading out with distance.
 	float pix = max( fwidth( p.x ), 1e-5 );
 	diffuseColor.rgb *= 1.0 + ( terraceHash( floor( p * 80.0 ) ) - 0.5 ) * 0.14 * ( 1.0 - smoothstep( 0.004, 0.015, pix ) );

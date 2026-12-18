@@ -258,7 +258,7 @@ export function planter(flower: Color): BufferGeometry {
  * where its sprays bulge, a little lighter toward the top. About 2.3 m tall.
  */
 export function thuja(): BufferGeometry {
-  const g = mergeVertices(new IcosahedronGeometry(1, 3).deleteAttribute('normal').deleteAttribute('uv'));
+  const g = mergeVertices(new IcosahedronGeometry(1, 2).deleteAttribute('normal').deleteAttribute('uv'));
   const pos = g.getAttribute('position');
   const n = pos.count;
   const colors = new Float32Array(n * 3);
@@ -282,6 +282,75 @@ export function thuja(): BufferGeometry {
   g.setAttribute('color', new Float32BufferAttribute(colors, 3));
   g.setAttribute('lit', new Float32BufferAttribute(new Float32Array(n).fill(-1), 1)); // leafy
   return g;
+}
+
+/**
+ * A section of clipped box hedge along the lawns, 2 m long, 0.55 m deep and
+ * about 0.6 m tall: squared off by the shears but soft at the edges, bulging
+ * a little where the sprays push out, lighter on top where the new growth is.
+ */
+export function hedge(): BufferGeometry {
+  const g = mergeVertices(new BoxGeometry(1.96, 0.6, 0.55, 7, 2, 2).deleteAttribute('normal').deleteAttribute('uv'));
+  const pos = g.getAttribute('position');
+  const n = pos.count;
+  const colors = new Float32Array(n * 3);
+  const dark = THUJA.clone().lerp(new Color('#2f5a22'), 0.4);
+  const top = dark.clone().lerp(new Color('#5f8f34'), 0.55);
+  for (let i = 0; i < n; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    // Round the long top edges, then jostle every point.
+    if (y > 0.29 && Math.abs(z) > 0.27) {
+      y -= 0.07;
+      z *= 0.84;
+    }
+    if (Math.abs(x) > 0.97 && y > 0.29) x *= 0.97;
+    const k = 1 + 0.05 * Math.sin(x * 7.3 + z * 11.1) * Math.sin(y * 9.7 - x * 3.1) + 0.03 * (fract(Math.sin(x * 41.3 + y * 17.1 + z * 29.7) * 43758.5453) - 0.5);
+    pos.setXYZ(i, x * (1 + (k - 1) * 0.2), (y + 0.3) * k, z * k);
+    const c = dark.clone().lerp(top, Math.min(Math.max((y + 0.3) / 0.6, 0), 1) ** 2);
+    colors.set([c.r, c.g, c.b], i * 3);
+  }
+  g.computeVertexNormals();
+  g.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  g.setAttribute('lit', new Float32BufferAttribute(new Float32Array(n).fill(-1), 1)); // leafy
+  return g;
+}
+
+const CONCRETE = new Color('#e4e1da');
+const TEAK = new Color('#8a5a36');
+
+/**
+ * The newer promenade's bench, after photos: a long white block of cast stone
+ * with rounded ends, carrying a seat and a reclined back of teak slats on a
+ * slim steel frame. Faces +Z.
+ */
+export function modernBench(): BufferGeometry {
+  const parts: BufferGeometry[] = [];
+  // The block: a box between two half-round ends.
+  parts.push(part(at(new BoxGeometry(1.5, 0.38, 0.56), 0, 0.19, 0), CONCRETE));
+  for (const side of [-1, 1]) {
+    const end = new CylinderGeometry(0.28, 0.28, 0.38, 10, 1, false, side < 0 ? Math.PI : 0, Math.PI);
+    parts.push(part(at(end, side * 0.75, 0.19, 0), CONCRETE));
+  }
+  // Seat slats along the bench, a hair proud of the block.
+  for (let k = 0; k < 5; k++) parts.push(part(at(new BoxGeometry(1.62, 0.035, 0.085), 0, 0.4, 0.2 - k * 0.1), TEAK));
+  // The back: steel uprights leaning back, slats across them.
+  const lean = -0.24;
+  for (const x of [-0.6, 0.6]) {
+    const post = new BoxGeometry(0.04, 0.5, 0.03);
+    post.translate(0, 0.25, 0);
+    post.rotateX(lean);
+    parts.push(part(at(post, x, 0.38, -0.23), STEEL));
+  }
+  for (let k = 0; k < 3; k++) {
+    const h = 0.16 + k * 0.12;
+    const slat = new BoxGeometry(1.62, 0.085, 0.025);
+    slat.translate(0, h, 0.025);
+    slat.rotateX(lean);
+    parts.push(part(at(slat, 0, 0.38, -0.23), TEAK));
+  }
+  return merge(parts);
 }
 
 function fract(v: number): number {

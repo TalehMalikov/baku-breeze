@@ -23,14 +23,14 @@ import type { PropsData } from '../data/propsData';
 import { bakeLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { promenadeFurniture, promenadeGround, type PromenadeKind } from './boulevard';
-import { FLOWERS, grandLamp, GRAND_GLOBE_HEIGHT, planter, ringBin, thuja, TULIP_HEAD_HEIGHT, tulipLamp } from './boulevardProps';
+import { FLOWERS, grandLamp, GRAND_GLOBE_HEIGHT, hedge, modernBench, planter, ringBin, thuja, TULIP_HEAD_HEIGHT, tulipLamp } from './boulevardProps';
 import { at, GALVANIZED, GLASS, globe, IRON, merge, part, tilted, WOOD } from './propKit';
 import type { Terrain } from './terrain';
 
 const CHUNK = 250;
 const DRAW_DISTANCE = 420; // meters to a chunk's edge (in 3D); beyond it lamps are just far lights
 /** Nearer limits for the small things, a few pixels across beyond them, by mesh name. */
-const SMALL_DISTANCE: Record<string, number> = { bench: 300, barrel: 200, ringBin: 200, planter: 200, planterRed: 200, thuja: 240 };
+const SMALL_DISTANCE: Record<string, number> = { bench: 300, benchModern: 300, barrel: 200, ringBin: 200, planter: 200, planterRed: 200, thuja: 240, hedge: 200 };
 
 /**
  * The cast-iron lamp of Baku's center and the Boulevard: a fluted post on a
@@ -373,7 +373,7 @@ const nightOnly: Points[] = []; // far lights, skipped by day
 /** Lamp models by kind: classic lantern, modern pole, the Boulevard's double-arm LED lamp and its four-globe lamp. */
 const LAMP_KIND: Partial<Record<PromenadeKind, number>> = { tulip: 2, grand: 3 };
 /** The other models by name, in the order of their meshes. */
-const OTHER = ['bench', 'barrel', 'ringBin', 'planter', 'planterRed', 'thuja'] as const;
+const OTHER = ['bench', 'benchModern', 'barrel', 'ringBin', 'planter', 'planterRed', 'thuja', 'hedge'] as const;
 
 /** Street lamps (their light is baked into the lamp map), benches, the Boulevard's furniture, and fountains. */
 export function createStreetFurniture(props: PropsData, terrain: Terrain): Group {
@@ -384,11 +384,13 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
   const models = [classicLamp(), modernLamp(), tulipLamp(), grandLamp()];
   const others: Record<(typeof OTHER)[number], BufferGeometry> = {
     bench: bench(),
+    benchModern: modernBench(),
     barrel: drumBin(),
     ringBin: ringBin(),
     planter: planter(FLOWERS[0]),
     planterRed: planter(FLOWERS[1]),
     thuja: thuja(),
+    hedge: hedge(),
   };
 
   // y, when given, is the height to stand at.

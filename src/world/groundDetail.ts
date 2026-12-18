@@ -252,8 +252,9 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 	vec2 s = gSlabs( q, qw, vec2( 1.2, 0.6 ), 0.006 );
 	vec3 stone = mix( vec3( 0.6, 0.575, 0.52 ), vec3( 0.68, 0.655, 0.6 ), s.y ) * ( 0.95 + 0.07 * gFine + 0.04 * gMid );
 	gc = mix( stone * 0.8, stone, s.x );
-	vec3 granite = vec3( 0.29, 0.285, 0.27 ) * ( 0.9 + 0.15 * gFine );
-	// Two families of diagonals, 11 m along and 7.5 m across, 0.3 m wide.
+	// The lattice is a mid-gray granite, darker than the slabs but far from black.
+	vec3 granite = vec3( 0.43, 0.425, 0.41 ) * ( 0.92 + 0.12 * gFine );
+	// Two families of diagonals, 11 m along and 7.5 m across, 0.24 m wide.
 	vec2 inv = vec2( 1.0 / 11.0, 1.0 / 7.5 );
 	float g = length( inv );
 	float band = 0.0;
@@ -261,8 +262,8 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 		float f = q.x * inv.x + ( k == 0 ? 1.0 : -1.0 ) * ( q.y - 0.9 ) * inv.y;
 		float d = abs( fract( f + 0.5 ) - 0.5 ) / g; // meters to the band's center line
 		float px = fwidth( f ) / g;
-		float line = 1.0 - smoothstep( 0.15 - px, 0.15 + px, d );
-		band = max( band, mix( line, 0.3 * g, clamp( px / 0.15 - 1.0, 0.0, 1.0 ) ) );
+		float line = 1.0 - smoothstep( 0.12 - px, 0.12 + px, d );
+		band = max( band, mix( line, 0.24 * g, clamp( px / 0.12 - 1.0, 0.0, 1.0 ) ) );
 	}
 	// Borders: a gray course along the balustrade and another at the inland edge.
 	float pw = qw.y;

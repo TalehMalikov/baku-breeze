@@ -269,7 +269,9 @@ export function placeTrees(input: TreeInput): TreeOutput {
       const [x0, y0, x1, y1] = bbox(poly[0]);
       if (paved) pavedGrid.add(poly, x0, y0, x1, y1);
       else {
-        const g: Green = { ...GREEN[key!], poly, id: greens.length };
+        // A wood that is really a city garden (the Philharmonic Garden is mapped as forest) is planted as a park.
+        const garden = GREEN[key!].kind === 'hill' && /ba[gğ]|park|garden|сад|парк/i.test(`${t.name ?? ''} ${t.designation ?? ''}`);
+        const g: Green = { ...(garden ? GREEN['leisure=garden'] : GREEN[key!]), poly, id: greens.length };
         greens.push(g);
         greenGrid.add(g, x0, y0, x1, y1);
       }
@@ -426,6 +428,8 @@ export function placeTrees(input: TreeInput): TreeOutput {
           ? inOldCity(p) || inCore(p) ? (n > 0.5 ? 0.4 : 0.12) : n > 0.6 ? 0.25 : 0.04
           : g.kind === 'hill' ? 0.42 + (n - 0.5) * 0.8
           : g.kind === 'cemetery' ? 0.55
+          // The center's old gardens (Fountains Square, the Philharmonic Garden, the Boulevard) are shady all over.
+          : inCore(p) ? Math.min(Math.max(0.2 + (n - 0.3) * 1.2, 0.17), 0.9)
           : Math.min(Math.max(0.08 + (n - 0.3) * 1.35, 0.05), 0.9);
         if (roll > density) continue;
         if (!inPoly(p, g.poly) || (lawn && greenAt(p) !== g) || (lawn && !inTown(p))) continue;

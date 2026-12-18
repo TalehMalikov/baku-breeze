@@ -27,7 +27,7 @@ const NEAR = QUALITY.low ? 120 : 155;
 /** Beyond this, trees are lost in the haze and not drawn at all. */
 const FAR = QUALITY.low ? 1700 : 2200;
 /** Bushes are small: beyond this they aren't drawn either. */
-const SHRUB_FAR = QUALITY.low ? 350 : 650;
+const SHRUB_FAR = QUALITY.low ? 300 : 450;
 
 /**
  * A tree to plant at a spot: the species, where (world meters), its size

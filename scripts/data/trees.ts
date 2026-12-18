@@ -343,7 +343,9 @@ export function placeTrees(input: TreeInput): TreeOutput {
     if (el.type !== 'node' || t.natural !== 'tree') continue;
     const n = el as unknown as { lat: number; lon: number };
     const { x, z } = project(n.lat, n.lon);
-    const p: Pt = [x, -z];
+    // One mapped a little into the street (our carriageways are drawn wide) stands at the curb instead.
+    const p = offRoads([x, -z]);
+    if (!p) continue;
     const g = greenAt(p);
     const mix = g ? (g.kind === 'park' && shoreDist(p, 160) < 160 ? MIX.seaside : MIX[g.kind]) : MIX.street;
     const sp = taggedSpecies(t) ?? settle(pick(mix, random()), p);

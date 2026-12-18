@@ -158,6 +158,7 @@ const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 
 const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
+const viewLink = new ViewLink(player, () => timePanel.value);
 new ContextMenu(renderer.domElement, {
   goTo: (place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch),
   mode: () => player.mode,
@@ -165,9 +166,13 @@ new ContextMenu(renderer.domElement, {
   flySpeed: () => player.flySpeed,
   scaleFlySpeed: (factor) => player.scaleFlySpeed(factor),
   release: () => input.releaseAll(),
+  copyLink: () =>
+    navigator.clipboard.writeText(viewLink.link()).then(
+      () => hud.flash('Link to this view copied'),
+      () => hud.flash('Could not copy the link'),
+    ),
 });
 new Credits();
-const viewLink = new ViewLink(player, () => timePanel.value);
 
 // Handy in the browser console while developing.
 if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch } });
@@ -214,6 +219,5 @@ renderer.setAnimationLoop((timestamp) => {
 
   hud.update({ mode: player.mode, flySpeed: player.flySpeed });
   if (TOUCH_FIRST) hud.updateTouch(dt, touch.gestures);
-  viewLink.update(dt);
   post.render(dt);
 });

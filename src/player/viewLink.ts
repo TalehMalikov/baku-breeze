@@ -3,8 +3,9 @@ import type { LocalTime } from '../render/solar';
 import { MODES, type Mode, type Player } from './player';
 
 /**
- * Keeps the current view in the URL hash, so a link opens exactly where (and
- * when) you were: #mode/x/y/z/yaw/pitch/2026-12-16T17:30. The time is optional.
+ * Links to a view: #mode/x/y/z/yaw/pitch/2026-12-16T17:30 (the time is optional) opens exactly
+ * there and then. The address bar stays clean while you move; "Copy link to this view" in the
+ * right-click menu makes such a link on demand.
  */
 function hashParts(): string[] {
   return location.hash.replace(/^#/, '').split('/');
@@ -34,18 +35,16 @@ function formatTime(t: LocalTime): string {
 }
 
 export class ViewLink {
-  private last = '';
-  private elapsed = 0;
-
   constructor(
     private readonly player: Player,
     private readonly time: () => LocalTime,
-  ) {}
+  ) {
+    // A link's view was read at startup: tidy it out of the address bar.
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  }
 
-  update(dt: number): void {
-    this.elapsed += dt;
-    if (this.elapsed < 0.5) return;
-    this.elapsed = 0;
+  /** A link that opens the current view at the current time. */
+  link(): string {
     const v = this.player.viewState;
     const hash = [
       v.mode,
@@ -56,8 +55,6 @@ export class ViewLink {
       MathUtils.radToDeg(v.pitch).toFixed(1),
       formatTime(this.time()),
     ].join('/');
-    if (hash === this.last) return;
-    this.last = hash;
-    history.replaceState(null, '', `#${hash}`);
+    return `${location.origin}${location.pathname}#${hash}`;
   }
 }

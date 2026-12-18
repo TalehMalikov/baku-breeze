@@ -11,6 +11,8 @@ export interface MenuActions {
   scaleFlySpeed(factor: number): void;
   /** Lets go of held keys and the mouse, so nothing keeps moving while the menu is open. */
   release(): void;
+  /** Copies a link that opens this exact view and time. */
+  copyLink(): void;
 }
 
 const MODES: [mode: Mode, label: string, key: string][] = [
@@ -98,6 +100,13 @@ export class ContextMenu {
     this.root.append(this.speedRow);
 
     this.root.append(el('div', 'menu-sep'));
+    const copy = el('button', 'menu-item', 'Copy link to this view');
+    copy.type = 'button';
+    copy.addEventListener('click', () => {
+      this.close();
+      actions.copyLink();
+    });
+    this.root.append(copy);
     this.root.append(this.submenu('Controls', this.help));
 
     document.body.append(this.backdrop, this.root);

@@ -65,6 +65,11 @@ export class Hud {
     this.show(s.mode === 'fly' ? `${LABEL.fly} · ${Math.round(s.flySpeed)} m/s` : LABEL[s.mode], TOAST_SECONDS);
   }
 
+  /** A one-off message, e.g. after copying a link. */
+  flash(text: string): void {
+    this.show(text, TOAST_SECONDS);
+  }
+
   private show(text: string, seconds: number): void {
     this.toast.textContent = text;
     this.toast.classList.add('visible');

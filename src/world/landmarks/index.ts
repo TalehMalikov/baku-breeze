@@ -28,7 +28,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
   const footprints: Footprint[] = [];
   const dark = new MeshStandardMaterial({ color: 0x17120e, roughness: 1, metalness: 0 });
 
-  const maiden = createMaidenTower(data.maidenTower, terrain, stoneMaterial('maiden'), dark);
+  const maiden = createMaidenTower(data.maidenTower, terrain, dark);
   group.add(maiden.group);
   footprints.push(...maiden.footprints);
 

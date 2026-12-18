@@ -10,14 +10,20 @@
     "typecheck": "tsc && tsc -p scripts",
     "preview": "vite preview",
     "data:fetch": "node scripts/data/fetch.ts",
-    "data:process": "node scripts/data/process.ts"
+    "data:process": "node scripts/data/process.ts",
+    "data:dab": "node scripts/data/driveAtBaku.ts && node scripts/data/driveAtBaku.ts --low"
   },
   "dependencies": {
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/node": "^24.19.5",
     "@types/three": "^0.187.0",
+    "meshoptimizer": "^1.3.0",
+    "sharp": "^0.35.6",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   }

@@ -26,6 +26,7 @@ import { addBounce, addHaze } from './render/patches';
 import { PostProcessing } from './render/post';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
+import { warmUp } from './render/warmUp';
 import { Hud } from './ui/hud';
 import { ContextMenu } from './ui/contextMenu';
 import { Credits } from './ui/credits';
@@ -127,7 +128,6 @@ const pedestrians = new Pedestrians(data, terrain, { props, landmarks, busStops:
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group);
 if (busStops) scene.add(busStops.group);
-hud.setStatus(null);
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
@@ -163,11 +163,26 @@ farShadow.addCasters(city.group);
 const district = DAB_ON ? new DriveAtBaku() : null;
 district?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow).catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
 
+// Prepare every shader, texture and buffer now, behind the loading message, so
+// nothing stalls the first time it comes into view (on phones, for up to seconds).
+// The lighting first, so the shaders compile for the sky's reflections and the sun as they'll be drawn.
+lighting.update(performance.now(), camera.position);
+await warmUp(renderer, scene, camera);
+hud.setStatus(null);
+
 const timePanel = new TimePanel(startTime, (t) => {
   lighting.setTime(t);
   pedestrians.setTime(t.hours);
 });
 const viewLink = new ViewLink(player, () => timePanel.value);
+// A phone's browser can drop the 3D context when memory runs short. three.js brings it back
+// and re-uploads the scene, but what was baked into textures (the sky's reflections and the
+// far shadows) is gone: bake it again, and prepare the shaders again before they're needed.
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  lighting.setTime(timePanel.value);
+  farShadow.invalidate();
+  warmUp(renderer, scene, camera).catch((err: unknown) => console.warn('Warm-up after a lost context failed:', err));
+});
 new ContextMenu(renderer.domElement, {
   goTo: (place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch),
   mode: () => player.mode,

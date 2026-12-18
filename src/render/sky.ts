@@ -167,6 +167,9 @@ ${TWILIGHT}`,
       r.readRenderTargetPixels(target, 0, 0, HORIZON_SAMPLES, 1, this.horizonPixels);
       r.setRenderTarget(previous);
       data.set(this.horizonPixels);
+      // A broken sample (some phone GPUs let NaN through where computers clamp it) would make
+      // the average, and with it the haze over the whole city, NaN.
+      for (let i = 0; i < data.length; i++) if (!Number.isFinite(data[i])) data[i] = 0;
 
       // The glow right around a low sun is far brighter than the haze it stands for;
       // cap each bearing at a few times the typical horizon so the haze doesn't glare.

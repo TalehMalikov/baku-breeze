@@ -88,16 +88,65 @@ function drapedGeometry(polygons: { polygon: Polygon; color: Color; kind: number
 }
 
 /** Triangulates polygons in order into one flat, up-facing geometry with per-vertex colors. */
+/**
+ * The sea is cut into tiles at most this many meters across. Its two polygons span tens of
+ * kilometers, and depth interpolated across triangles that long (clipped far behind the
+ * camera) is too coarse to keep the sea 5 cm above the flat ground: near the camera the
+ * ground broke through in flat beige patches that came and went as you moved, worst on
+ * phone GPUs. The ground is tiled the same way (ground.ts).
+ */
+const SEA_TILE = 500;
+
+/** Clips triangle (a, b, c) to each grid tile it overlaps and emits the pieces as triangles. */
+function clipToTiles(a: Vector2, b: Vector2, c: Vector2, tile: number, out: (a: Vector2, b: Vector2, c: Vector2) => void): void {
+  const x0 = Math.floor(Math.min(a.x, b.x, c.x) / tile);
+  const x1 = Math.floor(Math.max(a.x, b.x, c.x) / tile);
+  const y0 = Math.floor(Math.min(a.y, b.y, c.y) / tile);
+  const y1 = Math.floor(Math.max(a.y, b.y, c.y) / tile);
+  if (x0 === x1 && y0 === y1) {
+    out(a, b, c);
+    return;
+  }
+  // Keeps the part of a polygon on one side of an axis-aligned line (Sutherland-Hodgman).
+  const clip = (poly: Vector2[], axis: 'x' | 'y', at: number, keepBelow: boolean): Vector2[] => {
+    const res: Vector2[] = [];
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i];
+      const q = poly[(i + 1) % poly.length];
+      const pIn = keepBelow ? p[axis] <= at : p[axis] >= at;
+      const qIn = keepBelow ? q[axis] <= at : q[axis] >= at;
+      if (pIn) res.push(p);
+      if (pIn !== qIn) {
+        // Interpolate from the lower endpoint, so both triangles sharing an edge split it at the same point.
+        const [lo, hi] = p[axis] < q[axis] ? [p, q] : [q, p];
+        const t = (at - lo[axis]) / (hi[axis] - lo[axis]);
+        res.push(new Vector2(lo.x + (hi.x - lo.x) * t, lo.y + (hi.y - lo.y) * t));
+      }
+    }
+    return res;
+  };
+  for (let ix = x0; ix <= x1; ix++) {
+    const strip = clip(clip([a, b, c], 'x', ix * tile, false), 'x', (ix + 1) * tile, true);
+    if (strip.length < 3) continue;
+    for (let iy = y0; iy <= y1; iy++) {
+      const piece = clip(clip(strip, 'y', iy * tile, false), 'y', (iy + 1) * tile, true);
+      for (let k = 1; k + 1 < piece.length; k++) out(piece[0], piece[k], piece[k + 1]);
+    }
+  }
+}
+
 function flatGeometry(polygons: { polygon: Polygon; color: Color }[], scale: number): BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
   for (const { polygon, color } of polygons) {
-    triangulate(polygon, scale, (pa, pb, pc) => {
-      if ((pb.y - pa.y) * (pc.x - pa.x) - (pb.x - pa.x) * (pc.y - pa.y) < 0) [pb, pc] = [pc, pb];
-      for (const p of [pa, pb, pc]) {
-        positions.push(p.x, SURFACE_Y, p.y);
-        colors.push(color.r, color.g, color.b);
-      }
+    triangulate(polygon, scale, (ta, tb, tc) => {
+      if ((tb.y - ta.y) * (tc.x - ta.x) - (tb.x - ta.x) * (tc.y - ta.y) < 0) [tb, tc] = [tc, tb];
+      clipToTiles(ta, tb, tc, SEA_TILE, (pa, pb, pc) => {
+        for (const p of [pa, pb, pc]) {
+          positions.push(p.x, SURFACE_Y, p.y);
+          colors.push(color.r, color.g, color.b);
+        }
+      });
     });
   }
   const g = new BufferGeometry();

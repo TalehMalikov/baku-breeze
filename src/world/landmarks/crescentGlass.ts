@@ -8,13 +8,11 @@ import type { V2 } from './meshBuilder';
  * plaza and the city inland, so from above or afar the Crescent buildings read
  * as dark blue-gray glass rather than white sheets of sky. Rows of panes sit
  * at slightly different pitches, which bands the reflections floor by floor
- * from far off. On the hotel's disc (`panels`), dark service panels two panes
- * wide are scattered in rings near the rim; `nightLights` dims the lit rooms.
+ * from far off. `nightLights` dims the lit rooms.
  * Stacks on towerKit's glassMaterial and reads its `facade` attribute (y =
  * meters up from the ground).
  */
-export function mirrorSurroundings(material: MeshStandardMaterial, key: string, sea: V2, floor: number, opts: { panels?: { r: number; yc: number; column: number }; nightLights?: number } = {}): void {
-  const panels = opts.panels;
+export function mirrorSurroundings(material: MeshStandardMaterial, key: string, sea: V2, floor: number, opts: { nightLights?: number } = {}): void {
   patchMaterial(material, `crescent-mirror-${key}`, (shader) => {
     const f = floor.toFixed(2);
     shader.fragmentShader = shader.fragmentShader
@@ -26,26 +24,6 @@ float cmHash( vec2 p ) {
 	q += dot( q, q.yzx + 33.33 );
 	return fract( ( q.x + q.y ) * q.z );
 }`,
-      )
-      .replace(
-        '#include <alphamap_fragment>',
-        /* glsl */ `#include <alphamap_fragment>
-	float cmPanel = 0.0;
-	${panels ? /* glsl */ `if ( vFacade.z > 0.5 ) {
-		float rimD = ${panels.r.toFixed(2)} - length( vec2( vFacade.x * ${panels.column.toFixed(3)}, vFacade.y - ${panels.yc.toFixed(2)} ) );
-		vec2 cc = vec2( vFacade.x / 2.0, vFacade.y / ${f} );
-		vec2 cw = fwidth( cc );
-		float h = cmHash( floor( cc ) + vec2( 13.0, 7.0 ) );
-		float ring = step( 2.5, rimD ) * step( rimD, 6.0 ) * step( 0.93, h ) + step( 12.0, rimD ) * step( rimD, 30.0 ) * step( 0.988, h );
-		vec2 fc = fract( cc );
-		float inCell = step( 0.05, fc.x ) * step( fc.x, 0.95 ) * step( 0.1, fc.y ) * step( fc.y, 0.9 );
-		cmPanel = ring * mix( inCell, 0.75, smoothstep( 0.4, 1.0, max( cw.x, cw.y ) ) );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.025, 0.03, 0.035 ), cmPanel );
-	}` : ''}`,
-      )
-      .replace(
-        '#include <normal_fragment_begin>',
-        '#include <normal_fragment_begin>\n\troughnessFactor = mix( roughnessFactor, 0.6, cmPanel );\n\tmetalnessFactor = mix( metalnessFactor, 0.1, cmPanel );',
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -82,7 +60,7 @@ float cmHash( vec2 p ) {
 		#endif
 		vec3 cmLand = cmLit * vec3( 1.0, 0.96, 0.88 ) / clamp( 1.0 / max( envMapIntensity, 1e-3 ), 1.0, 3.0 );
 		vec3 cmWater = radiance * vec3( 0.2, 0.27, 0.33 );
-		radiance = mix( radiance, mix( cmLand, cmWater, cmSea ), cmBelow * ( 1.0 - cmPanel ) );
+		radiance = mix( radiance, mix( cmLand, cmWater, cmSea ), cmBelow );
 	}`,
       );
   });

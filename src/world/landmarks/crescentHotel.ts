@@ -122,15 +122,14 @@ class GlassBuilder {
   private readonly fac: number[] = [];
   constructor(private readonly seed: number) {}
 
-  /** `z` marks the disc's faces (1), where {@link mirrorSurroundings} draws the dark service panels. */
-  tri(p: V3[], n: V3[], f: V2[], z = 0): void {
+  tri(p: V3[], n: V3[], f: V2[]): void {
     const c = cross(sub(p[1], p[0]), sub(p[2], p[0]));
     if (Math.hypot(c[0], c[1], c[2]) < 1e-9) return;
     const avg: V3 = [n[0][0] + n[1][0] + n[2][0], n[0][1] + n[1][1] + n[2][1], n[0][2] + n[1][2] + n[2][2]];
     for (const k of dot(c, avg) < 0 ? [0, 2, 1] : [0, 1, 2]) {
       this.pos.push(...p[k]);
       this.nor.push(...n[k]);
-      this.fac.push(f[k][0], f[k][1], z, this.seed);
+      this.fac.push(f[k][0], f[k][1], 0, this.seed);
     }
   }
 
@@ -299,8 +298,12 @@ export function createCrescentHotel(hotel: LandmarkData['crescentHotel'], terrai
   const mats = materials();
   addSkyReflection(mats.metal, 0.7);
   addSkyReflection(mats.led, 0.7);
-  mirrorSurroundings(mats.disc, 'disc', n, 3.4, { panels: { r: box.half[0], yc: TOP - box.half[0], column: DISC_COLUMN }, nightLights: 0.55 });
+  mirrorSurroundings(mats.disc, 'disc', n, 3.4, { nightLights: 0.55 });
   mirrorSurroundings(mats.tower, 'tower', n, 4.2, { nightLights: 0.8 });
+  // The podium's halls after dark: warm and dim, not white.
+  patchMaterial(mats.podium, 'crescent-podium-night', (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n\ttotalEmissiveRadiance *= vec3( 0.42, 0.33, 0.22 );');
+  });
 
   const add = (geometry: BufferGeometry, material: MeshStandardMaterial, name: string, shadow = true) => {
     const mesh = new Mesh(geometry, material);
@@ -391,7 +394,6 @@ function buildDisc(f: Frame, R: number, hd: number, metal: MeshBuilder, led: Mes
         q.map((p) => at(f, p.x, p.y, side * hd)),
         [nrm, nrm, nrm],
         q.map((p): V2 => [p.x / DISC_COLUMN, p.y]),
-        1,
       );
     }
   }

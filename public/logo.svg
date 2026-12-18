@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Baku Breeze</title>
+  <defs>
+    <!-- One gradient over the whole height: Caspian blue at the base, sunset orange at the tips. -->
+    <linearGradient id="g" x1="0" y1="62" x2="0" y2="3" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1b4a8f"/>
+      <stop offset="0.38" stop-color="#2d8bd0"/>
+      <stop offset="0.52" stop-color="#9fd2f0"/>
+      <stop offset="0.6" stop-color="#ffd27a"/>
+      <stop offset="0.8" stop-color="#ff8a3d"/>
+      <stop offset="1" stop-color="#ff4e2f"/>
+    </linearGradient>
+  </defs>
+  <!-- The three Flame Towers: tall, short, medium, their tips leaning a little in the breeze. -->
+  <g fill="url(#g)">
+    <path d="M4 62 C3 44 5 27 11 16 C15 9 20 5 26 3 C24 8 26 13 28 19 C30 30 28 48 26 62 Z"/>
+    <path d="M27 62 C26 50 27 40 31 33 C34 27 38 23 43 21 C41 26 43 31 44 37 C45 46 44 54 43 62 Z"/>
+    <path d="M44 62 C43 49 45 36 49 28 C52 21 56 16 61 13 C59 19 61 26 62 34 C63 44 62 53 61 62 Z"/>
+  </g>
+  <!-- A glint down each flame's glass. -->
+  <g fill="none" stroke="#fff" stroke-opacity="0.35" stroke-width="1.2" stroke-linecap="round">
+    <path d="M11 56 C10 42 12 28 17 18"/>
+    <path d="M30 57 C29 48 30 40 33 34"/>
+    <path d="M47 57 C46 47 47 37 51 30"/>
+  </g>
+</svg>

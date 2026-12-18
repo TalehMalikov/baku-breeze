@@ -65,3 +65,117 @@ export function dabEdgeDistance(x: number, z: number, ring: readonly number[] = 
   }
   return best;
 }
+
+/** A half-plane a * x + b * z + c >= 0. */
+export type HalfPlane = readonly [number, number, number];
+
+/** Ear clipping of a simple ring (x/z, either winding) into triangles [ax, az, bx, bz, cx, cz]. */
+function triangulate(ring: readonly number[]): number[][] {
+  const pts: [number, number][] = [];
+  for (let i = 0; i < ring.length; i += 2) pts.push([ring[i], ring[i + 1]]);
+  let area = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) area += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+  if (area < 0) pts.reverse();
+  const idx = pts.map((_, i) => i);
+  const tris: number[][] = [];
+  const cross = (a: number[], b: number[], c: number[]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  let guard = 0;
+  while (idx.length > 3 && guard++ < 10000) {
+    for (let k = 0; k < idx.length; k++) {
+      const a = pts[idx[(k + idx.length - 1) % idx.length]];
+      const b = pts[idx[k]];
+      const c = pts[idx[(k + 1) % idx.length]];
+      if (cross(a, b, c) <= 0) continue; // a reflex corner
+      const blocked = idx.some((j) => {
+        const p = pts[j];
+        if (p === a || p === b || p === c) return false;
+        return cross(a, b, p) > 0 && cross(b, c, p) > 0 && cross(c, a, p) > 0;
+      });
+      if (blocked) continue;
+      tris.push([...a, ...b, ...c]);
+      idx.splice(k, 1);
+      break;
+    }
+  }
+  tris.push(idx.flatMap((i) => pts[i]));
+  return tris;
+}
+
+/**
+ * The outline as convex pieces (its triangles), each given by the half-planes
+ * that bound it, plus the bounding box. Shapes are cut to the district piece by piece.
+ */
+export function dabRegionParts(ring: readonly number[] = DAB_REGION): {
+  planes: HalfPlane[][];
+  box: { x0: number; z0: number; x1: number; z1: number };
+} {
+  const planes = triangulate(ring).map((t) => {
+    const out: HalfPlane[] = [];
+    for (let k = 0; k < 3; k++) {
+      const ax = t[k * 2];
+      const az = t[k * 2 + 1];
+      const bx = t[((k + 1) % 3) * 2];
+      const bz = t[((k + 1) % 3) * 2 + 1];
+      // The edge's line, signed so the triangle's third corner is inside.
+      let a = az - bz;
+      let b = bx - ax;
+      let c = -(a * ax + b * az);
+      if (a * t[((k + 2) % 3) * 2] + b * t[((k + 2) % 3) * 2 + 1] + c < 0) [a, b, c] = [-a, -b, -c];
+      out.push([a, b, c]);
+    }
+    return out;
+  });
+  let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < ring.length; i += 2) {
+    x0 = Math.min(x0, ring[i]);
+    x1 = Math.max(x1, ring[i]);
+    z0 = Math.min(z0, ring[i + 1]);
+    z1 = Math.max(z1, ring[i + 1]);
+  }
+  return { planes, box: { x0, z0, x1, z1 } };
+}
+
+/** Clips a convex polygon (flat x, z) to a half-plane (Sutherland-Hodgman). */
+function clipFlat(poly: number[], h: HalfPlane, keepInside: boolean): number[] {
+  const out: number[] = [];
+  const n = poly.length / 2;
+  const s = keepInside ? 1 : -1;
+  for (let k = 0; k < n; k++) {
+    const px = poly[k * 2];
+    const pz = poly[k * 2 + 1];
+    const q = (k + 1) % n;
+    const qx = poly[q * 2];
+    const qz = poly[q * 2 + 1];
+    const dp = s * (h[0] * px + h[1] * pz + h[2]);
+    const dq = s * (h[0] * qx + h[1] * qz + h[2]);
+    if (dp >= 0) out.push(px, pz);
+    if (dp >= 0 !== dq >= 0) {
+      const t = dp / (dp - dq);
+      out.push(px + (qx - px) * t, pz + (qz - pz) * t);
+    }
+  }
+  return out;
+}
+
+/**
+ * The parts of a convex polygon (flat x, z) outside the district, as convex
+ * polygons: the polygon minus each convex piece of the outline in turn.
+ */
+export function outsideDabRegion(poly: number[], parts: ReturnType<typeof dabRegionParts>): number[][] {
+  let pieces = [poly];
+  for (const planes of parts.planes) {
+    const next: number[][] = [];
+    for (const piece of pieces) {
+      // Outside this piece of the outline: outside its first edge, or inside the first and outside the second, ...
+      let rest = piece;
+      for (const h of planes) {
+        const out = clipFlat(rest, h, false);
+        if (out.length >= 6) next.push(out);
+        rest = clipFlat(rest, h, true);
+        if (rest.length < 6) break;
+      }
+    }
+    pieces = next;
+  }
+  return pieces;
+}

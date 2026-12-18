@@ -76,6 +76,11 @@ export class FarShadow {
     });
   }
 
+  /** Redraws the map on the next update (after casters are added). */
+  invalidate(): void {
+    this.lastSun.set(0, 0, 0);
+  }
+
   /** Redraws the map if the sun or the camera has moved far enough, then aims it at the view. */
   update(sun: Vector3, sunVisible: boolean, camera: Camera): void {
     farShadowUniforms.farShadowOn.value = sunVisible ? 1 : 0;

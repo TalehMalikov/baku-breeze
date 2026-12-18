@@ -19,7 +19,7 @@ import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization } from '@glt
 import { quantize, reorder, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
-import { DAB_EDGE_FADE, DAB_REGION, DAB_TRANSFORM, dabEdgeDistance } from '../../src/world/driveAtBakuRegion.ts';
+import { DAB_EDGE_FADE, DAB_TRANSFORM, dabEdgeDistance, dabRegionParts } from '../../src/world/driveAtBakuRegion.ts';
 
 const SRC = process.env.DAB_DIR ?? 'data/raw/driveatbaku';
 const OUT = 'public/data/dab';
@@ -132,68 +132,7 @@ const SIN = Math.sin((T.rotation * Math.PI) / 180) * T.scale;
 const toWorldX = (x: number, z: number) => COS * x - SIN * z + T.tx;
 const toWorldZ = (x: number, z: number) => SIN * x + COS * z + T.tz;
 
-/** Ear clipping of a counterclockwise ring (x/z) into triangles. */
-function triangulate(ring: readonly number[]): number[][] {
-  const pts: [number, number][] = [];
-  for (let i = 0; i < ring.length; i += 2) pts.push([ring[i], ring[i + 1]]);
-  let area = 0;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) area += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
-  if (area < 0) pts.reverse();
-  const idx = pts.map((_, i) => i);
-  const tris: number[][] = [];
-  const cross = (a: number[], b: number[], c: number[]) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  let guard = 0;
-  while (idx.length > 3 && guard++ < 10000) {
-    for (let k = 0; k < idx.length; k++) {
-      const a = pts[idx[(k + idx.length - 1) % idx.length]];
-      const b = pts[idx[k]];
-      const c = pts[idx[(k + 1) % idx.length]];
-      if (cross(a, b, c) <= 0) continue; // reflex for a counterclockwise ring
-      const inside = idx.some((j) => {
-        const p = pts[j];
-        if (p === a || p === b || p === c) return false;
-        return cross(a, b, p) > 0 && cross(b, c, p) > 0 && cross(c, a, p) > 0;
-      });
-      if (inside) continue;
-      tris.push([...a, ...b, ...c]);
-      idx.splice(k, 1);
-      break;
-    }
-  }
-  tris.push(idx.flatMap((i) => pts[i]));
-  return tris;
-}
-
-const PARTS = triangulate(DAB_REGION);
-/** Half-planes a*x + b*z + c >= 0 of each convex piece. */
-const PLANES = PARTS.map((t) => {
-  const out: [number, number, number][] = [];
-  for (let k = 0; k < 3; k++) {
-    const ax = t[k * 2];
-    const az = t[k * 2 + 1];
-    const bx = t[((k + 1) % 3) * 2];
-    const bz = t[((k + 1) % 3) * 2 + 1];
-    // The edge's line, signed so the triangle's third corner is on the inside.
-    const cx = t[((k + 2) % 3) * 2];
-    const cz = t[((k + 2) % 3) * 2 + 1];
-    let a = -(bz - az);
-    let b = bx - ax;
-    let c = -(a * ax + b * az);
-    if (a * cx + b * cz + c < 0) [a, b, c] = [-a, -b, -c];
-    out.push([a, b, c]);
-  }
-  return out;
-});
-const BOX = (() => {
-  let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < DAB_REGION.length; i += 2) {
-    x0 = Math.min(x0, DAB_REGION[i]);
-    x1 = Math.max(x1, DAB_REGION[i]);
-    z0 = Math.min(z0, DAB_REGION[i + 1]);
-    z1 = Math.max(z1, DAB_REGION[i + 1]);
-  }
-  return { x0, z0, x1, z1 };
-})();
+const { planes: PLANES, box: BOX } = dabRegionParts();
 const insidePart = (p: number, x: number, z: number) => PLANES[p].every(([a, b, c]) => a * x + b * z + c >= -1e-9);
 const insideRegion = (x: number, z: number) => PLANES.some((_, p) => insidePart(p, x, z));
 
@@ -429,25 +368,32 @@ interface Made {
   texture: Texture;
   w: number;
   h: number;
+  /** The alpha channel carries no cutout (their roads keep other data there): drawn opaque. */
+  opaque: boolean;
 }
 
-async function makeTexture(doc: Document, png: Buffer, kind: Kind, name: string, cache: Map<string, Made>): Promise<Made> {
-  const key = `${createHash('sha1').update(png).digest('hex')}:${MAX_SIZE[kind]}`;
+async function makeTexture(doc: Document, png: Buffer, kind: Kind, name: string, cutoff: number | null, cache: Map<string, Made>): Promise<Made> {
+  const key = `${createHash('sha1').update(png).digest('hex')}:${MAX_SIZE[kind]}:${cutoff}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const img = sharp(png);
-  const meta = await img.metadata();
+  const meta = await sharp(png).metadata();
+  let opaque = !meta.hasAlpha || cutoff === null;
+  if (!opaque) {
+    const alpha = await sharp(png).extractChannel('alpha').raw().toBuffer();
+    let below = 0;
+    for (let i = 0; i < alpha.length; i++) if (alpha[i] < (cutoff ?? 0.5) * 255) below++;
+    opaque = below / alpha.length < 0.05;
+  }
   const w0 = meta.width ?? 1;
   const h0 = meta.height ?? 1;
   const k = Math.min(1, MAX_SIZE[kind] / Math.max(w0, h0));
   const w = Math.max(1, Math.round(w0 * k));
   const h = Math.max(1, Math.round(h0 * k));
-  const webp = await img
-    .resize(w, h, { kernel: 'lanczos3' })
-    .webp({ quality: kind === 'building' || kind === 'gh' ? 80 : 84, alphaQuality: 90, effort: 5 })
-    .toBuffer();
+  let img = sharp(png).resize(w, h, { kernel: 'lanczos3' });
+  if (opaque) img = img.removeAlpha();
+  const webp = await img.webp({ quality: kind === 'building' || kind === 'gh' ? 80 : 84, alphaQuality: 90, effort: 5 }).toBuffer();
   const texture = doc.createTexture(name).setImage(new Uint8Array(webp)).setMimeType('image/webp');
-  const made = { texture, w, h };
+  const made = { texture, w, h, opaque };
   cache.set(key, made);
   return made;
 }
@@ -531,18 +477,18 @@ async function main(): Promise<void> {
           .setMetallicFactor(0)
           .setExtras({ kind });
         if (pbr.baseColorFactor) material.setBaseColorFactor(pbr.baseColorFactor as [number, number, number, number]);
-        if (mat.alphaMode === 'MASK' || mat.alphaMode === 'BLEND') {
-          // Cutouts everywhere (blending sorts badly and skips the depth buffer); paint keeps its soft edge.
-          material.setAlphaMode(kind === 'decal' && mat.alphaMode === 'BLEND' ? 'BLEND' : 'MASK');
-          material.setAlphaCutoff(mat.alphaCutoff ?? 0.5);
-        }
+        const cutout = mat.alphaMode === 'MASK' || mat.alphaMode === 'BLEND' ? (mat.alphaCutoff ?? 0.5) : null;
         let tex = 0;
+        let opaque = cutout === null;
         if (pbr.baseColorTexture) {
           const image = json.images[json.textures[pbr.baseColorTexture.index].source];
-          const made = await makeTexture(doc, glb.view(image.bufferView), kind, name, textures);
+          const made = await makeTexture(doc, glb.view(image.bufferView), kind, name, cutout, textures);
           material.setBaseColorTexture(made.texture);
           tex = made.w * made.h;
+          opaque = made.opaque;
         }
+        // Cutouts, not blending (which sorts badly and skips the depth buffer).
+        if (!opaque) material.setAlphaMode('MASK').setAlphaCutoff(cutout ?? 0.5);
 
         const prim2 = doc
           .createPrimitive()

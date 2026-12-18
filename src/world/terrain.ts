@@ -12,6 +12,11 @@ export class Terrain {
   readonly heights: Float32Array;
   readonly nx: number;
   readonly nz: number;
+  /**
+   * Extra height on top of the heightfield where another ground model lies (the
+   * DriveAtBaku district's curbs and pavements): meters at x, z, or null.
+   */
+  relief: ((x: number, z: number) => number) | null = null;
   private readonly normals: Float32Array;
   // Scratch output of weights(): three vertex indices and their weights.
   private readonly wi = new Int32Array(3);
@@ -56,7 +61,8 @@ export class Terrain {
 
   /** Ground height at a point, meters above the sea. */
   heightAt(x: number, z: number): number {
-    return this.heightIn(this.col(x), this.row(z), x, z);
+    const h = this.heightIn(this.col(x), this.row(z), x, z);
+    return this.relief ? h + this.relief(x, z) : h;
   }
 
   /** Ground height at a point known to be in cell (i, j). */

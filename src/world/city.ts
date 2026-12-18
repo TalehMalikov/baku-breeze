@@ -5,6 +5,7 @@ import { bboxToWorld } from '../data/geo';
 import { promenadeGround, PromenadeSite } from './boulevard';
 import { createBuildings } from './buildings';
 import { CollisionWorld, footprintFromPolygon } from './collision';
+import { dabBuildings } from './driveAtBaku';
 import { createLand } from './land';
 import { createLandmarks } from './landmarks';
 import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
@@ -23,8 +24,12 @@ export function createCity(
   const group = new Group();
   group.name = 'city';
   const s = 1 / data.precision;
-  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? GOVERNMENT_SQUARE_CLEARED : [])]);
+  // The Government House district is drawn from DriveAtBaku's map instead (see driveAtBaku.ts).
+  const district = dabBuildings(data);
+  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? GOVERNMENT_SQUARE_CLEARED : []), ...district]);
   const { group: buildings, footprints } = createBuildings(data, terrain, skip);
+  // Their buildings stand on OSM's outlines (within a meter or two): those still block walking.
+  for (const [id, , mh, , polygon] of data.buildings) if (district.has(id) && mh * s < 2) footprints.push(footprintFromPolygon(polygon, s));
   const built = landmarks ? createLandmarks(landmarks, terrain) : null;
   if (built) footprints.push(...built.footprints);
   // The shore comes first: the Boulevard's promenade decides which footpaths it paves over.

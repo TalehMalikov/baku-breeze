@@ -57,7 +57,7 @@ const LAMP_INSET = 9; // meters in from the edge
  * so the flag mostly streams out toward the south-southeast (compass bearing 165), swinging
  * slowly either side of it. As an angle in the x/z plane from +x toward +z (+x east, +z south).
  */
-const WIND_BEARING = (165 * Math.PI) / 180;
+const WIND_BEARING = (125 * Math.PI) / 180; // streams SE on a NW khazri, broadside from the city and Boulevard to the north
 const WIND_HEADING = Math.atan2(-Math.cos(WIND_BEARING), Math.sin(WIND_BEARING));
 /**
  * The two white lattice light masts on the upper square that floodlight the flag at night:

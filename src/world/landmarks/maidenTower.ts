@@ -1,4 +1,4 @@
-import { Group, Mesh, MeshStandardMaterial, type Material } from 'three';
+import { DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, type Material } from 'three';
 import type { LandmarkData } from '../../data/landmarkData';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
@@ -555,9 +555,22 @@ export function createMaidenTower(d: LandmarkData['maidenTower'], terrain: Terra
   for (const [name, builder, material] of parts) {
     const mesh = new Mesh(builder.build(), material);
     mesh.name = name;
-    mesh.castShadow = true;
+    // The ribbed walls are too fine for the shadow map: a plain stand-in casts their shadow.
+    mesh.castShadow = builder !== walls && builder !== massif;
     mesh.receiveShadow = true;
     group.add(mesh);
+  }
+  {
+    const proxy = new MeshBuilder();
+    proxy.floodlit = false;
+    proxy.lathe(cx, cz, [{ r: R - 0.15, y: g - 1 }, { r: R - 0.15, y: H }], 48);
+    const plan = offsetRing(ringOf(massifLine(g)), -0.15);
+    proxy.prism(plan, g - 1, Hb);
+    proxy.cap(plan, Hb, true);
+    const shadow = new Mesh(proxy.build(), new MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: DoubleSide }));
+    shadow.name = 'maiden-tower-shadow';
+    shadow.castShadow = true;
+    group.add(shadow);
   }
 
   // The flag on a short pole at the east side of the roof.

@@ -78,15 +78,17 @@ const mirrorUniforms = {
  *
  * The outer powers stay above a half so the tip ends in a point, not a dome.
  */
-const behind = (t: number) => (1 - 0.15 * t) * Math.pow(Math.max(1 - Math.pow(t, 3.9), 0), 0.7);
+const behind = (t: number) => (1 - 0.15 * t) * Math.pow(Math.max(1 - Math.pow(Math.max(t, 0), 3.9), 0), 0.7);
 const ahead = (t: number) => (1 + 0.15 * Math.sin(Math.PI * 0.9 * t)) * Math.pow(Math.max(1 - t * t, 0), 0.6);
-const across = (t: number) => (1 + 0.04 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(t, 3.5), 0), 0.65);
+const across = (t: number) => (1 + 0.04 * Math.sin(Math.PI * t)) * Math.pow(Math.max(1 - Math.pow(Math.max(t, 0), 3.5), 0), 0.65);
 const TIP_INSET = 0.2; // the tip sits this share of the way from the pointed end to the middle
 const BLEND = 8; // meters over which the front and back profiles meet
 
 function slope(f: (t: number) => number, t: number): number {
-  const a = Math.min(t, 0.995);
+  // Kept inside 0..1: a fractional power of a negative number is NaN, and a
+  // NaN normal at the foot turned the glass there into NaN pixels.
   const e = 1e-3;
+  const a = Math.min(Math.max(t, e), 0.995);
   return (f(a + e) - f(a - e)) / (2 * e);
 }
 

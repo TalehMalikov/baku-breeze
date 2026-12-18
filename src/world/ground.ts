@@ -1,10 +1,13 @@
 import { Mesh, MeshStandardMaterial, PlaneGeometry } from 'three';
 
 const GROUND_SIZE = 40000; // meters; its edge stays deep in the haze even from the farthest camera position
+// Split into 625 m tiles: depth interpolated across two 40 km triangles is too coarse to keep the
+// sea 5 cm above the ground, and the near sea vanished into flat ground when looking out level.
+const GROUND_SEGMENTS = 64;
 
 /** Flat ground at sea level for the world beyond the terrain (deep in the haze). */
 export function createGround(): Mesh {
-  const geometry = new PlaneGeometry(GROUND_SIZE, GROUND_SIZE);
+  const geometry = new PlaneGeometry(GROUND_SIZE, GROUND_SIZE, GROUND_SEGMENTS, GROUND_SEGMENTS);
   geometry.rotateX(-Math.PI / 2);
 
   const material = new MeshStandardMaterial({

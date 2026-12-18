@@ -102,7 +102,7 @@ class Looks {
     if (female && !child && r() < (skirt ? 0.7 : 0.35)) on(WEAR.boots);
     if (!elder && r() < (child ? 0.3 : 0.13)) on(WEAR.backpack);
     if (female && !child && r() < 0.45) on(WEAR.handbag);
-    if (!child && r() < 0.07) on(WEAR.shoppingBag);
+    if (!child && r() < 0.07 && !(wear & (1 << WEAR.phone))) on(WEAR.shoppingBag); // not in the hand that holds up a phone
     if (elder) on(WEAR.elder);
 
     const top = child ? (r() < 0.7 ? pick(KID_TOPS) : pick(DARK_TOPS)) : r() < (female ? 0.55 : 0.75) ? pick(DARK_TOPS) : pick(female ? WOMEN_TOPS : MEN_TOPS);

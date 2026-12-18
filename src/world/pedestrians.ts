@@ -1,322 +1,164 @@
-import {
-  BoxGeometry,
-  BufferGeometry,
-  Color,
-  CylinderGeometry,
-  Float32BufferAttribute,
-  Frustum,
-  Group,
-  IcosahedronGeometry,
-  LatheGeometry,
-  InstancedMesh,
-  Matrix4,
-  MeshDepthMaterial,
-  MeshStandardMaterial,
-  Quaternion,
-  Sphere,
-  SphereGeometry,
-  TorusGeometry,
-  Vector2,
-  Vector3,
-  type Camera,
-} from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Frustum, Group, InstancedMesh, Matrix4, Quaternion, Sphere, Vector3, type BufferGeometry, type Camera, type MeshStandardMaterial } from 'three';
 import type { CityData } from '../data/cityData';
 import { InstanceRing } from '../render/instanceRing';
-import { addLampLight } from '../render/lampLight';
-import { patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import { landTest } from './landTest';
-import { buildNetwork, sampleLane, type Lane } from './network';
+import { sampleLane, type Lane } from './network';
+import { farPersonGeometry, peopleDepthMaterial, peopleMaterial, personGeometry, POSE, WEAR } from './peopleBody';
+import { activity, buildPlaces, nightness, rng, type PeopleSources, type Seat, type Spot, type Walkways } from './peoplePlaces';
 import type { Terrain } from './terrain';
 
-/** Where people walk, and how many of them each kind of path gets per meter. */
-const PATHS: Record<string, number> = { pedestrian: 5, footway: 1, living_street: 1.5, path: 0.6, steps: 0.4 };
-/** Piers and jetties out over the sea get this share of a path's walkers: the odd stroller, not a procession. */
-const OVER_WATER = 0.06;
+/** People walking (in parties of one to three) and people staying put (on benches, at the balustrade, in groups). */
+const WALKING = Math.round(QUALITY.people * 0.9);
+const STAYING = Math.round(QUALITY.people * 0.3);
+const PARTY = 3;
+const SLOTS = Math.round(WALKING / 1.55); // parties average about 1.55 people
+const MOVERS = SLOTS * PARTY;
+const TOTAL = MOVERS + STAYING;
 
-const COUNT = QUALITY.people;
-const LIVE = 340; // meters from the camera beyond which someone is moved somewhere closer
-const SPAWN_MIN = 150;
-const SPAWN_MAX = 300;
+const LIVE = 290; // meters from the camera beyond which a party is moved somewhere closer
+const SPAWN_MIN = 140;
+const SPAWN_MAX = 260;
+const STAY_RANGE = 230; // spots closer than this get their people
 const HIDE_ABOVE = 260; // camera altitude above which nobody is drawn (they'd be specks)
-const NEAR = 45; // closer than this people get the detailed mesh
-
-const HIP = 0.92;
-const KNEE = 0.5;
-const SHOULDER = 1.42;
+const NEAR = QUALITY.low ? 32 : 45; // closer than this people get the detailed mesh
+const JUMP = 150; // the camera moved this far in one frame (a link, a jump): start the crowd afresh around it
 const STRIDE = 1.45; // meters per full walking cycle for an average person
 
-/** Body regions, colored per person in the shader. */
-const SKIN = 0;
-const TOP = 1;
-const BOTTOM = 2;
-const SHOES = 3;
-const HAIR = 4;
-const ACCENT = 5; // scarves, hats and bags
+/** Winter in Baku: mostly dark coats and down jackets, some camel, cream, burgundy and rust; jeans and dark trousers. */
+const DARK_TOPS = [0x1b1c1f, 0x222429, 0x2b2e35, 0x383b42, 0x1d2738, 0x243149, 0x3a2e25, 0x4a3a2c, 0x2d3427, 0x4e4f52];
+const WOMEN_TOPS = [0x9c7650, 0xc2b29a, 0xe1dbd0, 0x5c1d26, 0xa04a24, 0x9e2a2b, 0xb58a8a, 0x5a5a3c, 0x8b8d90, 0x6e4b3a, 0xd9d4ca];
+const MEN_TOPS = [0x1a2233, 0x3d4230, 0x5e6166, 0x8a6e4f, 0x2a2a2a, 0x6b5442];
+const KID_TOPS = [0xc23b3b, 0x2f6db5, 0xe0b23a, 0xd46a9c, 0x3a9a6a, 0x6b4fb0, 0x1f2a44, 0xe86a33];
+const JEANS = [0x2a3a57, 0x3a4c6e, 0x1f2b40, 0x4b5f82, 0x283246];
+const TROUSERS = [0x18191b, 0x222326, 0x2e2c29, 0x3a3833, 0x4a4a4d, 0x5d5446];
+const SKIRTS = [0x1c1c20, 0x2a2430, 0x3b3530, 0x4a2d33, 0x2b3242];
+const SHOES = [0x141414, 0x141414, 0x141414, 0x1c1a19, 0x3a2a1f, 0x3a2a1f, 0x5b4130, 0xdedad2, 0x6b6d70];
+const HAIR = [0x0f0d0c, 0x0f0d0c, 0x1a1411, 0x231a14, 0x3a2a1e, 0x4e3626];
+const DYED = [0x6b3424, 0x8a6a45, 0x5a2a20, 0x3a2a1e];
+const GRAY = [0x8d8b88, 0xb8b5b0, 0xd0cec9, 0x6f6c68];
+const ACCENTS = [0x1a1a1a, 0x5c1d26, 0x2f3a55, 0x8a8d90, 0xc9b79c, 0x7a2e2e, 0x384a3a, 0xd8d2c4, 0x6a5a7a];
+const HEADSCARVES = [0x2b2b30, 0x4a3b4f, 0x6d5a4a, 0x2f3a55, 0xa89a88, 0x5c1d26, 0x7d6b5c, 0xc8bba6];
+const BAGS = [0x1a1717, 0x1a1717, 0x4a3326, 0x7a5a3a, 0x2a2a2e, 0x5c1d26];
+const SHOPPING = [0xe8e6e0, 0xb8282e, 0x2f5f9a, 0xd9cdb4];
+const LEGWEAR = [0x141416, 0x2a2a2e, 0x3a2f2a];
 
-/**
- * Parts only some people have, picked per person in the shader (the others' copies collapse
- * to nothing): 1 a knee-length coat, 2 long hair, 3 short hair, 4 a beanie, 5 a scarf, 6 a backpack.
- */
-const COAT = 1;
-const LONG_HAIR = 2;
-const SHORT_HAIR = 3;
-const BEANIE = 4;
-const SCARF = 5;
-const BACKPACK = 6;
-
-/** Limbs that swing: 0 none, 1-2 left and right leg, 3-4 left and right arm. Variant: see {@link COAT}. */
-function tag(g: BufferGeometry, region: number, limb: number, variant = 0): BufferGeometry {
-  const n = g.index ? g.toNonIndexed() : g;
-  for (const name of Object.keys(n.attributes)) if (name !== 'position' && name !== 'normal') n.deleteAttribute(name);
-  const count = n.getAttribute('position').count;
-  n.setAttribute('aRegion', new Float32BufferAttribute(new Float32Array(count).fill(region), 1));
-  n.setAttribute('aLimb', new Float32BufferAttribute(new Float32Array(count).fill(limb), 1));
-  n.setAttribute('aVariant', new Float32BufferAttribute(new Float32Array(count).fill(variant), 1));
-  return n;
+interface Who {
+  female: boolean;
+  child: boolean;
+  elder: boolean;
 }
 
-/** A tapered limb between two points, as a cylinder. */
-function segment(a: Vector3, b: Vector3, r0: number, r1: number, sides = 6): BufferGeometry {
-  const len = a.distanceTo(b);
-  const g = new CylinderGeometry(r1, r0, len, sides, 1);
-  g.translate(0, len / 2, 0);
-  const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), b.clone().sub(a).normalize());
-  g.applyQuaternion(q);
-  g.translate(a.x, a.y, a.z);
-  return g;
+function mixHex(a: number, b: number, t: number): number {
+  let out = 0;
+  for (const shift of [16, 8, 0]) out |= Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t) << shift;
+  return out;
 }
 
-/** A distant walker: blocks for legs, arms, body and head, about 130 triangles. */
-function farPersonGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [];
-  const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-  for (const [sx, leg, arm] of [
-    [1, 1, 3],
-    [-1, 2, 4],
-  ]) {
-    parts.push(tag(segment(v(sx * 0.095, HIP, 0), v(sx * 0.09, KNEE, 0.01), 0.1, 0.075, 4), BOTTOM, leg));
-    parts.push(tag(segment(v(sx * 0.09, KNEE, 0.01), v(sx * 0.088, 0.1, 0.03), 0.07, 0.06, 4), BOTTOM, leg));
-    parts.push(tag(new BoxGeometry(0.1, 0.1, 0.24).translate(sx * 0.088, 0.05, -0.03), SHOES, leg));
-    parts.push(tag(segment(v(sx * 0.2, SHOULDER, 0), v(sx * 0.225, 0.88, -0.04), 0.065, 0.05, 4), TOP, arm));
+/** Everyone's looks, kept per person and copied into whichever crowd draws them. */
+class Looks {
+  readonly colA = new Float32Array(TOTAL * 4); // top, bottom, hair, accent
+  readonly colB = new Float32Array(TOTAL * 4); // shoes, skin, bag, legwear
+  readonly body = new Float32Array(TOTAL * 4); // wear mask, female, girth, child
+  readonly scale = new Float32Array(TOTAL);
+
+  /** Dresses person i for a December day in Baku and returns their wear mask. */
+  dress(i: number, r: () => number, who: Who, extra = 0): number {
+    const pick = (list: readonly number[]) => list[Math.floor(r() * list.length)];
+    const { female, child, elder } = who;
+    let wear = extra;
+    const on = (bit: number) => (wear |= 1 << bit);
+    // A down jacket, a long coat (or both: a long down coat), or a short jacket.
+    const coat = r();
+    if (child) {
+      if (coat < 0.72) on(WEAR.puffer);
+      else if (coat < 0.82) on(WEAR.coat);
+    } else if (female) {
+      if (coat < 0.4) {
+        on(WEAR.puffer);
+        if (r() < 0.45) on(WEAR.coat);
+      } else if (coat < 0.77 || elder) on(WEAR.coat);
+    } else if (coat < 0.45) on(WEAR.puffer);
+    else if (coat < 0.67 || (elder && coat < 0.9)) on(WEAR.coat);
+    // Hair, hats and headscarves.
+    const headscarf = female && !child && r() < (elder ? 0.3 : 0.08);
+    if (headscarf) on(WEAR.headscarf);
+    else if (female) {
+      const h = r();
+      if (h < 0.5) on(WEAR.longHair);
+      else {
+        on(WEAR.shortHair);
+        if (h < 0.66) on(WEAR.ponytail);
+        else if (h < 0.8) on(WEAR.bun);
+      }
+    } else on(WEAR.shortHair);
+    if (!headscarf) {
+      if (!female && r() < (elder ? 0.45 : 0.05)) on(WEAR.flatCap);
+      else if (r() < (child ? 0.45 : 0.15)) on(WEAR.beanie);
+      if (r() < 0.3) on(WEAR.scarf);
+    }
+    const skirt = female && !child && r() < (headscarf ? 0.55 : elder ? 0.3 : 0.1);
+    if (skirt) on(WEAR.skirt);
+    if (female && !child && r() < (skirt ? 0.7 : 0.35)) on(WEAR.boots);
+    if (!elder && r() < (child ? 0.3 : 0.13)) on(WEAR.backpack);
+    if (female && !child && r() < 0.45) on(WEAR.handbag);
+    if (!child && r() < 0.07) on(WEAR.shoppingBag);
+    if (elder) on(WEAR.elder);
+
+    const top = child ? (r() < 0.7 ? pick(KID_TOPS) : pick(DARK_TOPS)) : r() < (female ? 0.55 : 0.75) ? pick(DARK_TOPS) : pick(female ? WOMEN_TOPS : MEN_TOPS);
+    const bottom = skirt ? pick(SKIRTS) : r() < (elder ? 0.15 : 0.45) ? pick(JEANS) : pick(TROUSERS);
+    const hair = elder && r() < 0.7 ? pick(GRAY) : female && r() < 0.25 ? pick(DYED) : pick(HAIR);
+    const skin = r() < 0.06 ? mixHex(0x9a6a4a, 0x6a4430, r()) : mixHex(0xd6a687, 0x9f6f50, r() ** 1.3);
+    const accent = headscarf ? pick(HEADSCARVES) : pick(ACCENTS);
+    const bag = wear & (1 << WEAR.shoppingBag) && !(wear & (1 << WEAR.handbag)) ? pick(SHOPPING) : pick(BAGS);
+    this.colA.set([top, bottom, hair, accent], i * 4);
+    this.colB.set([pick(SHOES), skin, bag, pick(LEGWEAR)], i * 4);
+    const girth = child ? 1 : 0.95 + r() * 0.13 + (elder ? 0.04 : 0);
+    this.body.set([wear, female ? 1 : 0, girth, child ? 0.6 + r() * 0.4 : 0], i * 4);
+    this.scale[i] = child ? 0.58 + r() * 0.22 : (female ? 0.91 + r() * 0.07 : 0.97 + r() * 0.08) * (elder ? 0.97 : 1);
+    return wear;
   }
-  parts.push(tag(new BoxGeometry(0.3, 0.2, 0.2).translate(0, 0.9, 0), BOTTOM, 0));
-  parts.push(tag(segment(v(0, 0.98, 0), v(0, 1.48, 0), 0.2, 0.24, 4).scale(1, 1, 0.62), TOP, 0));
-  parts.push(tag(new BoxGeometry(0.17, 0.22, 0.2).translate(0, 1.64, -0.01), SKIN, 0));
-  parts.push(tag(new BoxGeometry(0.19, 0.08, 0.22).translate(0, 1.76, 0.01), HAIR, 0));
-  // Long hair and a long coat, which change the outline even from afar.
-  parts.push(tag(new BoxGeometry(0.2, 0.2, 0.08).translate(0, 1.6, 0.08), HAIR, 0, LONG_HAIR));
-  parts.push(tag(segment(v(0, 0.98, 0), v(0, 0.55, 0), 0.21, 0.25, 4).scale(1, 1, 0.7), TOP, 0, COAT));
-  const g = mergeVertices(mergeGeometries(parts)!);
-  g.computeBoundingSphere();
-  return g;
-}
-
-/** One walker, about 1.72 m tall, facing -Z with feet at the origin: about 650 triangles. */
-function personGeometry(): BufferGeometry {
-  const parts: BufferGeometry[] = [];
-  const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
-  for (const [sx, leg, arm] of [
-    [1, 1, 3],
-    [-1, 2, 4],
-  ]) {
-    // Legs: thigh and shin in trousers, then a shoe.
-    parts.push(tag(segment(v(sx * 0.095, HIP, 0), v(sx * 0.09, KNEE, 0.01), 0.088, 0.062), BOTTOM, leg));
-    parts.push(tag(segment(v(sx * 0.09, KNEE, 0.01), v(sx * 0.088, 0.08, 0.03), 0.06, 0.045), BOTTOM, leg));
-    // A rounded shoe: toe cap, heel and a thin sole.
-    parts.push(tag(new SphereGeometry(1, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.052, 0.085, 0.135).translate(sx * 0.088, 0.012, -0.035), SHOES, leg));
-    parts.push(tag(new BoxGeometry(0.1, 0.014, 0.27).translate(sx * 0.088, 0.007, -0.035), SHOES, leg));
-    // Arms: sleeves to the wrist with the elbow a little bent, then a hand.
-    parts.push(tag(segment(v(sx * 0.2, SHOULDER, 0), v(sx * 0.225, 1.14, 0.025), 0.058, 0.046), TOP, arm));
-    parts.push(tag(segment(v(sx * 0.225, 1.14, 0.025), v(sx * 0.225, 0.9, -0.07), 0.045, 0.036), TOP, arm));
-    parts.push(tag(new SphereGeometry(0.046, 6, 4).scale(0.75, 1.25, 1).translate(sx * 0.222, 0.855, -0.085), SKIN, arm));
-  }
-  // Hips, then a coat or jacket with rounded shoulders, neck, head and hair.
-  const body = (profile: [number, number][], region: number) =>
-    tag(new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), 10).scale(1, 1, 0.62), region, 0);
-  parts.push(body([[0.001, 0.8], [0.15, 0.81], [0.162, 0.9], [0.158, 1.0]], BOTTOM));
-  parts.push(body([[0.156, 0.97], [0.152, 1.06], [0.178, 1.24], [0.2, 1.38], [0.19, 1.45], [0.13, 1.49], [0.06, 1.505], [0.001, 1.51]], TOP));
-  parts.push(tag(new CylinderGeometry(0.05, 0.056, 0.1, 6).translate(0, 1.54, 0), SKIN, 0));
-  parts.push(tag(new IcosahedronGeometry(0.106, 1).scale(0.9, 1.13, 1).translate(0, 1.655, -0.01), SKIN, 0));
-  // A face in relief: nose, brow and ears.
-  parts.push(tag(new CylinderGeometry(0.004, 0.017, 0.045, 4).rotateX(0.5).translate(0, 1.64, -0.118), SKIN, 0));
-  for (const sx of [1, -1]) {
-    parts.push(tag(new SphereGeometry(1, 5, 4).scale(0.012, 0.03, 0.022).translate(sx * 0.096, 1.65, 0.0), SKIN, 0));
-    parts.push(tag(new BoxGeometry(0.036, 0.009, 0.01).rotateZ(sx * -0.12).translate(sx * 0.036, 1.682, -0.107), HAIR, 0)); // brows
-  }
-  // Hair: short, cut above the ears and brow, or long, falling behind the shoulders.
-  const hairCap = (scale: number) => new SphereGeometry(0.114 * scale, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.56).scale(0.93, 1.06, 1.05).rotateX(-0.3).translate(0, 1.668, 0.014);
-  parts.push(tag(hairCap(1), HAIR, 0, SHORT_HAIR));
-  parts.push(tag(hairCap(1.04), HAIR, 0, LONG_HAIR));
-  parts.push(tag(new SphereGeometry(0.118, 10, 6, -0.3, Math.PI + 0.6, Math.PI * 0.3, Math.PI * 0.6).scale(1, 1.55, 1.05).translate(0, 1.66, 0.012), HAIR, 0, LONG_HAIR));
-  // A knit beanie with a turned-up band.
-  parts.push(tag(new SphereGeometry(0.12, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.95, 1.05, 1.02).translate(0, 1.69, 0.008), ACCENT, 0, BEANIE));
-  parts.push(tag(new CylinderGeometry(0.117, 0.117, 0.04, 10, 1, true).scale(0.95, 1, 1.02).translate(0, 1.69, 0.008), ACCENT, 0, BEANIE));
-  // A scarf wound round the neck, one end hanging down the front.
-  parts.push(tag(new TorusGeometry(0.068, 0.03, 5, 12).rotateX(Math.PI / 2).scale(1, 1.3, 1).translate(0, 1.515, 0.0), ACCENT, 0, SCARF));
-  parts.push(tag(new BoxGeometry(0.07, 0.24, 0.016).rotateX(0.06).translate(0.05, 1.38, -0.132), ACCENT, 0, SCARF));
-  // A knee-length coat over the trousers (its skirt follows the legs as they swing).
-  parts.push(tag(new LatheGeometry([[0.2, 0.555], [0.215, 0.56], [0.2, 0.72], [0.175, 0.9], [0.16, 1.0]].map(([r, y]) => new Vector2(r, y)), 12).scale(1, 1, 0.72), TOP, 0, COAT));
-  // A backpack, with its straps over the shoulders.
-  parts.push(tag(new BoxGeometry(0.27, 0.36, 0.12).translate(0, 1.2, 0.16), ACCENT, 0, BACKPACK));
-  for (const sx of [1, -1]) parts.push(tag(new BoxGeometry(0.035, 0.36, 0.015).rotateX(-0.1).translate(sx * 0.09, 1.28, -0.128), ACCENT, 0, BACKPACK));
-  const g = mergeVertices(mergeGeometries(parts)!);
-  g.computeBoundingSphere();
-  return g;
-}
-
-/** Winter in Baku: dark coats and jackets, some colorful ones; jeans and dark trousers. */
-const TOPS = ['#1b1c1f', '#2a2d33', '#3b3f46', '#1f2a3d', '#4b3a2c', '#7a6a55', '#a89a83', '#6b1f22', '#2e4030', '#8a8d91', '#c9c2b6', '#3d2b45'];
-const BOTTOMS = ['#1c2433', '#2b3650', '#1a1a1c', '#33302c', '#4a4f57', '#5c5245', '#202836'];
-
-interface Walker {
-  lane: number;
-  s: number;
-  seg: number;
-  side: number;
-  speed: number;
-  scale: number;
-  phase: number;
-  x: number;
-  z: number;
-  heading: number;
-}
-
-/** Per-vertex and per-person inputs of the walking pose. */
-const WALK_PARS = /* glsl */ `
-attribute float aRegion;
-attribute float aLimb;
-attribute float aVariant;
-attribute vec4 iLook;
-attribute float iPhase;
-vec2 wRot( vec2 p, float a ) {
-	float c = cos( a );
-	float s = sin( a );
-	return vec2( p.x * c - p.y * s, p.x * s + p.y * c );
-}`;
-
-/** The swing of each limb this frame. */
-const WALK_POSE = /* glsl */ `
-float wSide = ( aLimb == 1.0 || aLimb == 3.0 ) ? 1.0 : -1.0;
-float wAngle = 0.0;
-float wPivot = 0.0;
-float wKnee = 0.0;
-bool wShin = false;
-if ( aLimb > 0.5 && aLimb < 2.5 ) {
-	// Legs swing from the hip; the knee folds while the leg comes forward.
-	wAngle = sin( iPhase ) * 0.42 * wSide;
-	wPivot = ${HIP.toFixed(2)};
-	wKnee = -max( cos( iPhase + ( wSide < 0.0 ? PI : 0.0 ) + 0.5 ), 0.0 ) * 0.95;
-	wShin = position.y < ${KNEE.toFixed(2)};
-} else if ( aLimb > 2.5 ) {
-	wAngle = -sin( iPhase ) * 0.3 * wSide;
-	wPivot = ${SHOULDER.toFixed(2)};
-}`;
-
-/** Moves the vertex into the pose, and drops the parts this person doesn't have. */
-const WALK_MOVE = /* glsl */ `
-if ( wShin ) transformed.yz = vec2( ${KNEE.toFixed(2)}, 0.01 ) + wRot( transformed.yz - vec2( ${KNEE.toFixed(2)}, 0.01 ), wKnee );
-if ( aLimb > 0.5 ) transformed.yz = vec2( wPivot, 0.0 ) + wRot( transformed.yz - vec2( wPivot, 0.0 ), wAngle );
-// A long coat's skirt is pushed out front and back by the legs as they swing.
-if ( aVariant == ${COAT.toFixed(1)} && position.y < ${HIP.toFixed(2)} ) transformed.z += sign( position.z ) * abs( sin( iPhase ) ) * 0.36 * ( ${HIP.toFixed(2)} - position.y );
-// Who has what: long hair for about four in ten, a hat on some of the rest; coats, scarves, bags.
-float wPick = iLook.w;
-bool wLong = wPick < 0.42;
-bool wShow = aVariant < 0.5
-	|| ( aVariant == ${COAT.toFixed(1)} && fract( wPick * 7.31 ) < 0.38 )
-	|| ( aVariant == ${LONG_HAIR.toFixed(1)} && wLong )
-	|| ( aVariant == ${SHORT_HAIR.toFixed(1)} && !wLong )
-	|| ( aVariant == ${BEANIE.toFixed(1)} && !wLong && fract( wPick * 13.7 ) < 0.24 )
-	|| ( aVariant == ${SCARF.toFixed(1)} && fract( wPick * 3.97 ) < 0.32 )
-	|| ( aVariant == ${BACKPACK.toFixed(1)} && fract( wPick * 5.53 ) < 0.18 );
-if ( !wShow ) transformed = vec3( 0.0 );
-transformed.y += abs( cos( iPhase ) ) * 0.03;`;
-
-function material(): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
-  patchMaterial(m, 'walker', (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        /* glsl */ `#include <common>
-${WALK_PARS}
-attribute vec3 iTop;
-attribute vec3 iBottom;
-varying vec3 vWalker;`,
-      )
-      .replace(
-        '#include <beginnormal_vertex>',
-        /* glsl */ `#include <beginnormal_vertex>
-${WALK_POSE}
-if ( wShin ) objectNormal.yz = wRot( objectNormal.yz, wKnee );
-objectNormal.yz = wRot( objectNormal.yz, wAngle );`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        /* glsl */ `#include <begin_vertex>
-${WALK_MOVE}
-vec3 wSkin = mix( vec3( 0.80, 0.52, 0.38 ), vec3( 0.32, 0.17, 0.10 ), iLook.x );
-vec3 wHair = mix( vec3( 0.012, 0.010, 0.009 ), vec3( 0.22, 0.13, 0.07 ), iLook.y );
-vec3 wShoes = mix( vec3( 0.015 ), vec3( 0.75 ), step( 0.7, iLook.z ) );
-float wA = fract( wPick * 23.7 );
-vec3 wAccent = wA < 0.2 ? vec3( 0.21, 0.012, 0.015 ) : wA < 0.32 ? vec3( 0.52, 0.32, 0.05 ) : wA < 0.55 ? vec3( 0.17 ) : wA < 0.7 ? vec3( 0.7, 0.64, 0.52 ) : wA < 0.85 ? vec3( 0.02, 0.03, 0.1 ) : vec3( 0.1, 0.12, 0.07 );
-vWalker = aRegion < 0.5 ? wSkin : aRegion < 1.5 ? iTop : aRegion < 2.5 ? iBottom : aRegion < 3.5 ? wShoes : aRegion < 4.5 ? wHair : wAccent;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWalker;')
-      .replace('#include <color_fragment>', 'diffuseColor.rgb *= vWalker;');
-  });
-  // Lit by the street lamps they walk under (sampled a step to each side, so the lamp side is brighter).
-  addLampLight(m, { perVertex: true, strength: 0.9 });
-  return m;
-}
-
-/** Shadows that walk too, and only of what each person wears. */
-function depthMaterial(): MeshDepthMaterial {
-  const m = new MeshDepthMaterial();
-  patchMaterial(m, 'walker-depth', (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${WALK_PARS}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WALK_POSE}\n${WALK_MOVE}`);
-  });
-  return m;
 }
 
 /** One level of detail: an instanced mesh plus the per-person data its shader reads. */
 class Crowd {
   readonly mesh: InstancedMesh;
-  private readonly matrices = new InstanceRing(COUNT, 16);
-  private readonly rings: Record<'iTop' | 'iBottom' | 'iLook' | 'iPhase', InstanceRing> = {
-    iTop: new InstanceRing(COUNT, 3),
-    iBottom: new InstanceRing(COUNT, 3),
-    iLook: new InstanceRing(COUNT, 4),
-    iPhase: new InstanceRing(COUNT, 1),
+  private readonly matrices = new InstanceRing(TOTAL, 16);
+  private readonly rings = {
+    iColA: new InstanceRing(TOTAL, 4),
+    iColB: new InstanceRing(TOTAL, 4),
+    iAnim: new InstanceRing(TOTAL, 4),
+    iBody: new InstanceRing(TOTAL, 4),
   };
   count = 0;
 
   constructor(geometry: BufferGeometry, material: MeshStandardMaterial, name: string, shadows: boolean) {
     for (const [key, ring] of Object.entries(this.rings)) geometry.setAttribute(key, ring.current);
-    this.mesh = new InstancedMesh(geometry, material, COUNT);
+    this.mesh = new InstancedMesh(geometry, material, TOTAL);
     this.mesh.instanceMatrix = this.matrices.current;
     this.mesh.frustumCulled = false; // people are culled one by one
     this.mesh.castShadow = shadows;
-    if (shadows) this.mesh.customDepthMaterial = depthMaterial();
+    if (shadows) this.mesh.customDepthMaterial = peopleDepthMaterial();
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
     this.mesh.name = name;
   }
 
-  add(matrix: Matrix4, tops: Float32Array, bottoms: Float32Array, looks: Float32Array, i: number, phase: number): void {
+  add(matrix: ArrayLike<number>, at: number, looks: Looks, i: number, phase: number, pose: number, amp: number, clock: number): void {
     const k = this.count++;
-    matrix.toArray(this.matrices.array, k * 16);
+    const m = this.matrices.array;
+    for (let c = 0; c < 16; c++) m[k * 16 + c] = matrix[at + c];
     const r = this.rings;
-    for (let c = 0; c < 3; c++) {
-      r.iTop.array[k * 3 + c] = tops[i * 3 + c];
-      r.iBottom.array[k * 3 + c] = bottoms[i * 3 + c];
+    for (let c = 0; c < 4; c++) {
+      r.iColA.array[k * 4 + c] = looks.colA[i * 4 + c];
+      r.iColB.array[k * 4 + c] = looks.colB[i * 4 + c];
+      r.iBody.array[k * 4 + c] = looks.body[i * 4 + c];
     }
-    for (let c = 0; c < 4; c++) r.iLook.array[k * 4 + c] = looks[i * 4 + c];
-    r.iPhase.array[k] = phase;
+    const a = r.iAnim.array;
+    a[k * 4] = phase;
+    a[k * 4 + 1] = pose;
+    a[k * 4 + 2] = amp;
+    a[k * 4 + 3] = clock;
   }
 
   finish(): void {
@@ -327,35 +169,102 @@ class Crowd {
   }
 }
 
-/** The share of a lane's length that runs over water. */
-function wetShare(lane: Lane, onLand: (x: number, z: number) => boolean): number {
-  const p = lane.pts;
-  let wet = 0;
-  for (let i = 0; i + 3 < p.length; i += 2) {
-    if (!onLand((p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2)) wet += lane.cum[i / 2 + 1] - lane.cum[i / 2];
+/** A group walking together along the paths: one to three people side by side. */
+interface Party {
+  lane: number;
+  s: number;
+  seg: number;
+  /** Meters right of the lane's line for the middle of the party. */
+  across: number;
+  speed: number;
+  current: number;
+  pause: number;
+  size: number;
+}
+
+/** Side-by-side places in a party of one, two or three, in meters from its middle. */
+const ROWS = [[0], [-0.33, 0.33], [-0.62, 0, 0.62]];
+
+/** Spot ids filed under 64 m cells. */
+class SpotGrid {
+  private readonly cells = new Map<number, number[]>();
+  constructor(spots: readonly Spot[]) {
+    spots.forEach((s, id) => {
+      const k = this.key(Math.floor(s.x / 64), Math.floor(s.z / 64));
+      const list = this.cells.get(k);
+      if (list) list.push(id);
+      else this.cells.set(k, [id]);
+    });
   }
-  return lane.length > 0 ? wet / lane.length : 0;
+  private key(ix: number, iz: number): number {
+    return (ix + 32768) * 65536 + (iz + 32768);
+  }
+  near(x: number, z: number, r: number, out: number[]): number[] {
+    out.length = 0;
+    for (let ix = Math.floor((x - r) / 64); ix <= Math.floor((x + r) / 64); ix++) {
+      for (let iz = Math.floor((z - r) / 64); iz <= Math.floor((z + r) / 64); iz++) {
+        const list = this.cells.get(this.key(ix, iz));
+        if (list) for (const id of list) out.push(id);
+      }
+    }
+    return out;
+  }
+}
+
+/** A stable number in [0, 1) for an integer. */
+function hash01(n: number): number {
+  let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /**
- * People out walking on the city's footways, squares and pedestrian streets,
- * in winter coats, with swinging arms and legs. They live around the camera;
- * anyone left too far behind reappears on a path ahead.
+ * Baku's people: walking the footways, squares, pedestrian streets and
+ * sidewalks in winter coats, alone, in couples, with friends or children;
+ * sitting on benches, leaning on the sea balustrade, waiting at bus stops,
+ * talking on corners and taking pictures at the landmarks. Busier where the
+ * city is busy, fewer late at night, with the Boulevard and the Old City
+ * staying lively in the evening. They live around the camera: anyone left
+ * far behind reappears ahead.
  */
 export class Pedestrians {
   readonly group = new Group();
+  private readonly ways: Walkways;
   private readonly lanes: Lane[];
-  private readonly weights: Float32Array;
-  private readonly walkers: Walker[] = [];
+  private readonly spots: Spot[];
+  private readonly spotGrid: SpotGrid;
   private readonly near: Crowd;
   private readonly far: Crowd;
-  // Each person's clothes and looks, copied into whichever crowd draws them.
-  private readonly tops = new Float32Array(COUNT * 3);
-  private readonly bottoms = new Float32Array(COUNT * 3);
-  private readonly looks = new Float32Array(COUNT * 4);
+  private readonly looks = new Looks();
+  // Walkers: parties of up to three, and each person in them.
+  private readonly parties: Party[] = [];
+  private readonly px = new Float32Array(MOVERS);
+  private readonly pz = new Float32Array(MOVERS);
+  private readonly heading = new Float32Array(MOVERS);
+  private readonly phase = new Float32Array(MOVERS);
+  private readonly row = new Float32Array(MOVERS);
+  private readonly clock = new Float32Array(TOTAL);
+  // People staying put: their matrices and poses, refreshed as the camera moves.
+  private readonly stayMatrix = new Float32Array(STAYING * 16);
+  private readonly stayPose = new Float32Array(STAYING * 2);
+  private readonly stayPos = new Float32Array(STAYING * 3);
+  private staying = 0;
+  private stayAge = Infinity;
+  // Where new walkers start: lanes and their running weights.
   private readonly spawnLanes: number[] = [];
   private readonly spawnCum: number[] = [];
   private spawnAge = Infinity;
+  private spawnNear = false;
+  private readonly passDay: Float32Array;
+  private readonly passNight: Float32Array;
+
+  private hours = 13;
+  private active = 0;
+  private night = 0;
+  private time = 0;
+  private fresh = true;
+  private lastX = 0;
+  private lastZ = 0;
 
   private readonly frustum = new Frustum();
   private readonly sphere = new Sphere();
@@ -365,41 +274,68 @@ export class Pedestrians {
   private readonly pos = new Vector3();
   private readonly size = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
-  private readonly color = new Color();
   private readonly sample = { x: 0, z: 0, dx: 0, dz: 0 };
+  private readonly ids: number[] = [];
+  private readonly picked: number[] = [];
+  private readonly random = Math.random;
 
   constructor(
     data: CityData,
     private readonly terrain: Terrain,
+    sources: PeopleSources = {},
   ) {
-    const network = buildNetwork(data, new Set(Object.keys(PATHS)), false);
-    this.lanes = network.lanes;
     const onLand = landTest(data);
-    this.weights = Float32Array.from(this.lanes, (l) => PATHS[data.roadClasses[l.cls]] * (1 - (1 - OVER_WATER) * wetShare(l, onLand)));
-    const m = material();
+    const places = buildPlaces(data, terrain, (x, z) => terrain.heightAt(x, z) > 2 || onLand(x, z), sources);
+    this.ways = places.walkways;
+    this.lanes = this.ways.lanes;
+    this.spots = places.spots;
+    this.spotGrid = new SpotGrid(this.spots);
+    // How strongly walkers pick each lane at a junction: crossings count as the sidewalk they lead to.
+    const { day, night } = this.ways;
+    this.passDay = Float32Array.from(this.lanes, (l, i) => (day[i] > 0 ? day[i] : l.next.length ? day[l.next[0]] : 0) + 0.02);
+    this.passNight = Float32Array.from(this.lanes, (l, i) => (night[i] > 0 ? night[i] : l.next.length ? night[l.next[0]] : 0) + 0.02);
+    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1 });
+    for (let i = 0; i < TOTAL; i++) this.clock[i] = Math.random() * 100;
+    const m = peopleMaterial();
     this.near = new Crowd(personGeometry(), m, 'pedestrians-near', true);
     this.far = new Crowd(farPersonGeometry(), m, 'pedestrians-far', false);
     this.group.add(this.near.mesh, this.far.mesh);
     this.group.name = 'pedestrians';
   }
 
+  /** The time of day (Baku local hours): fewer people late at night, and the evening's places busier. */
+  setTime(hours: number): void {
+    if (Math.abs(hours - this.hours) > 0.5) this.fresh = true;
+    this.hours = hours;
+  }
+
+  /** Starts the crowd afresh around the camera on the next update. */
+  respawn(): void {
+    this.fresh = true;
+  }
+
   private refreshSpawnLanes(cx: number, cz: number, min: number, max: number): void {
     this.spawnLanes.length = 0;
     this.spawnCum.length = 0;
+    const { day, night } = this.ways;
+    const n = this.night;
     let total = 0;
-    this.lanes.forEach((lane, i) => {
+    for (let i = 0; i < this.lanes.length; i++) {
+      const w = day[i] + (night[i] - day[i]) * n;
+      if (w <= 0) continue;
+      const lane = this.lanes[i];
       const d = Math.hypot(lane.mx - cx, lane.mz - cz);
-      if (d < min || d > max) return;
-      total += this.weights[i] * lane.length;
+      if (d < min || d > max) continue;
+      total += w * lane.length;
       this.spawnLanes.push(i);
       this.spawnCum.push(total);
-    });
+    }
   }
 
   private randomLane(): number {
     const cum = this.spawnCum;
     if (!cum.length) return -1;
-    const r = Math.random() * cum[cum.length - 1];
+    const r = this.random() * cum[cum.length - 1];
     let lo = 0;
     let hi = cum.length - 1;
     while (lo < hi) {
@@ -410,25 +346,109 @@ export class Pedestrians {
     return this.spawnLanes[lo];
   }
 
-  /** A new person on a random path: new clothes, new pace. */
-  private place(i: number, w: Walker): boolean {
+  /** A new party on a random path: who they are, what they wear, how fast they go. */
+  private place(j: number): boolean {
     const lane = this.randomLane();
     if (lane < 0) return false;
+    const p = this.parties[j];
     const l = this.lanes[lane];
-    w.lane = lane;
-    w.s = Math.random() * l.length;
-    w.side = (Math.random() * 2 - 1) * 0.7;
-    w.seg = sampleLane(l, w.s, w.side * l.half, 0, this.sample);
-    w.speed = 1.05 + Math.random() * 0.5;
-    w.scale = 0.9 + Math.random() * 0.16;
-    w.phase = Math.random() * Math.PI * 2;
-    w.x = this.sample.x;
-    w.z = this.sample.z;
-    w.heading = Math.atan2(-this.sample.dx, -this.sample.dz);
-    this.color.set(TOPS[Math.floor(Math.random() * TOPS.length)]).toArray(this.tops, i * 3);
-    this.color.set(BOTTOMS[Math.floor(Math.random() * BOTTOMS.length)]).toArray(this.bottoms, i * 3);
-    this.looks.set([Math.random() ** 2.2, Math.random() ** 3, Math.random(), Math.random()], i * 4);
+    const r = this.random;
+    p.lane = lane;
+    p.s = r() * l.length;
+    p.seg = 0;
+    p.pause = 0;
+    // Alone, a couple, friends, a parent with children, an older couple.
+    const roll = r();
+    const kind = roll < 0.5 ? 'one' : roll < 0.7 ? 'couple' : roll < 0.82 ? 'two' : roll < 0.92 ? 'family' : roll < 0.98 ? 'three' : 'elders';
+    p.size = kind === 'one' ? 1 : kind === 'three' || (kind === 'family' && r() < 0.4) ? 3 : 2;
+    const elder = kind === 'elders' || (kind === 'one' && r() < 0.12);
+    p.speed = elder ? 0.85 + r() * 0.25 : kind === 'one' ? 1.15 + r() * 0.35 : kind === 'family' ? 0.95 + r() * 0.25 : 1.0 + r() * 0.35;
+    p.current = p.speed;
+    const firstFemale = r() < 0.5;
+    const row = ROWS[p.size - 1];
+    const width = (row[row.length - 1] - row[0]) / 2;
+    const spread = this.ways.spread[lane];
+    p.across = this.ways.keepRight[lane] ? l.half * (0.55 + r() * 0.3) : (r() * 2 - 1) * Math.max(spread - width, 0);
+    sampleLane(l, p.s, 0, 0, this.sample);
+    const { x, z, dx, dz } = this.sample;
+    const heading = Math.atan2(-dx, -dz);
+    const kidAt = kind === 'family' ? (p.size === 3 && r() < 0.5 ? 1 : p.size - 1) : -1;
+    for (let k = 0; k < PARTY; k++) {
+      const i = j * PARTY + k;
+      if (k >= p.size) continue;
+      const female = kind === 'couple' || kind === 'elders' ? (k === 0) === firstFemale : kind === 'two' ? firstFemale : r() < 0.5;
+      const child = k === kidAt || (kind === 'family' && p.size === 3 && k === 2 && r() < 0.5);
+      const extra = kind === 'one' && !elder && r() < 0.1 ? 1 << WEAR.phone : 0;
+      this.looks.dress(i, r, { female, child, elder: elder && !child }, extra);
+      // Children walk between or beside their parents.
+      this.row[i] = row[k] * (child ? 0.85 : 1);
+      const o = p.across + this.row[i];
+      this.px[i] = x - dz * o;
+      this.pz[i] = z + dx * o;
+      this.heading[i] = heading;
+      this.phase[i] = r() * Math.PI * 2;
+    }
     return true;
+  }
+
+  /** At the end of a lane: on to one of the next, the busier ones more often. */
+  private nextLane(lane: Lane): number {
+    const next = lane.next;
+    if (!next.length) return lane.reverse;
+    if (next.length === 1) return next[0];
+    const n = this.night;
+    let total = 0;
+    for (const j of next) total += this.passDay[j] + (this.passNight[j] - this.passDay[j]) * n;
+    let r = this.random() * total;
+    for (const j of next) {
+      r -= this.passDay[j] + (this.passNight[j] - this.passDay[j]) * n;
+      if (r <= 0) return j;
+    }
+    return next[next.length - 1];
+  }
+
+  /** Fills the spots near the camera that are taken at this hour, nearest first. */
+  private refreshStaying(cx: number, cz: number): void {
+    const a = activity(this.hours);
+    const n = this.night;
+    const picked = this.picked;
+    picked.length = 0;
+    for (const id of this.spotGrid.near(cx, cz, STAY_RANGE, this.ids)) {
+      const s = this.spots[id];
+      const d = Math.hypot(s.x - cx, s.z - cz);
+      if (d > STAY_RANGE) continue;
+      if (hash01(id) >= a * (s.day + (s.night - s.day) * n)) continue;
+      picked.push(id);
+    }
+    picked.sort((p, q) => Math.hypot(this.spots[p].x - cx, this.spots[p].z - cz) - Math.hypot(this.spots[q].x - cx, this.spots[q].z - cz));
+    let k = 0;
+    for (const id of picked) {
+      const seats = this.spots[id].seats;
+      if (k + seats.length > STAYING) break;
+      seats.forEach((seat, j) => this.seat(k++, seat, id * 8 + j));
+    }
+    this.staying = k;
+  }
+
+  /** Puts staying person k on a seat, always dressed the same for the same seat. */
+  private seat(k: number, seat: Seat, key: number): void {
+    const r = rng(key * 2654435761 + 12345);
+    const i = MOVERS + k;
+    let pose = seat.pose;
+    let extra = 0;
+    if (seat.phone || pose === POSE.photo || pose === POSE.phone) extra |= 1 << WEAR.phone;
+    if (seat.phone && pose !== POSE.sit) pose = POSE.phone;
+    const female = r() < 0.5;
+    this.looks.dress(i, r, { female, child: !!seat.child, elder: !seat.child && r() < 0.12 }, extra);
+    const scale = this.looks.scale[i];
+    this.quat.setFromAxisAngle(this.up, seat.heading);
+    this.pos.set(seat.x, seat.y, seat.z);
+    this.size.setScalar(scale);
+    this.matrix.compose(this.pos, this.quat, this.size);
+    this.matrix.toArray(this.stayMatrix, k * 16);
+    this.stayPose[k * 2] = pose;
+    this.stayPose[k * 2 + 1] = pose === POSE.sit ? seat.seat / scale : 0;
+    this.stayPos.set([seat.x, seat.y, seat.z], k * 3);
   }
 
   update(dt: number, camera: Camera): void {
@@ -436,64 +456,112 @@ export class Pedestrians {
     const cz = camera.position.z;
     const altitude = camera.position.y - this.terrain.heightAt(cx, cz);
     this.group.visible = altitude < HIDE_ABOVE;
+    if (!this.group.visible) return;
+    this.time += dt;
+    this.night = nightness(this.hours);
+    if (Math.hypot(cx - this.lastX, cz - this.lastZ) > JUMP) this.fresh = true;
+    this.lastX = cx;
+    this.lastZ = cz;
 
-    if (!this.walkers.length) {
+    // How many parties are out at this hour; anyone newly out starts anywhere near the camera.
+    const active = Math.round(SLOTS * activity(this.hours));
+    if (this.fresh) {
+      for (const p of this.parties) p.lane = -1;
+      this.stayAge = Infinity;
+      this.spawnNear = true;
+      this.fresh = false;
+    }
+    for (let j = active; j < this.active; j++) this.parties[j].lane = -1;
+    if (active > this.active) this.spawnNear = true;
+    this.active = active;
+    if (this.spawnNear) {
       this.refreshSpawnLanes(cx, cz, 0, SPAWN_MAX);
-      for (let i = 0; i < COUNT; i++) {
-        const w: Walker = { lane: -1, s: 0, seg: 0, side: 0, speed: 1, scale: 1, phase: 0, x: 0, z: 0, heading: 0 };
-        this.walkers.push(w);
-        this.place(i, w);
-      }
-      this.spawnAge = 0;
+      for (let j = 0; j < active; j++) if (this.parties[j].lane < 0) this.place(j);
+      this.spawnNear = false;
+      this.spawnAge = Infinity;
     }
     if ((this.spawnAge += dt) > 1) {
       this.refreshSpawnLanes(cx, cz, SPAWN_MIN, SPAWN_MAX);
       this.spawnAge = 0;
     }
-    if (!this.group.visible) return;
+    if ((this.stayAge += dt) > 0.75) {
+      this.refreshStaying(cx, cz);
+      this.stayAge = 0;
+    }
 
     camera.updateMatrixWorld();
     this.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projScreen);
     const smooth = 1 - Math.exp(-4 * dt);
     const turn = 1 - Math.exp(-8 * dt);
-    for (let i = 0; i < COUNT; i++) {
-      const w = this.walkers[i];
-      if ((w.lane < 0 || Math.hypot(w.x - cx, w.z - cz) > LIVE) && !this.place(i, w)) continue;
-      let lane = this.lanes[w.lane];
-      w.s += w.speed * dt;
-      while (w.s > lane.length) {
-        w.s -= lane.length;
-        const next = lane.next;
-        w.lane = next.length ? next[Math.floor(Math.random() * next.length)] : lane.reverse >= 0 ? lane.reverse : w.lane;
-        lane = this.lanes[w.lane];
-        w.seg = 0;
+    const ease = 1 - Math.exp(-2.5 * dt);
+    const looks = this.looks;
+    for (let j = 0; j < active; j++) {
+      const p = this.parties[j];
+      const lead = j * PARTY;
+      if ((p.lane < 0 || Math.hypot(this.px[lead] - cx, this.pz[lead] - cz) > LIVE) && !this.place(j)) continue;
+      // Now and then a party stops for a few seconds (a shop window, a word), then walks on.
+      if (p.pause > 0) p.pause -= dt;
+      p.current += ((p.pause > 0 ? 0 : p.speed) - p.current) * ease;
+      let lane = this.lanes[p.lane];
+      p.s += p.current * dt;
+      while (p.s > lane.length) {
+        p.s -= lane.length;
+        const was = p.lane;
+        p.lane = this.nextLane(lane);
+        if (p.lane < 0) p.lane = was;
+        lane = this.lanes[p.lane];
+        p.seg = 0;
+        if (this.random() < 0.05) p.pause = 2 + this.random() * 5;
       }
-      w.seg = sampleLane(lane, w.s, w.side * lane.half, w.seg, this.sample);
-      const px = w.x;
-      const pz = w.z;
-      w.x += (this.sample.x - w.x) * smooth;
-      w.z += (this.sample.z - w.z) * smooth;
-      const mx = w.x - px;
-      const mz = w.z - pz;
-      const moved = Math.hypot(mx, mz);
-      if (moved > 1e-4) {
-        let d = Math.atan2(-mx, -mz) - w.heading;
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        w.heading += d * turn;
-      }
-      w.phase = (w.phase + (moved / (STRIDE * w.scale)) * Math.PI * 2) % (Math.PI * 2);
+      p.seg = sampleLane(lane, p.s, 0, p.seg, this.sample);
+      const { x, z, dx, dz } = this.sample;
+      for (let k = 0; k < p.size; k++) {
+        const i = lead + k;
+        const o = p.across + this.row[i];
+        const ox = this.px[i];
+        const oz = this.pz[i];
+        this.px[i] += (x - dz * o - ox) * smooth;
+        this.pz[i] += (z + dx * o - oz) * smooth;
+        const mx = this.px[i] - ox;
+        const mz = this.pz[i] - oz;
+        const moved = Math.hypot(mx, mz);
+        if (moved > 1e-4) {
+          let d = Math.atan2(-mx, -mz) - this.heading[i];
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          this.heading[i] += d * turn;
+        }
+        const scale = looks.scale[i];
+        // Slower walkers take shorter steps; children take more of them.
+        const stride = STRIDE * scale * (0.75 + 0.25 * Math.min(p.current / 1.3, 1.3));
+        this.phase[i] = (this.phase[i] + (moved / stride) * Math.PI * 2) % (Math.PI * 2);
+        this.clock[i] += dt;
 
-      const y = this.terrain.heightAt(w.x, w.z);
-      this.sphere.center.set(w.x, y + 0.9, w.z);
+        const y = this.terrain.heightAt(this.px[i], this.pz[i]);
+        this.sphere.center.set(this.px[i], y + 0.9, this.pz[i]);
+        this.sphere.radius = 1.1;
+        if (!this.frustum.intersectsSphere(this.sphere)) continue;
+        const crowd = Math.hypot(this.px[i] - cx, this.pz[i] - cz) < NEAR ? this.near : this.far;
+        this.quat.setFromAxisAngle(this.up, this.heading[i]);
+        this.pos.set(this.px[i], y, this.pz[i]);
+        this.size.setScalar(scale);
+        this.matrix.compose(this.pos, this.quat, this.size);
+        const amp = Math.min((0.32 * p.current) / Math.sqrt(scale), 0.52);
+        crowd.add(this.matrix.elements, 0, looks, i, this.phase[i], POSE.walk, amp, this.clock[i]);
+      }
+    }
+
+    for (let k = 0; k < this.staying; k++) {
+      const i = MOVERS + k;
+      this.clock[i] += dt;
+      const x = this.stayPos[k * 3];
+      const y = this.stayPos[k * 3 + 1];
+      const z = this.stayPos[k * 3 + 2];
+      this.sphere.center.set(x, y + 0.6, z);
       this.sphere.radius = 1.1;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
-      const crowd = Math.hypot(w.x - cx, w.z - cz) < NEAR ? this.near : this.far;
-      this.quat.setFromAxisAngle(this.up, w.heading);
-      this.pos.set(w.x, y, w.z);
-      this.size.setScalar(w.scale);
-      this.matrix.compose(this.pos, this.quat, this.size);
-      crowd.add(this.matrix, this.tops, this.bottoms, this.looks, i, w.phase);
+      const crowd = Math.hypot(x - cx, z - cz) < NEAR ? this.near : this.far;
+      crowd.add(this.stayMatrix, k * 16, looks, i, 0, this.stayPose[k * 2], this.stayPose[k * 2 + 1], this.clock[i]);
     }
     this.near.finish();
     this.far.finish();

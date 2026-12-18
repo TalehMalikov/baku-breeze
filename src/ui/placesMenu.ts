@@ -14,6 +14,7 @@ export const PLACES: Place[] = [
   { name: 'Palace of the Shirvanshahs', x: -250, z: 30, eye: 35, yaw: 47, pitch: -20 },
   { name: 'Old City lanes (street level)', x: -150, z: -60, eye: 1.7, yaw: 90, pitch: 2 },
   { name: 'Baku Bay and the Boulevard', x: 500, z: 700, eye: 40, yaw: 20, pitch: -5 },
+  { name: 'Deniz Mall from the sea', x: 345.6, z: 916.2, eye: 3.8, yaw: 82, pitch: 5 },
   { name: 'Flame Towers', x: -900, z: 1180, eye: 70, yaw: 3, pitch: 10 },
   { name: "Highland Park and Martyrs' Lane", x: -640, z: 1240, eye: 60, yaw: 24, pitch: -25 },
   { name: 'Government House', x: 1335, z: -690, eye: 28, yaw: 8, pitch: 4 },

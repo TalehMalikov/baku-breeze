@@ -156,7 +156,8 @@ class Obstacles {
     private readonly solid: CollisionWorld | null,
   ) {
     const s = 1 / data.precision;
-    for (const b of data.buildings) {
+    // Without the city's own collision (which knows which buildings the landmarks replace), the raw footprints.
+    for (const b of solid ? [] : data.buildings) {
       if (b[2] * s > 2.5) continue; // raised: canopies and arches people walk under
       const ring = Float64Array.from(b[4][0], (v) => v * s);
       let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -232,7 +233,7 @@ class Obstacles {
 
   /** Inside a building that comes down to the ground (or a landmark's walls, steps and podiums)? */
   building(x: number, z: number): boolean {
-    if (this.solid?.buildingAt(x, z)) return true;
+    if (this.solid) return this.solid.buildingAt(x, z);
     for (const id of this.ringGrid.query(x, z, x, z, this.ids)) {
       const b = this.rings[id];
       if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && inRing(b.ring, x, z)) return true;
@@ -410,8 +411,12 @@ function promenadeRuns(obstacles: Obstacles): Run[] {
           const x = chain[i] + chain[i + 2] * (inset - 0.62);
           const z = chain[i + 1] + chain[i + 3] * (inset - 0.62);
           const paved = promenadeGround.contains(x, z) || (!obstacles.green(x, z) && !obstacles.traffic(x, z, 0.3));
-          if (paved && !obstacles.wet(x, z) && !obstacles.building(x, z)) run.push(x, z);
-          else end();
+          if (!paved || obstacles.wet(x, z) || obstacles.building(x, z)) end();
+          else {
+            // Bins can stand far apart: break the line where it would cut through a building between them.
+            if (run.length && !clearLine(run[run.length - 2], run[run.length - 1], x, z, obstacles)) end();
+            run.push(x, z);
+          }
         }
         end();
       }

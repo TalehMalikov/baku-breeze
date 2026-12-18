@@ -250,20 +250,59 @@ function lampPost(pb: PalaceBuilders, x: number, z: number, g: number): void {
   lantern(m, pb.glass, x, z, g + 2.45);
 }
 
+/** An ellipsoid turned by `angle` about the vertical (the ram's rounded body and head). */
+function ellipsoid(b: MeshBuilder, c: V3, rx: number, ry: number, rz: number, angle: number, seg = 10): void {
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  const P = (th: number, ph: number): [V3, V3] => {
+    const x = Math.cos(ph) * Math.cos(th);
+    const y = Math.sin(ph);
+    const z = Math.cos(ph) * Math.sin(th);
+    const nl: V3 = [x / rx, y / ry, z / rz];
+    const l = Math.hypot(...nl) || 1;
+    return [
+      [c[0] + x * rx * ca - z * rz * sa, c[1] + y * ry, c[2] + x * rx * sa + z * rz * ca],
+      [(nl[0] * ca - nl[2] * sa) / l, nl[1] / l, (nl[0] * sa + nl[2] * ca) / l],
+    ];
+  };
+  const rings = Math.max(4, Math.round(seg / 2));
+  const uv = (t: number, ph: number): V2 => [t * 0.3, ph * 0.3];
+  for (let j = 0; j < rings; j++) {
+    const p0 = -Math.PI / 2 + (j / rings) * Math.PI;
+    const p1 = -Math.PI / 2 + ((j + 1) / rings) * Math.PI;
+    for (let i = 0; i < seg; i++) {
+      const t0 = (i / seg) * Math.PI * 2;
+      const t1 = ((i + 1) / seg) * Math.PI * 2;
+      const [a, na] = P(t0, p0);
+      const [bb, nb] = P(t1, p0);
+      const [cc, nc] = P(t1, p1);
+      const [d, nd] = P(t0, p1);
+      // Outward at the quad's middle (the poles collapse one triangle each).
+      const [, nm] = P((t0 + t1) / 2, (p0 + p1) / 2);
+      if (j > 0) b.triangle(a, bb, cc, na, nb, nc, uv(t0, p0), uv(t1, p0), uv(t1, p1), nm);
+      if (j < rings - 1) b.triangle(a, cc, d, na, nc, nd, uv(t0, p0), uv(t1, p1), uv(t0, p1), nm);
+    }
+  }
+}
+
 /** A ram-shaped tombstone (as displayed in the palace's courts) on a low round plinth. */
 function ram(b: MeshBuilder, x: number, z: number, g: number, angle: number, s: number): void {
   const c = Math.cos(angle);
   const sn = Math.sin(angle);
   const at = (u: number, v: number): V2 => [x + u * c - v * sn, z + u * sn + v * c];
+  const at3 = (u: number, y: number, v: number): V3 => {
+    const [px, pz] = at(u, v);
+    return [px, y, pz];
+  };
   b.ground = g;
-  b.lathe(x, z, [{ r: 0.85 * s, y: g - 0.2 }, { r: 0.85 * s, y: g + 0.18 }, { r: 0.75 * s, y: g + 0.22 }, { r: 0.0, y: g + 0.22 }], 14);
-  const y0 = g + 0.22;
-  // Legs (a solid block, as carved), body, neck and head, curled horns.
-  b.box(...at(0, 0), y0, y0 + 0.42 * s, 0.95 * s, 0.34 * s, angle);
-  b.box(...at(0, 0), y0 + 0.42 * s, y0 + 0.82 * s, 1.2 * s, 0.5 * s, angle);
-  b.box(...at(0.58 * s, 0), y0 + 0.62 * s, y0 + 1.02 * s, 0.32 * s, 0.36 * s, angle);
-  b.box(...at(0.78 * s, 0), y0 + 0.74 * s, y0 + 1.06 * s, 0.34 * s, 0.3 * s, angle);
-  for (const side of [-1, 1]) b.box(...at(0.64 * s, side * 0.2 * s), y0 + 0.8 * s, y0 + 1.12 * s, 0.26 * s, 0.12 * s, angle);
+  b.lathe(x, z, [{ r: 0.8 * s, y: g - 0.2 }, { r: 0.8 * s, y: g + 0.16 }, { r: 0.72 * s, y: g + 0.2 }, { r: 0.0, y: g + 0.2 }], 16);
+  const y0 = g + 0.2;
+  // A slab under the hooves, each pair of legs carved as one block, the body, the raised head and curled horns.
+  b.box(...at(0, 0), y0, y0 + 0.08, 1.05 * s, 0.38 * s, angle);
+  for (const u of [-0.34, 0.34]) b.box(...at(u * s, 0), y0 + 0.08, y0 + 0.42 * s, 0.2 * s, 0.3 * s, angle);
+  ellipsoid(b, at3(0, y0 + 0.58 * s, 0), 0.55 * s, 0.25 * s, 0.24 * s, angle);
+  ellipsoid(b, at3(0.5 * s, y0 + 0.82 * s, 0), 0.2 * s, 0.16 * s, 0.14 * s, angle + 0.5, 8);
+  for (const side of [-1, 1]) ellipsoid(b, at3(0.44 * s, y0 + 0.86 * s, side * 0.13 * s), 0.09 * s, 0.11 * s, 0.06 * s, angle, 8);
 }
 
 /** Clips a ring to the half-plane a*x + b*z + c >= 0. */
@@ -705,13 +744,12 @@ export function buildGrounds(
     const xs = mosque.map((p) => p[0]);
     const z0 = Math.min(...mosque.map((p) => p[1]));
     const x1 = Math.max(...xs);
-    trees.push([x1 - 4.2, z0 - 14.6, 'cypress', 1.95], [x1 - 2.9, z0 - 16.6, 'cypress', 1.8]);
+    trees.push([x1 - 4.2, z0 - 14.6, 'cypress', 1.95], [x1 - 1.9, z0 - 13.3, 'cypress', 1.8]);
     trees.push([Math.min(...xs) - 5.6, z0 + 4.2, 'olive', 1.1]);
   }
   if (palace) {
     const minX = Math.min(...palace.map((p) => p[0]));
     const minZ = Math.min(...palace.map((p) => p[1]));
-    for (let i = 0; i < 4; i++) trees.push([minX - 3.7, minZ + 2.2 + i * 4.2, 'cypress', 1.3 + hash(i * 2.7) * 0.35]);
     trees.push([minX + 7.6, minZ + 7.6, 'olive', 0.9], [minX + 7.6, minZ + 13.2, 'olive', 0.95]);
     const maxX = Math.max(...palace.map((p) => p[0]));
     const maxZ = Math.max(...palace.map((p) => p[1]));

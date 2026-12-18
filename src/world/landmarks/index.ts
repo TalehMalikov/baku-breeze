@@ -5,6 +5,7 @@ import type { Terrain } from '../terrain';
 import { createCityWalls } from './cityWalls';
 import { siteUniforms } from './crescentSite';
 import { createCrystalHall, crystalUniforms } from './crystalHall';
+import { createDenizMall } from './denizMall';
 import { updateFlag } from './flag';
 import { createFlagSquare } from './flagSquare';
 import { createFlameTowers, ledUniforms } from './flameTowers';
@@ -27,7 +28,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
   const footprints: Footprint[] = [];
   const dark = new MeshStandardMaterial({ color: 0x17120e, roughness: 1, metalness: 0 });
 
-  const maiden = createMaidenTower(data.maidenTower, terrain, stoneMaterial('maiden'), dark);
+  const maiden = createMaidenTower(data.maidenTower, terrain, dark);
   group.add(maiden.group);
   footprints.push(...maiden.footprints);
 
@@ -54,6 +55,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createHighlandPark(data, terrain),
     createGovernmentHouse(data.governmentHouse, terrain),
     createMarriott(data.marriott, terrain),
+    ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
   ]) {
     group.add(built.group);
     footprints.push(...built.footprints);

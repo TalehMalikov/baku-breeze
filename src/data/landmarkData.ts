@@ -1,4 +1,5 @@
 import { loadCrescentData, type CrescentData } from './crescentData';
+import { loadDenizMallData, type DenizMallData } from './denizMallData';
 
 /**
  * Footprints and measurements for the hand-built landmarks, written by
@@ -74,6 +75,8 @@ export interface LandmarkData {
   crescentHotel: { ring: number[]; height: number };
   /** The rest of the Crescent Development (crescent.json, loaded alongside; absent if missing). */
   crescent?: CrescentData;
+  /** Deniz Mall on the Boulevard (deniz-mall.json, loaded alongside; absent if missing). */
+  denizMall?: DenizMallData;
   crystalHall: { ring: number[]; height: number };
   flagSquare: {
     pole: [number, number];
@@ -94,10 +97,13 @@ export type SculptedKind = 'crescent-city' | 'port-baku-north' | 'port-baku-sout
 export async function loadLandmarkData(url: string): Promise<LandmarkData> {
   // The Crescent Development's extra data sits next to this file; the landmarks work without it.
   const crescent = loadCrescentData(url.replace(/[^/]*$/, 'crescent.json')).catch(() => undefined);
+  const denizMall = loadDenizMallData(url.replace(/[^/]*$/, 'deniz-mall.json')).catch(() => undefined);
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Failed to load ${url}: ${res.status}`);
   const data = (await res.json()) as LandmarkData;
   data.crescent = await crescent;
   if (data.crescent) data.replaces.push(...data.crescent.replaces);
+  data.denizMall = await denizMall;
+  if (data.denizMall) data.replaces.push(...data.denizMall.replaces);
   return data;
 }

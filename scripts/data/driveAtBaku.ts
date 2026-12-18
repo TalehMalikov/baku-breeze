@@ -357,6 +357,86 @@ function rasterize(p: Piece): void {
   }
 }
 
+/** Cells (by their middle) under any of their ground; the rest gets filler (courtyards, under dropped race buildings). */
+const covered = new Uint8Array(GRID.w * GRID.h);
+
+function cover(p: Piece): void {
+  const P = p.positions;
+  for (let t = 0; t < p.indices.length; t += 3) {
+    const [a, b, c] = [p.indices[t] * 3, p.indices[t + 1] * 3, p.indices[t + 2] * 3];
+    const [ax, az, bx, bz, cx, cz] = [P[a], P[a + 2], P[b], P[b + 2], P[c], P[c + 2]];
+    const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(det) < 1e-6) continue;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - GRID.x0) / CELL - 0.5));
+    const i1 = Math.min(GRID.w - 1, Math.ceil((Math.max(ax, bx, cx) - GRID.x0) / CELL));
+    const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - GRID.z0) / CELL - 0.5));
+    const j1 = Math.min(GRID.h - 1, Math.ceil((Math.max(az, bz, cz) - GRID.z0) / CELL));
+    for (let j = j0; j <= j1; j++) {
+      const z = GRID.z0 + (j + 0.5) * CELL;
+      for (let i = i0; i <= i1; i++) {
+        const x = GRID.x0 + (i + 0.5) * CELL;
+        const wa = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+        const wb = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+        if (wa >= -1e-6 && wb >= -1e-6 && 1 - wa - wb >= -1e-6) covered[j * GRID.w + i] = 1;
+      }
+    }
+  }
+}
+
+/**
+ * Flat filler a few centimeters under their ground wherever it has none (it
+ * stood on the level's terrain, which isn't kept): runs of grid cells, grown by
+ * a cell so they tuck under the neighbouring surfaces, cut to the district.
+ */
+function filler(): { positions: number[]; indices: number[] } {
+  const grow = new Uint8Array(GRID.w * GRID.h);
+  for (let j = 0; j < GRID.h; j++) {
+    for (let i = 0; i < GRID.w; i++) {
+      if (covered[j * GRID.w + i]) continue;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di;
+        const jj = j + dj;
+        if (ii >= 0 && jj >= 0 && ii < GRID.w && jj < GRID.h) grow[jj * GRID.w + ii] = 1;
+      }
+    }
+  }
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const y = T.y0 - 0.05;
+  const MAX_RUN = 6; // cells: short quads follow the terrain closely once laid onto it
+  for (let j = 0; j < GRID.h; j++) {
+    for (let i = 0; i < GRID.w; ) {
+      if (!grow[j * GRID.w + i]) {
+        i++;
+        continue;
+      }
+      let e = i;
+      while (e + 1 < GRID.w && grow[j * GRID.w + e + 1] && e + 1 - i < MAX_RUN) e++;
+      const [x0, x1] = [GRID.x0 + i * CELL, GRID.x0 + (e + 1) * CELL];
+      const [z0, z1] = [GRID.z0 + j * CELL, GRID.z0 + (j + 1) * CELL];
+      for (const planes of PLANES) {
+        let poly = [
+          [0, 0, 0, x0, z0],
+          [0, 0, 0, x0, z1],
+          [0, 0, 0, x1, z1],
+          [0, 0, 0, x1, z0],
+        ];
+        for (const [a, b, c] of planes) {
+          poly = clipPoly(poly, a, b, c);
+          if (poly.length < 3) break;
+        }
+        if (poly.length < 3) continue;
+        const base = positions.length / 3;
+        for (const p of poly) positions.push(p[3], y, p[4]);
+        // Counterclockwise seen from above (x east, z south): faces up.
+        for (let k = 1; k + 1 < poly.length; k++) indices.push(base, base + k, base + k + 1);
+      }
+      i = e + 1;
+    }
+  }
+  return { positions, indices };
+}
+
 // ---------------------------------------------------------------------------
 // Textures: re-encoded as WebP, smaller where they don't need to be sharp
 
@@ -370,6 +450,21 @@ interface Made {
   h: number;
   /** The alpha channel carries no cutout (their roads keep other data there): drawn opaque. */
   opaque: boolean;
+}
+
+/** The surface the filler copies: plain concrete. */
+const FILL_LIKE = 'BAK_CONCRETE_A';
+
+/** How fast a piece's texture coordinates run per meter, on average. */
+function uvPerMeter(p: Piece): number {
+  let duv = 0;
+  let dm = 0;
+  for (let t = 0; t < p.indices.length; t += 3) {
+    const [a, b] = [p.indices[t], p.indices[t + 1]];
+    duv += Math.hypot(p.uvs[a * 2] - p.uvs[b * 2], p.uvs[a * 2 + 1] - p.uvs[b * 2 + 1]);
+    dm += Math.hypot(p.positions[a * 3] - p.positions[b * 3], p.positions[a * 3 + 2] - p.positions[b * 3 + 2]);
+  }
+  return dm > 0 ? duv / dm : 0.25;
 }
 
 async function makeTexture(doc: Document, png: Buffer, kind: Kind, name: string, cutoff: number | null, cache: Map<string, Made>): Promise<Made> {
@@ -417,6 +512,7 @@ async function main(): Promise<void> {
   };
   for (const g of Object.values(groups)) root.addChild(g);
   const textures = new Map<string, Made>();
+  let fillLike: { material: Material; perMeter: number } | null = null;
   const stats: Record<string, { tris: number; verts: number; texels: number }> = {};
   const dropped = new Map<string, number>();
   let texels = 0;
@@ -466,6 +562,7 @@ async function main(): Promise<void> {
             piece.positions[v + 1] = T.y0 + (piece.positions[v + 1] - T.y0) * f;
           }
           if (kind === 'ground' && WALKABLE.test(name)) rasterize(piece);
+          if (kind === 'ground') cover(piece);
         }
 
         // Material and texture.
@@ -486,6 +583,7 @@ async function main(): Promise<void> {
           material.setBaseColorTexture(made.texture);
           tex = made.w * made.h;
           opaque = made.opaque;
+          if (name === FILL_LIKE) fillLike = { material, perMeter: uvPerMeter(piece) };
         }
         // Cutouts, not blending (which sorts badly and skips the depth buffer).
         if (!opaque) material.setAlphaMode('MASK').setAlphaCutoff(cutout ?? 0.5);
@@ -503,6 +601,30 @@ async function main(): Promise<void> {
       }
     }
     glb.close();
+  }
+
+  // Their ground has gaps where the level's own terrain showed (courtyards, under the dropped race buildings).
+  const fill = filler();
+  if (fill.indices.length && fillLike) {
+    const k = fillLike.perMeter;
+    const material = fillLike.material.clone().setName('DAB_FILL');
+    const n = fill.positions.length / 3;
+    const normals = new Float32Array(n * 3);
+    const uvs = new Float32Array(n * 2);
+    for (let v = 0; v < n; v++) {
+      normals[v * 3 + 1] = 1;
+      uvs[v * 2] = fill.positions[v * 3] * k;
+      uvs[v * 2 + 1] = fill.positions[v * 3 + 2] * k;
+    }
+    const prim = doc
+      .createPrimitive()
+      .setMaterial(material)
+      .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(fill.positions)).setBuffer(buffer))
+      .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(normals).setBuffer(buffer))
+      .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(uvs).setBuffer(buffer))
+      .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(fill.indices)).setBuffer(buffer));
+    groups.ground.addChild(doc.createNode('DAB_FILL').setMesh(doc.createMesh('DAB_FILL').addPrimitive(prim)));
+    stats['ground:DAB_FILL'] = { tris: fill.indices.length / 3, verts: n, texels: 0 };
   }
 
   // Count each texture once.

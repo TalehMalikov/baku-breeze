@@ -70,10 +70,14 @@ export function dabProps(props: PropsData): PropsData {
   if (!DAB_ON || DAB_TREES === 'ours') return props;
   const s = 1 / props.precision;
   const trees: number[] = [];
+  let beds = '';
   for (let i = 0; i < props.trees.length; i += 4) {
-    if (!insideDabRegion(props.trees[i] * s, props.trees[i + 1] * s)) trees.push(...props.trees.slice(i, i + 4));
+    if (insideDabRegion(props.trees[i] * s, props.trees[i + 1] * s)) continue;
+    trees.push(...props.trees.slice(i, i + 4));
+    // Each tree's bed is one character, so it has to go with its tree.
+    if (props.treeBeds) beds += props.treeBeds[i / 4] ?? '';
   }
-  return { ...props, trees };
+  return { ...props, trees, treeBeds: props.treeBeds ? beds : undefined };
 }
 
 interface DistrictInfo {

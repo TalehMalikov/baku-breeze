@@ -2,7 +2,8 @@
  * Turns the raw downloads in data/raw/ into public/data/area-a.json (vector
  * data), public/data/props-a.json (trees and street furniture),
  * public/data/busStops.json (bus stops), public/data/landmarks-a.json
- * (landmark footprints), public/data/crescent.json (the Crescent Development) and
+ * (landmark footprints), public/data/crescent.json (the Crescent Development),
+ * public/data/deniz-mall.json (Deniz Mall's outline) and
  * public/data/terrain-a.bin (heightfield).
  * Run on its own with `npm run data:process`.
  */
@@ -22,6 +23,7 @@ import { classifyBuildings } from './styles.ts';
 import { processProps } from './props.ts';
 import { processBusStops } from './busStops.ts';
 import { processCrescent } from './crescent.ts';
+import { processDenizMall } from './denizMall.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
 
@@ -361,6 +363,10 @@ export async function processAll(): Promise<void> {
     await writeFile(crescentFile, crescentJson);
     console.log(`- wrote ${crescentFile} (${(crescentJson.length / 1024).toFixed(0)} KB)`);
   }
+  const denizFile = join(OUT_DIR, 'deniz-mall.json');
+  const denizJson = JSON.stringify(processDenizMall(features));
+  await writeFile(denizFile, denizJson);
+  console.log(`- wrote ${denizFile} (${(denizJson.length / 1024).toFixed(1)} KB)`);
 
   if (!existsSync(join(RAW_DIR, 'terrain'))) {
     console.warn('- no terrain tiles in data/raw/terrain; run npm run data:fetch to build the terrain');

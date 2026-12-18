@@ -47,6 +47,12 @@ The shapes of the Flame Towers (the outer edge rising nearly straight to the tip
 - https://commons.wikimedia.org/wiki/File:JW_Marriott_Absheron.jpg (Nemoralis, CC BY-SA 4.0)
 - https://commons.wikimedia.org/wiki/File:Luke_Warm_-_panoramio.jpg (M. Pinarci, CC BY-SA 3.0)
 
+## Maiden Tower, Palace of the Shirvanshahs and Deniz Mall (2026-12-18)
+
+All three are modeled in code (`src/world/landmarks/maidenTower*.ts`, `shirvanshahs*.ts`, `deniz*.ts`); nothing downloaded is shipped. The owner's own photos were the main reference. The Maiden Tower's proportions were also checked against a measured plan and section, used as a reference only:
+
+- https://commons.wikimedia.org/wiki/File:Jungfrauenbastei.png (User:Don-kun, CC BY 3.0)
+
 ## City detail (M5)
 
 The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves, the Boulevard's stepped terraces, rocks and railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.

@@ -30,5 +30,5 @@ Baku Breeze is an explorable 3D Baku in the browser (three.js + Vite + TypeScrip
 
 - Never use Google Maps, Google Earth, or Street View content in any form.
 - Every outside asset goes in CREDITS.md with its source URL and license before it's committed. If the license is unclear, don't use it.
-- Keep the "© OpenStreetMap contributors" attribution visible in the app.
+- Keep the "© OpenStreetMap contributors" attribution in the app. The owner chose (2026-12-17) to show it behind the ⓘ button in the bottom-right corner, as small text on click; never remove it from the app.
 - If a network request is blocked in a cloud session, stop and ask the owner to add the domain to the environment's allowed domains. Don't work around it.

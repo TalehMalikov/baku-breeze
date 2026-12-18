@@ -21,215 +21,522 @@ body {
   touch-action: none;
 }
 
-.attribution {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  padding: 2px calc(8px + env(safe-area-inset-right)) calc(2px + env(safe-area-inset-bottom)) 8px;
+/* Frosted glass shared by the panels. */
+.time-panel,
+.menu,
+.menu-sub,
+.toast,
+.credits-text {
+  color: #f4f7fb;
+  background: linear-gradient(160deg, rgba(32, 44, 62, 0.66), rgba(14, 20, 32, 0.54));
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+kbd {
+  font: inherit;
   font-size: 11px;
-  line-height: 16px;
-  color: #333;
-  background: rgba(255, 255, 255, 0.6);
-  border-top-left-radius: 4px;
-  user-select: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  white-space: nowrap;
 }
 
-.attribution a {
-  color: inherit;
-}
-
-.attribution .short {
-  display: none;
-}
-
-.hud {
-  position: fixed;
-  left: calc(12px + env(safe-area-inset-left));
-  bottom: calc(10px + env(safe-area-inset-bottom));
-  max-width: calc(100% - 260px);
-  color: #fff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
-  font-size: 12px;
-  line-height: 17px;
-  pointer-events: none;
-  user-select: none;
-}
-
-.hud-mode {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.hud-hint {
-  opacity: 0.85;
-}
-
-.hud-touch {
-  transition: opacity 1.5s ease;
-}
-
-.hud-faded {
-  opacity: 0;
-}
-
+/* Loading message in the middle of the screen. */
 .status {
   position: fixed;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
   padding: 10px 16px;
-  border-radius: 6px;
+  border-radius: 10px;
   color: #fff;
   background: rgba(20, 30, 40, 0.55);
   font-size: 14px;
   pointer-events: none;
 }
 
+/* A short message at the bottom: the mode or speed just changed, or a first hint. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  max-width: min(560px, calc(100vw - 40px));
+  box-sizing: border-box;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.toast.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.toast-touch {
+  border-radius: 14px;
+  line-height: 1.45;
+}
+
+/* Map credits: a small ⓘ in the corner that shows the attribution in small print. */
+.credits {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right));
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+}
+
+.credits-button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(14, 20, 32, 0.35);
+  color: rgba(255, 255, 255, 0.85);
+  font: italic 600 12px/18px Georgia, 'Times New Roman', serif;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.2s ease;
+}
+
+.credits-button:hover,
+.credits-button[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.credits-text {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.credits-text a {
+  color: inherit;
+}
+
+/* Time of day (top right). */
 .time-panel {
   position: fixed;
-  top: calc(10px + env(safe-area-inset-top));
-  right: calc(10px + env(safe-area-inset-right));
-  width: 240px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  color: #fff;
-  background: rgba(20, 28, 38, 0.5);
-  backdrop-filter: blur(6px);
+  top: calc(14px + env(safe-area-inset-top));
+  right: calc(14px + env(safe-area-inset-right));
+  width: 268px;
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border-radius: 18px;
   font-size: 12px;
   user-select: none;
 }
 
-.time-row {
+.time-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 10px;
+}
+
+.time-icon {
+  width: 22px;
+  font-size: 19px;
+  line-height: 1;
+  text-align: center;
+}
+
+.time-icon.sun {
+  color: #ffd27a;
+  text-shadow: 0 0 12px rgba(255, 196, 90, 0.7);
+}
+
+.time-icon.moon {
+  color: #e3e9ff;
+  text-shadow: 0 0 10px rgba(200, 215, 255, 0.55);
 }
 
 .time-clock {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 30px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
 }
 
+.time-date-wrap {
+  position: relative;
+  margin-left: auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.time-date-wrap:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
 .time-date {
-  font: inherit;
-  color: inherit;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  padding: 2px 4px;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
   color-scheme: dark;
 }
 
 .time-slider {
+  --sky: linear-gradient(90deg, #0a1024, #6aaee6, #0a1024);
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
   width: 100%;
-  margin: 8px 0 6px;
-  accent-color: #f2b45a;
+  height: 22px;
+  margin: 12px 0 2px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.time-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sky);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.time-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.2), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.time-slider::-moz-range-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--sky);
+}
+
+.time-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.2), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.time-slider:focus-visible {
+  outline: none;
+}
+
+.time-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 2px 12px;
+  font-size: 10px;
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.time-presets {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .time-presets button {
   flex: 1;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 8px;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: inherit;
-  background: rgba(255, 255, 255, 0.12);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  padding: 3px 0;
+  background: transparent;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.15s ease;
 }
 
 .time-presets button:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.16);
 }
 
-.places {
+/* The right-click menu. */
+.menu-backdrop {
   position: fixed;
-  top: calc(10px + env(safe-area-inset-top));
-  left: calc(10px + env(safe-area-inset-left));
+  inset: 0;
+  z-index: 10;
 }
 
-.places-select {
-  font: inherit;
+.menu {
+  position: fixed;
+  z-index: 11;
+  width: 236px;
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: 14px;
   font-size: 13px;
-  color: #fff;
-  background: rgba(20, 28, 38, 0.55);
-  backdrop-filter: blur(6px);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  user-select: none;
+}
+
+.menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 0;
   border-radius: 8px;
-  padding: 6px 10px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  text-align: left;
   cursor: pointer;
-  color-scheme: dark;
+  outline: none;
 }
 
-.places-select:hover {
-  background: rgba(20, 28, 38, 0.7);
+.menu-item:hover,
+.menu-has-sub.open {
+  background: rgba(255, 255, 255, 0.12);
 }
 
-/* Phones: the panels fold away so the city fills the screen. */
+.menu-chevron {
+  opacity: 0.6;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.menu-sub {
+  display: none;
+  position: absolute;
+  top: -7px;
+  left: calc(100% + 6px);
+  width: 268px;
+  max-height: 70vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: 14px;
+  cursor: default;
+}
+
+.menu-has-sub.open > .menu-sub {
+  display: block;
+}
+
+.menu-flip .menu-sub {
+  left: auto;
+  right: calc(100% + 6px);
+}
+
+.menu-up .menu-sub {
+  top: auto;
+  bottom: -7px;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 5px 6px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.menu-label {
+  padding: 4px 10px 4px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.55;
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 4px;
+}
+
+.menu-mode {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 0 5px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 12px;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+}
+
+.menu-mode kbd {
+  font-size: 10px;
+  padding: 0 5px;
+  opacity: 0.7;
+}
+
+.menu-mode:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.menu-mode.active {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.menu-speed {
+  padding: 6px 4px 4px 10px;
+}
+
+.menu-speed-label {
+  flex: 1;
+}
+
+.menu-speed-value {
+  min-width: 62px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-step {
+  width: 28px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  color: inherit;
+  background: rgba(255, 255, 255, 0.1);
+  cursor: pointer;
+}
+
+.menu-step:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.menu-dim {
+  opacity: 0.45;
+}
+
+.menu-help {
+  padding: 8px 10px;
+}
+
+.menu-help-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+
+.menu-help-row kbd {
+  flex: none;
+  min-width: 82px;
+  text-align: center;
+}
+
+.menu-help-row kbd:empty {
+  visibility: hidden;
+}
+
+/* Phones: the time panel folds down to the clock, and menus get bigger targets. */
 @media (max-width: 640px) {
-  .hud {
-    bottom: calc(36px + env(safe-area-inset-bottom));
-    max-width: calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
-  }
-
-  .attribution {
-    font-size: 10px;
-    line-height: 14px;
-  }
-
-  .attribution .long {
-    display: none;
-  }
-
-  .attribution .short {
-    display: inline;
-  }
-
-  .places-select {
-    max-width: calc(100vw - 140px);
-    font-size: 16px; /* smaller text makes iOS zoom the page when the menu opens */
-    padding: 6px 8px;
-  }
-
   .time-panel {
     width: auto;
-    padding: 6px 10px;
-    z-index: 1; /* opened, it lies over the Go to menu */
+    padding: 9px 13px;
+    border-radius: 16px;
   }
 
   .time-panel.open {
-    width: min(270px, calc(100vw - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
-    box-sizing: border-box;
+    width: min(290px, calc(100vw - 28px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    padding: 13px 15px 12px;
   }
 
-  .time-panel:not(.open) .time-date,
+  .time-panel:not(.open) .time-date-wrap,
   .time-panel:not(.open) .time-slider,
+  .time-panel:not(.open) .time-ticks,
   .time-panel:not(.open) .time-presets {
     display: none;
   }
 
   .time-clock {
+    font-size: 24px;
     cursor: pointer;
   }
 
-  .time-clock::after {
-    content: ' ▾';
-    font-size: 12px;
-    opacity: 0.7;
-  }
-
-  .time-panel.open .time-clock::after {
-    content: ' ▴';
-  }
-
-  .time-date {
-    font-size: 16px;
+  .time-panel.open .time-clock {
+    font-size: 28px;
   }
 
   .time-presets button {
-    padding: 6px 0;
+    padding: 8px 0;
+  }
+
+  .menu {
+    width: min(260px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+  }
+
+  /* On a phone the flyouts open in place, under their item. */
+  .menu-sub,
+  .menu-flip .menu-sub,
+  .menu-up .menu-sub {
+    position: static;
+    width: auto;
+    max-height: 45vh;
+    margin: 4px -2px 2px;
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .menu-has-sub {
+    flex-wrap: wrap;
+  }
+
+  .menu-has-sub > .menu-sub {
+    flex-basis: 100%;
+  }
+
+  .menu-item {
+    padding: 10px 12px;
+  }
+}
+
+/* Touch screens have no keys: drop the key hints on the mode buttons. */
+@media (pointer: coarse) {
+  .menu-mode kbd {
+    display: none;
   }
 }

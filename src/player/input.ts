@@ -22,7 +22,9 @@ export class Input {
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());
 
-    element.addEventListener('mousedown', () => {
+    // Only the left button looks around; the right button opens the menu (see ui/contextMenu.ts).
+    element.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
       this.dragging = true;
       if (!this.locked) element.requestPointerLock?.()?.catch?.(() => undefined);
     });
@@ -36,7 +38,10 @@ export class Input {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.wheelSteps += Math.sign(e.deltaY);
+        // In notches of a mouse wheel (about 100 px each). A touchpad sends many small events
+        // per swipe; counting each as a whole notch made the speed jump to its limits.
+        const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 300 : 1);
+        this.wheelSteps += Math.max(-3, Math.min(3, px / 100));
       },
       { passive: false },
     );
@@ -66,6 +71,12 @@ export class Input {
     const w = this.wheelSteps;
     this.wheelSteps = 0;
     return w;
+  }
+
+  /** Lets go of every key, e.g. when a menu takes over. */
+  releaseAll(): void {
+    this.down.clear();
+    this.dragging = false;
   }
 
   /** Call at the end of each frame. */

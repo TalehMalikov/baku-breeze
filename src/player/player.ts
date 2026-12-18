@@ -169,6 +169,11 @@ export class Player {
     return { x: this.position.x, z: this.position.z, heading: this.yaw };
   }
 
+  /** Multiplies the fly speed setting (the menu's - and + buttons), within its limits. */
+  scaleFlySpeed(factor: number): void {
+    this.flySpeed = MathUtils.clamp(this.flySpeed * factor, FLY.minSpeed, FLY.maxSpeed);
+  }
+
   setMode(mode: Mode): void {
     if (mode === this.mode) return;
     this.travel = null;
@@ -255,7 +260,8 @@ export class Player {
     this.yaw += turn * TURN_SPEED * dt - look.x * LOOK_SPEED;
     this.pitch = MathUtils.clamp(this.pitch - look.y * LOOK_SPEED, -MAX_PITCH, MAX_PITCH);
     if (this.mode === 'fly') {
-      if (wheel) this.flySpeed = MathUtils.clamp(this.flySpeed * 1.25 ** -wheel, FLY.minSpeed, FLY.maxSpeed);
+      const keys = (input.wasPressed('Equal') || input.wasPressed('NumpadAdd') ? 1 : 0) - (input.wasPressed('Minus') || input.wasPressed('NumpadSubtract') ? 1 : 0);
+      if (wheel || keys) this.flySpeed = MathUtils.clamp(this.flySpeed * 1.25 ** -wheel * 1.5 ** keys, FLY.minSpeed, FLY.maxSpeed);
       const u = (input.isDown('KeyE', 'Space') ? 1 : 0) - (input.isDown('KeyQ', 'KeyC') ? 1 : 0);
       this.fly(dt, f, r, u, fast);
     } else {

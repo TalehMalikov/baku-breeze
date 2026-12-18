@@ -1,5 +1,3 @@
-import { MathUtils } from 'three';
-
 /** A place to fly to: where the camera goes (x, z, eye meters above the ground) and where it looks (degrees). */
 export interface Place {
   name: string;
@@ -10,7 +8,7 @@ export interface Place {
   pitch: number;
 }
 
-/** Views chosen to show each landmark well, with the sun mostly behind the camera. */
+/** Views chosen to show each landmark well, with the sun mostly behind the camera. Listed under "Go to" in the right-click menu. */
 export const PLACES: Place[] = [
   { name: 'Maiden Tower and the Old City', x: 80, z: 90, eye: 45, yaw: 42, pitch: -18 },
   { name: 'Palace of the Shirvanshahs', x: -250, z: 30, eye: 35, yaw: 47, pitch: -20 },
@@ -25,34 +23,3 @@ export const PLACES: Place[] = [
   { name: 'Baku Crystal Hall', x: 1000, z: 2600, eye: 40, yaw: -35, pitch: -10 },
   { name: 'Whole city from above', x: 900, z: 2200, eye: 900, yaw: -12, pitch: -32 },
 ];
-
-/** "Go to" menu (top left): picking a place flies the camera there. */
-export class PlacesMenu {
-  constructor(onPick: (place: Place, yaw: number, pitch: number) => void) {
-    const root = document.createElement('div');
-    root.className = 'places';
-    const select = document.createElement('select');
-    select.className = 'places-select';
-    select.setAttribute('aria-label', 'Go to a place');
-    const prompt = document.createElement('option');
-    prompt.textContent = 'Go to…';
-    prompt.value = '';
-    select.append(prompt);
-    PLACES.forEach((p, i) => {
-      const o = document.createElement('option');
-      o.value = String(i);
-      o.textContent = p.name;
-      select.append(o);
-    });
-    select.addEventListener('change', () => {
-      const p = PLACES[Number(select.value)];
-      select.value = '';
-      select.blur(); // give the keys back to the game
-      if (p) onPick(p, MathUtils.degToRad(p.yaw), MathUtils.degToRad(p.pitch));
-    });
-    // Keys pressed while the menu has focus shouldn't move the player.
-    select.addEventListener('keydown', (e) => e.stopPropagation());
-    root.append(select);
-    document.body.append(root);
-  }
-}

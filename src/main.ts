@@ -27,7 +27,8 @@ import { PostProcessing } from './render/post';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
 import { Hud } from './ui/hud';
-import { PlacesMenu } from './ui/placesMenu';
+import { ContextMenu } from './ui/contextMenu';
+import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
 import { createCity } from './world/city';
 import { createGround } from './world/ground';
@@ -157,7 +158,15 @@ const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 
 const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
-new PlacesMenu((place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch));
+new ContextMenu(renderer.domElement, {
+  goTo: (place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch),
+  mode: () => player.mode,
+  setMode: (mode) => player.setMode(mode),
+  flySpeed: () => player.flySpeed,
+  scaleFlySpeed: (factor) => player.scaleFlySpeed(factor),
+  release: () => input.releaseAll(),
+});
+new Credits();
 const viewLink = new ViewLink(player, () => timePanel.value);
 
 // Handy in the browser console while developing.
@@ -203,14 +212,7 @@ renderer.setAnimationLoop((timestamp) => {
   renderer.toneMappingExposure = lighting.exposure;
   post.setBloom(lighting.exposure, lighting.darkness);
 
-  hud.update({
-    mode: player.mode,
-    speed: player.speed,
-    flySpeed: player.effectiveFlySpeed,
-    running: player.isRunning,
-    firstPerson: player.firstPersonInVehicles,
-    locked: input.locked,
-  });
+  hud.update({ mode: player.mode, flySpeed: player.flySpeed });
   if (TOUCH_FIRST) hud.updateTouch(dt, touch.gestures);
   viewLink.update(dt);
   post.render(dt);

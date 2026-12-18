@@ -23,7 +23,7 @@ import { CROWNS, crownFit, leafGeometry, leafMaterial, woodGeometry, woodMateria
 
 const CHUNK = 250; // meters; trees are instanced per chunk so off-screen chunks get culled
 /** Meters from the camera to a chunk's edge within which trees get the detailed mesh (trunk, limbs and leaf cards). */
-const NEAR = QUALITY.low ? 130 : 170;
+const NEAR = QUALITY.low ? 120 : 155;
 /** Beyond this, trees are lost in the haze and not drawn at all. */
 const FAR = QUALITY.low ? 1700 : 2200;
 /** Bushes are small: beyond this they aren't drawn either. */
@@ -121,7 +121,7 @@ function treeGeometry(shape: SpeciesShape): BufferGeometry {
   const center = new Vector3(0, (top + bottom) / 2, 0);
   const parts: BufferGeometry[] = [];
 
-  const trunkGeo = new CylinderGeometry(trunk.radius * 0.7, trunk.radius, trunk.height + 0.6, 4, 1, true);
+  const trunkGeo = new CylinderGeometry(trunk.radius * 0.7, trunk.radius, trunk.height + 0.6, 3, 1, true);
   trunkGeo.translate(0, (trunk.height + 0.6) / 2 - 0.3, 0);
   parts.push(colored(trunkGeo.toNonIndexed(), () => bark));
 

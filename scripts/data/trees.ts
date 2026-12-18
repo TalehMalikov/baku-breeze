@@ -378,7 +378,7 @@ export function placeTrees(input: TreeInput): TreeOutput {
     const g = greenAt(mid);
     if (!g || g.kind === 'lawn') return;
     const seaside = g.kind === 'park' && shoreDist(mid, 160) < 160;
-    if (hash2(ri, 1, 77) < (g.kind === 'hill' ? 0.3 : 0.55)) {
+    if (hash2(ri, 1, 77) < (g.kind === 'hill' ? 0.3 : 0.5)) {
       const sp = settle(pick(seaside ? MIX.seasideAlley : g.kind === 'hill' ? MIX.hill : g.kind === 'cemetery' ? MIX.cemetery : MIX.alley, hash2(ri, 2, 77)), mid);
       const spacing = sp === 'cypress' ? 4.2 + hash2(ri, 3, 77) * 1.2 : sp === 'palm' ? 8 + hash2(ri, 3, 77) * 2 : 7 + hash2(ri, 3, 77) * 2.5;
       const offset = road.half + (sp === 'cypress' ? 1.1 : sp === 'palm' ? 1.4 : 1.9);
@@ -424,9 +424,9 @@ export function placeTrees(input: TreeInput): TreeOutput {
         // Thick groves and open lawns, rather than an even scatter.
         const density = lawn
           ? inOldCity(p) || inCore(p) ? (n > 0.5 ? 0.4 : 0.12) : n > 0.6 ? 0.25 : 0.04
-          : g.kind === 'hill' ? 0.5 + (n - 0.5) * 0.9
-          : g.kind === 'cemetery' ? 0.6
-          : Math.min(Math.max(0.12 + (n - 0.3) * 1.5, 0.06), 0.95);
+          : g.kind === 'hill' ? 0.42 + (n - 0.5) * 0.8
+          : g.kind === 'cemetery' ? 0.55
+          : Math.min(Math.max(0.08 + (n - 0.3) * 1.35, 0.05), 0.9);
         if (roll > density) continue;
         if (!inPoly(p, g.poly) || (lawn && greenAt(p) !== g) || (lawn && !inTown(p))) continue;
         const seaside = g.kind === 'park' && shoreDist(p, 160) < 160;

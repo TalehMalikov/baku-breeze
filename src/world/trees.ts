@@ -406,7 +406,9 @@ function buildChunks(spots: readonly TreeSpot[], group: Group, terrain: Terrain)
       });
       for (const mesh of [leaves, wood]) {
         mesh.computeBoundingSphere();
-        mesh.receiveShadow = mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        // Bushes are many and low: their shadows would cost more than they show.
+        mesh.castShadow = sp !== 'shrub';
         group.add(mesh);
         chunk.near.push(mesh);
       }
@@ -432,7 +434,8 @@ function buildChunks(spots: readonly TreeSpot[], group: Group, terrain: Terrain)
     for (const mesh of [far, farPalms, farShrubs]) {
       if (!mesh) continue;
       mesh.computeBoundingSphere();
-      mesh.receiveShadow = mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.castShadow = mesh !== farShrubs;
       group.add(mesh);
       if (mesh !== farShrubs) chunk.far.push(mesh);
     }

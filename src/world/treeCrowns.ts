@@ -564,25 +564,28 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
     const b = lean * trunk.height * 0.35 * Math.sin(t * Math.PI);
     return new Vector3(Math.cos(la) * a + Math.cos(lb) * b, y, Math.sin(la) * a + Math.sin(lb) * b);
   };
-  const stem = new CylinderGeometry(trunk.radius * 0.68, trunk.radius, trunk.height + 0.3, 8, 5, true).translate(0, (trunk.height + 0.3) / 2 - 0.3, 0);
-  const sp = stem.getAttribute('position');
-  for (let i = 0; i < sp.count; i++) {
-    const y = sp.getY(i);
-    const flare = 1 + 0.55 * Math.pow(Math.max(1 - (y + 0.3) / 0.9, 0), 2);
-    const c = bend(y);
-    sp.setXYZ(i, sp.getX(i) * flare + c.x, y, sp.getZ(i) * flare + c.z);
+  // (A bush's stems are hidden in its leaves: it has none.)
+  if (trunk.height > 0.3) {
+    const stem = new CylinderGeometry(trunk.radius * 0.68, trunk.radius, trunk.height + 0.3, 7, 3, true).translate(0, (trunk.height + 0.3) / 2 - 0.3, 0);
+    const sp = stem.getAttribute('position');
+    for (let i = 0; i < sp.count; i++) {
+      const y = sp.getY(i);
+      const flare = 1 + 0.55 * Math.pow(Math.max(1 - (y + 0.3) / 0.9, 0), 2);
+      const c = bend(y);
+      sp.setXYZ(i, sp.getX(i) * flare + c.x, y, sp.getZ(i) * flare + c.z);
+    }
+    stem.computeVertexNormals();
+    parts.push(withColor(stem, bark));
   }
-  stem.computeVertexNormals();
-  parts.push(withColor(stem, bark));
   const top = bend(trunk.height);
   const pts = [bend(0), bend(trunk.height * 0.5), top];
 
-  const limb = (a: Vector3, b: Vector3, r0: number, r1: number): void => {
-    parts.push(withColor(branch(a, b, r0, r1, 5), bark));
+  const limb = (a: Vector3, b: Vector3, r0: number, r1: number, sides = 4): void => {
+    parts.push(withColor(branch(a, b, r0, r1, sides), bark));
   };
   if (spec.limbs === 'spread' || spec.limbs === 'twisted' || spec.limbs === 'fork') {
     // Scaffold limbs fork from the trunk top toward the crown's lobes, with twigs off their ends.
-    const crown = blobs.slice(0, spec.limbs === 'twisted' ? 3 : spec.limbs === 'fork' ? 4 : 6);
+    const crown = blobs.slice(0, spec.limbs === 'twisted' ? 3 : spec.limbs === 'fork' ? 4 : 5);
     for (const b of crown) {
       const tip = new Vector3(b.x * 0.8, b.y - (b.ry ?? b.r) * 0.1, b.z * 0.8);
       const from = spec.limbs === 'fork' ? top.clone().lerp(pts[1], 0.3) : top;
@@ -592,7 +595,7 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
       // A side branch off each limb.
       const side = mid.clone().lerp(tip, 0.4);
       const out = side.clone().add(new Vector3((r() - 0.5) * b.r, b.r * 0.4, (r() - 0.5) * b.r));
-      limb(side, out, trunk.radius * 0.24, trunk.radius * 0.07);
+      limb(side, out, trunk.radius * 0.24, trunk.radius * 0.07, 3);
     }
   } else if (spec.limbs === 'tiers') {
     // Pine: whorls of limbs up the trunk, reaching out and slightly up.
@@ -600,7 +603,7 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
     // How far the crown spreads at height y, so no limb pokes out of it.
     const spread = (y: number) => Math.max(0, ...blobs.map((b) => { const t = (y - b.y) / (b.ry ?? b.r); return t * t < 1 ? b.r * Math.sqrt(1 - t * t) : 0; }));
     limb(top, new Vector3(top.x * 0.5, crownTop * 0.85, top.z * 0.5), trunk.radius * 0.72, 0.04);
-    for (let y = trunk.height * 0.9; y < crownTop * 0.8; y += 1.0) {
+    for (let y = trunk.height * 0.9; y < crownTop * 0.8; y += 1.3) {
       const reach = Math.min(1.4 + (1 - y / crownTop) * 2.6, spread(y + 0.5) * 0.75);
       const t = Math.min(y / trunk.height, 1);
       const at = new Vector3(top.x * t, y, top.z * t);
@@ -615,9 +618,11 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
   // Lumpy and rounded, so where it shows through the leaves it reads as shade, not a gem.
   const k = spec.core ?? 0.5;
   const { bottom: crownBottom, top: crownTop } = crownBounds(blobs);
-  if (k > 0) blobs.forEach((b) => {
+  // Only under the bigger lobes: the small ones are thin enough to be all leaves.
+  const biggest = Math.max(...blobs.map((b) => b.r));
+  if (k > 0) blobs.filter((b, i) => b.r >= biggest * 0.7 && i < 5).forEach((b) => {
     // Rounder only where the leaves are thin enough for it to show (it costs vertices in every tree).
-    const g = new IcosahedronGeometry(1, spec.upright || spec.limbs === 'twisted' || blobs.length < 4 ? 1 : 0);
+    const g = new IcosahedronGeometry(1, spec.upright ? 1 : 0);
     const pos = g.getAttribute('position');
     const p = new Vector3();
     for (let i = 0; i < pos.count; i++) {
@@ -827,8 +832,8 @@ export const CROWNS: Record<TreeSpecies, CrownSpec> = {
       { x: -2.5, y: 7.0, z: 1.5, r: 1.9, ry: 1.6 },
       { x: 1.5, y: 10.6, z: -1.3, r: 2.0, ry: 1.8 },
     ],
-    cards: 220,
-    cardSize: [2.5, 3.5],
+    cards: 190,
+    cardSize: [2.6, 3.7],
     core: 0.42,
     flat: 0,
     tile: 0,
@@ -959,8 +964,8 @@ export const CROWNS: Record<TreeSpecies, CrownSpec> = {
       { x: 0.1, y: 0.5, z: -0.55, r: 0.5, ry: 0.42 },
       { x: -0.2, y: 0.5, z: 0.55, r: 0.5, ry: 0.42 },
     ],
-    cards: 80,
-    cardSize: [0.65, 1.0],
+    cards: 50,
+    cardSize: [0.8, 1.15],
     core: 0.55,
     coreShade: 0.5,
     flat: 0,

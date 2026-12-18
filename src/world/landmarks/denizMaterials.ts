@@ -16,10 +16,10 @@ export function shellMaterial(): MeshStandardMaterial {
   patchMaterial(material, 'deniz-shell', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vShellUp;\nvarying vec2 vShellUv;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShellUp = normalize( mat3( modelMatrix ) * objectNormal ).y;\nvShellUv = uv;');
+      .replace('#include <common>', '#include <common>\nvarying float vShellUp;\nvarying float vShellY;\nvarying vec2 vShellUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShellY = ( modelMatrix * vec4( transformed, 1.0 ) ).y;\nvShellUp = normalize( mat3( modelMatrix ) * objectNormal ).y;\nvShellUv = uv;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying float vShellUp;\nvarying vec2 vShellUv;')
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying float vShellUp;\nvarying float vShellY;\nvarying vec2 vShellUv;')
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
@@ -38,9 +38,11 @@ export function shellMaterial(): MeshStandardMaterial {
         /* glsl */ `#include <emissivemap_fragment>
 	if ( cityLights > 0.0 ) {
 		// Undersides lit warm white from below; walls (the piers) catch some of it.
+		// The glow fades toward the petal tips (high up) so they do not blow out.
+		float tipFade = 1.0 - 0.7 * smoothstep( 14.0, 46.0, vShellY );
 		float under = smoothstep( 0.05, -0.55, vShellUp );
 		float side = 1.0 - smoothstep( 0.2, 0.6, abs( vShellUp ) );
-		totalEmissiveRadiance += vec3( 1.0, 0.9, 0.76 ) * ( 0.32 * under + 0.07 * side + 0.006 ) * cityLights;
+		totalEmissiveRadiance += vec3( 1.0, 0.9, 0.76 ) * ( 0.32 * under + 0.07 * side + 0.006 ) * tipFade * cityLights;
 	}`,
       );
   });

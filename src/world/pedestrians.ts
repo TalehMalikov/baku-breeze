@@ -287,9 +287,7 @@ export class Pedestrians {
     sources: PeopleSources = {},
   ) {
     const onLand = landTest(data);
-    const t0 = performance.now();
     const places = buildPlaces(data, terrain, (x, z) => terrain.heightAt(x, z) > 2 || onLand(x, z), sources);
-    console.log('[people] build ms', Math.round(performance.now() - t0));
     this.ways = places.walkways;
     this.lanes = this.ways.lanes;
     this.spots = places.spots;

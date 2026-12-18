@@ -129,7 +129,7 @@ if ( cityLights > 0.0 && vDabAbove > 2.4 ) {
 	// Dark, not brown (wooden doors, stone recesses), or clearly blue curtain glass.
 	float dark = smoothstep( 0.07, 0.02, lum ) * step( c.r, c.b + 0.02 );
 	float blue = smoothstep( 0.04, 0.12, c.b - c.r ) * smoothstep( 0.02, 0.08, c.b );
-	float glass = max( dark, blue * 0.7 );
+	float glass = max( dark, blue * 0.45 );
 	vec3 cell = floor( vec3( vDabWorld.x / 3.4, vDabAbove / 3.3, vDabWorld.z / 3.4 ) );
 	float h = fract( sin( dot( cell, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
 	float h2 = fract( h * 13.37 + 0.17 );

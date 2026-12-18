@@ -101,7 +101,7 @@ export function copperMaterial(): MeshStandardMaterial {
 
 /** Brushed steel of the bud's lattice ribs and lantern. */
 export function latticeMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0xc8ccd0, roughness: 0.32, metalness: 0.8 });
+  const material = new MeshStandardMaterial({ color: 0x9ca2a8, roughness: 0.36, metalness: 0.75 });
   patchMaterial(material, 'deniz-lattice', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.fragmentShader = shader.fragmentShader
@@ -119,11 +119,24 @@ export function latticeMaterial(): MeshStandardMaterial {
  */
 export function mallGlass(
   key: string,
-  o: { tint: number; floor: number; slab: number; level: number; sea?: V2; band?: number; mullion?: number; frame?: [number, number, number] },
+  o: { tint: number; floor: number; slab: number; level: number; sea?: V2; band?: number; mullion?: number; frame?: [number, number, number]; metalness?: number },
 ): MeshStandardMaterial {
   const material = glassMaterial({ tint: o.tint, floor: o.floor, occupancy: 1, warmth: 0.9, frame: o.frame ?? [0.42, 0.47, 0.48], band: o.band ?? 0.07, mullion: o.mullion ?? 0.03 });
+  if (o.metalness !== undefined) material.metalness = o.metalness;
   if (o.sea) mirrorSurroundings(material, `deniz-${key}`, o.sea, o.slab);
   patchMaterial(material, `deniz-night-${key}-${o.slab}-${o.level}`, (shader) => {
+    // By day the floor slabs show through as darker bands behind the glass (after the glass's own frame lines).
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <alphamap_fragment>',
+      /* glsl */ `{
+		float mD = fract( vFacade.y / ${o.slab.toFixed(2)} );
+		float mW = max( fwidth( vFacade.y / ${o.slab.toFixed(2)} ), 1e-4 );
+		float mLine = ( 1.0 - smoothstep( 0.1, 0.1 + mW * 1.5, mD ) ) * ( 1.0 - 0.7 * gFar );
+		gFrame = max( gFrame, mLine * 0.8 );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.33, 0.35 ), mLine * 0.8 );
+	}
+#include <alphamap_fragment>`,
+    );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <lights_physical_fragment>',
       /* glsl */ `#include <lights_physical_fragment>

@@ -58,10 +58,10 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   add('deniz-piers', piers.white, shell);
   const dark = darkMaterial();
   add('deniz-pier-slots', piers.dark, dark, false);
-  add('deniz-glass', walls.glass(), mallGlass('walls', { tint: 0x3f7a85, floor: 1.4, slab: 5.2, level: 0.13, band: 0.05, mullion: 0.01, frame: [0.52, 0.56, 0.57] }));
+  add('deniz-glass', walls.glass(), mallGlass('walls', { tint: 0x4a7f86, floor: 1.4, slab: 5.2, level: 0.13, band: 0.05, mullion: 0.01, frame: [0.52, 0.56, 0.57] }));
 
   const b = bud(L);
-  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x2f6878, floor: 2.1, slab: 4.2, level: 0.2 }));
+  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x2b5966, floor: 2.1, slab: 4.2, level: 0.2, metalness: 0.62 }));
   add('deniz-bud-copper', b.copper, copperMaterial());
   add('deniz-bud-lattice', b.metal, latticeMaterial());
 
@@ -153,39 +153,49 @@ function podiumGeometry(
   const ang = (j: number) => L.phase + (j / SEG) * Math.PI * 2;
   const rShop = R - 1.0;
   const cols = (2 * Math.PI * rShop) / 2.0;
-  // A band of the lathe between two profile points, with the given (radial, up) normal.
-  const band = (bld: SurfaceBuilder, r0: number, y0b: number, r1: number, y1: number, n: [number, number]) =>
+  // The shop glass stands tallest facing the sea, so its top and the fascia over it sweep up
+  // in a long arch along the front.
+  const shopTop = (a: number) => SHOP_TOP - 2.2 + 2.6 * Math.max(0, Math.cos(a - L.phase)) ** 2;
+  // A band of the lathe between two profile points (heights may vary round it), with its normal.
+  const band = (bld: SurfaceBuilder, r0: number, y0b: number | ((a: number) => number), r1: number, y1: number | ((a: number) => number), n: (a: number) => [number, number]) =>
     bld.grid(1, SEG, (i, j) => {
       const a = ang(j);
       const r = i ? r1 : r0;
-      const y = i ? y1 : y0b;
-      return bld.vertex(at(r, a, y), normalize([n[0] * Math.cos(a), n[1], n[0] * Math.sin(a)]), a * R, y);
+      const yy = i ? y1 : y0b;
+      const y = typeof yy === 'number' ? yy : yy(a);
+      const [nr, ny] = n(a);
+      return bld.vertex(at(r, a, y), normalize([nr * Math.cos(a), ny, nr * Math.sin(a)]), a * R, y);
     });
+  const fixed = (nr: number, ny: number) => () => [nr, ny] as [number, number];
   // Shop glass, 2 m panes, a transom halfway.
   shops.grid(2, SEG, (i, j) => {
     const a = ang(j);
-    const y = 0.05 + (i / 2) * (SHOP_TOP - 0.05);
+    const y = 0.05 + (i / 2) * (shopTop(a) - 0.05);
     return shops.vertex(at(rShop, a, y), [Math.cos(a), 0, Math.sin(a)], a * rShop, y, [(j / SEG) * cols, y, cols, 20]);
   });
   // The soffit over the shop fronts, the fascia leaning back, the coping and the roof's edge.
-  band(panels, rShop, SHOP_TOP, R + 0.3, SHOP_TOP, [0, -1]);
-  const fn = normalize([PODIUM_TOP - SHOP_TOP, 0, FASCIA_BACK + 0.3]);
-  band(panels, R + 0.3, SHOP_TOP, R - FASCIA_BACK, PODIUM_TOP, [fn[0], fn[2]]);
-  band(trim, R - FASCIA_BACK, PODIUM_TOP, R - FASCIA_BACK, PODIUM_TOP + 0.4, [1, 0]);
-  band(trim, R - FASCIA_BACK, PODIUM_TOP + 0.4, R - FASCIA_BACK - 0.5, PODIUM_TOP + 0.4, [0, 1]);
-  band(trim, R - FASCIA_BACK - 0.5, PODIUM_TOP + 0.4, R - FASCIA_BACK - 0.5, PODIUM_TOP, [-1, 0]);
+  band(panels, rShop, shopTop, R + 0.3, shopTop, fixed(0, -1));
+  const fascia = (a: number): [number, number] => {
+    const [nr, , ny] = normalize([PODIUM_TOP - shopTop(a), 0, FASCIA_BACK + 0.3]);
+    return [nr, ny];
+  };
+  band(panels, R + 0.3, shopTop, R - FASCIA_BACK, PODIUM_TOP, fascia);
+  band(trim, R - FASCIA_BACK, PODIUM_TOP, R - FASCIA_BACK, PODIUM_TOP + 0.4, fixed(1, 0));
+  band(trim, R - FASCIA_BACK, PODIUM_TOP + 0.4, R - FASCIA_BACK - 0.5, PODIUM_TOP + 0.4, fixed(0, 1));
+  band(trim, R - FASCIA_BACK - 0.5, PODIUM_TOP + 0.4, R - FASCIA_BACK - 0.5, PODIUM_TOP, fixed(-1, 0));
   // A plinth under the glass.
-  band(panels, rShop + 0.15, -0.3, rShop + 0.15, 0.05, [1, 0]);
-  band(panels, rShop + 0.15, 0.05, rShop, 0.05, [0, 1]);
+  band(panels, rShop + 0.15, -0.3, rShop + 0.15, 0.05, fixed(1, 0));
+  band(panels, rShop + 0.15, 0.05, rShop, 0.05, fixed(0, 1));
   // Vents along the fascia: dark slots every 6 m.
-  const fy = (f: number) => SHOP_TOP + (PODIUM_TOP - SHOP_TOP) * f;
+  const fy = (f: number, a: number) => shopTop(a) + (PODIUM_TOP - shopTop(a)) * f;
   const fr = (f: number) => R + 0.3 - (FASCIA_BACK + 0.3) * f + 0.03;
   const nv = Math.round((2 * Math.PI * R) / 6);
   for (let k = 0; k < nv; k++) {
     const a0 = L.phase + ((k + 0.2) / nv) * Math.PI * 2;
     const a1 = L.phase + ((k + 0.75) / nv) * Math.PI * 2;
     const am = (a0 + a1) / 2;
-    vents.flat([at(fr(0.35), a0, fy(0.35)), at(fr(0.35), a1, fy(0.35)), at(fr(0.62), a1, fy(0.62)), at(fr(0.62), a0, fy(0.62))], normalize([fn[0] * Math.cos(am), fn[2], fn[0] * Math.sin(am)]));
+    const [nr, ny] = fascia(am);
+    vents.flat([at(fr(0.35), a0, fy(0.35, a0)), at(fr(0.35), a1, fy(0.35, a1)), at(fr(0.62), a1, fy(0.62, a1)), at(fr(0.62), a0, fy(0.62, a0))], normalize([nr * Math.cos(am), ny, nr * Math.sin(am)]));
   }
 
   // The roof terrace: from the coping in to the glass walls' octagon.

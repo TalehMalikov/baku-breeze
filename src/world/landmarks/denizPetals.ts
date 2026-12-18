@@ -22,15 +22,16 @@ export const HALF = Math.PI / PETALS;
 export const PODIUM_TOP = 12;
 const VALLEY_OUT = 28.5; // the notches between petals at the outer edge
 const VALLEY_RISE = 5; // the gutters rise this much toward the bud
-const RIDGE = 43.5; // highest point of a petal's spine
-const TIP = 39; // the petal tips
+const RIDGE = 42.2; // highest point of a petal's spine
+const TIP = 39.3; // the petal tips
 const SHELL = 1.1; // shell thickness
 /** How far the glass walls stand from the middle (the apothem of their octagon), and their bulge. */
 const GLASS_AT = 57;
 const GLASS_BULGE = 1.8;
-/** Width of a pier's face at its foot, along each glass wall. */
+/** Width the piers take from each glass wall at their foot, how far they stand out there, and half their front. */
 const PIER_FOOT = 7.5;
-const PIER_PROUD = 0.45;
+const PIER_OUT = 4.5;
+const PIER_FRONT = 2.8;
 
 /** Where the mall stands and how its petals are turned, from the map outline. */
 export interface MallLayout {
@@ -262,7 +263,7 @@ export class GlassWalls {
     const b = new SurfaceBuilder(true);
     const NC = 30;
     const NW = 12;
-    const cols = (2 * this.vTop) / 3.2;
+    const cols = (2 * this.vTop) / 6.4;
     for (let p = 0; p < PETALS; p++) {
       const tops: number[] = [];
       for (let j = 0; j <= NC; j++) tops.push(this.topAt((-1 + (2 * j) / NC) * this.vTop));
@@ -271,63 +272,73 @@ export class GlassWalls {
         const w = i / NW;
         const v = c * (this.vFoot + (this.vTop - this.vFoot) * w);
         const y = PODIUM_TOP + w * (tops[j] - PODIUM_TOP);
-        return b.vertex(this.world(p, this.u(v), v, y), this.normal(p, v), v, y, [(v + this.vTop) / 3.2, y - PODIUM_TOP, cols, 30 + p]);
+        return b.vertex(this.world(p, this.u(v), v, y), this.normal(p, v), v, y, [(v + this.vTop) / 6.4, y - PODIUM_TOP, cols, 30 + p]);
       });
     }
     return b.build();
   }
 
   /**
-   * White piers under the notches: two faces standing proud of the glass
-   * walls either side, wide at the podium and narrowing to the notch, folded
-   * along the corner of the glass octagon.
+   * White piers under the notches: faceted wedges standing out from the
+   * corners of the glass octagon, broad on the podium and narrowing to a
+   * point under the notch, with a dark slot up the front and small dark
+   * windows low on the sides.
    */
   piers(): { white: BufferGeometry; dark: BufferGeometry } {
     const b = new SurfaceBuilder();
     const dark = new SurfaceBuilder();
-    const corner = this.topAt(this.vTop);
-    const vOut = (this.at + PIER_PROUD) * Math.tan(HALF);
+    const L = this.L;
+    const top = this.topAt(this.vTop);
+    const NW = 6;
     for (let p = 0; p < PETALS; p++) {
-      for (const side of [1, -1]) {
-        // The face of petal p's wall at v = side * (edge .. vOut).
-        const n = this.normal(p, side * this.vTop);
-        const NW = 6;
-        const rows: number[][] = [];
-        const edge: { g: V3; f: V3 }[] = [];
+      const q = (p + 1) % PETALS;
+      const th = L.phase + (2 * p + 1) * HALF;
+      const R: V3 = [Math.cos(th), 0, Math.sin(th)];
+      const T: V3 = [-Math.sin(th), 0, Math.cos(th)]; // toward petal q
+      const rc = this.at / Math.cos(HALF);
+      const apex: V3 = [L.cx + R[0] * rc, L.y0 + top, L.cz + R[2] * rc];
+      const yAt = (w: number) => PODIUM_TOP + w * (top - PODIUM_TOP);
+      const vAt = (w: number) => this.vFoot + (this.vTop - this.vFoot) * w;
+      // The glass edges either side, and the wedge's two front corners.
+      const gp = (w: number) => this.world(p, this.u(vAt(w)), vAt(w), yAt(w));
+      const gq = (w: number) => this.world(q, this.u(-vAt(w)), -vAt(w), yAt(w));
+      const front = (w: number, side: number): V3 => {
+        const out = PIER_OUT * L.sc * (1 - w);
+        const half = PIER_FRONT * L.sc * (1 - w);
+        return [apex[0] + R[0] * out + T[0] * half * side, L.y0 + yAt(w), apex[2] + R[2] * out + T[2] * half * side];
+      };
+      const facet = (a: (w: number) => V3, c: (w: number) => V3, toward: V3) => {
+        const a0 = a(0);
+        const c0 = c(0);
+        let n = normalize(cross3(sub3(c0, a0), sub3(apex, a0)));
+        if (n[0] * toward[0] + n[1] * toward[1] + n[2] * toward[2] < 0) n = [-n[0], -n[1], -n[2]];
+        const ra: number[] = [];
+        const rb: number[] = [];
         for (let i = 0; i <= NW; i++) {
           const w = i / NW;
-          const y = PODIUM_TOP + w * (corner - PODIUM_TOP);
-          const vEdge = this.vFoot + (this.vTop - this.vFoot) * w;
-          const row: number[] = [];
-          for (let j = 0; j <= 2; j++) {
-            const v = side * (vEdge + ((vOut - vEdge) * j) / 2);
-            row.push(b.vertex(this.world(p, this.u(v) + PIER_PROUD, v, y), n, Math.abs(v), y));
-          }
-          rows.push(row);
-          edge.push({ g: this.world(p, this.u(side * vEdge), side * vEdge, y), f: this.world(p, this.u(side * vEdge) + PIER_PROUD, side * vEdge, y) });
+          const pa = i === NW ? apex : a(w);
+          const pc = i === NW ? apex : c(w);
+          ra.push(b.vertex(pa, n, 0, pa[1]));
+          rb.push(b.vertex(pc, n, Math.hypot(pc[0] - pa[0], pc[2] - pa[2]), pc[1]));
         }
-        for (let i = 0; i < NW; i++) for (let j = 0; j < 2; j++) b.quad(rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]);
-        // The return from the face back to the glass, along the glass's edge.
-        const a0 = edge[0];
-        const a1 = edge[NW];
-        const along = sub3(a1.g, a0.g);
-        let rn = normalize(cross3(along, sub3(a0.f, a0.g)));
-        const { e } = frame(this.L, p);
-        if (rn[0] * e[0] * side + rn[2] * e[1] * side > 0) rn = [-rn[0], -rn[1], -rn[2]];
-        const ga = edge.map((q) => b.vertex(q.g, rn, 0, q.g[1]));
-        const fa = edge.map((q) => b.vertex(q.f, rn, PIER_PROUD, q.f[1]));
-        b.strip(ga, fa);
-        // A dark slot up the corner, and a dark window across the pier's foot.
-        const slot = (v0: number, v1: number, y0: number, y1: number) => {
-          const pts: V3[] = [
-            this.world(p, this.u(side * v0) + PIER_PROUD + 0.03, side * v0, y0),
-            this.world(p, this.u(side * v1) + PIER_PROUD + 0.03, side * v1, y0),
-            this.world(p, this.u(side * v1) + PIER_PROUD + 0.03, side * v1, y1),
-            this.world(p, this.u(side * v0) + PIER_PROUD + 0.03, side * v0, y1),
-          ];
-          dark.flat(pts, n, (q) => [q[0] + q[2], q[1]]);
-        };
-        slot(vOut - 0.25, vOut, PODIUM_TOP + 0.2, PODIUM_TOP + 7.5);
+        b.strip(ra, rb);
+        return n;
+      };
+      const sideP = facet(gp, (w) => front(w, -1), [R[0] - T[0], 0, R[2] - T[2]]);
+      const nf = facet((w) => front(w, -1), (w) => front(w, 1), R);
+      const sideQ = facet((w) => front(w, 1), gq, [R[0] + T[0], 0, R[2] + T[2]]);
+      // Dark details, standing a few centimeters off their facets.
+      const decal = (pts: V3[], n: V3) => dark.flat(pts.map((v) => [v[0] + n[0] * 0.04, v[1] + n[1] * 0.04, v[2] + n[2] * 0.04] as V3), n, (v) => [v[0] + v[2], v[1]]);
+      const lerp = (a: V3, c: V3, f: number): V3 => [a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f, a[2] + (c[2] - a[2]) * f];
+      {
+        const w0 = 0.01;
+        const w1 = 0.42;
+        decal([lerp(front(w0, -1), front(w0, 1), 0.43), lerp(front(w0, -1), front(w0, 1), 0.57), lerp(front(w1, -1), front(w1, 1), 0.57), lerp(front(w1, -1), front(w1, 1), 0.43)], nf);
+      }
+      for (const [g, f, n] of [[gp, (w: number) => front(w, -1), sideP], [(w: number) => front(w, 1), gq, sideQ]] as [(w: number) => V3, (w: number) => V3, V3][]) {
+        const w0 = 0.1;
+        const w1 = 0.17;
+        decal([lerp(g(w0), f(w0), 0.25), lerp(g(w0), f(w0), 0.7), lerp(g(w1), f(w1), 0.7), lerp(g(w1), f(w1), 0.25)], n);
       }
     }
     return { white: b.build(), dark: dark.build() };

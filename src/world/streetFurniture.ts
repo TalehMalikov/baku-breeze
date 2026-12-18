@@ -30,7 +30,7 @@ import type { Terrain } from './terrain';
 const CHUNK = 250;
 const DRAW_DISTANCE = 420; // meters to a chunk's edge (in 3D); beyond it lamps are just far lights
 /** Nearer limits for the small things, a few pixels across beyond them, by mesh name. */
-const SMALL_DISTANCE: Record<string, number> = { bench: 300, benchModern: 300, barrel: 200, ringBin: 200, planter: 200, planterRed: 200, thuja: 240, hedge: 200 };
+const SMALL_DISTANCE: Record<string, number> = { bench: 220, benchModern: 220, barrel: 200, ringBin: 200, planter: 200, planterRed: 200, thuja: 240, hedge: 150 };
 
 /**
  * The cast-iron lamp of Baku's center and the Boulevard: a fluted post on a

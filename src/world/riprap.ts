@@ -33,8 +33,8 @@ export type RunSampler = (s: number) => [x: number, z: number, mx: number, mz: n
 
 const BAND_CHUNK = 250;
 const ROCK_CHUNK = 100;
-const ROCK_NEAR = 110; // meters from a rock chunk's center: detailed boulders within, simpler ones beyond
-const ROCK_DRAW = 250; // and beyond this, the boulders are a few pixels and the bank's own pattern carries the look
+const ROCK_NEAR = 75; // meters from a rock chunk's center: detailed boulders within, simpler ones beyond
+const ROCK_DRAW = 220; // and beyond this, the boulders are a few pixels and the bank's own pattern carries the look
 const STEP = 1.1; // meters between the bank's cross-sections along the shore
 const ROCK_COLOR = 0x7d776d;
 // The bank's cross-section: meters out from the walkway's outer edge, height (relative to the

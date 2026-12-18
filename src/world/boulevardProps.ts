@@ -197,7 +197,7 @@ export function ringBin(): BufferGeometry {
   const slats = new CylinderGeometry(0.22, 0.22, 0.56, 12, 1, true);
   return merge([
     part(at(new BoxGeometry(0.62, 0.05, 0.3), 0, 0.025, 0), IRON),
-    part(at(ringBand(0.4, 0.085, 0.15, 24), 0, 0.5, 0), RING_STONE),
+    part(at(ringBand(0.4, 0.085, 0.15, 18), 0, 0.5, 0), RING_STONE),
     part(at(slats, 0, 0.5, 0), SLAT_WOOD),
     part(at(new CylinderGeometry(0.235, 0.235, 0.03, 12), 0, 0.79, 0), STEEL),
     part(at(new CylinderGeometry(0.1, 0.1, 0.006, 10), 0, 0.808, 0), new Color('#101112')),
@@ -290,7 +290,14 @@ export function thuja(): BufferGeometry {
  * a little where the sprays push out, lighter on top where the new growth is.
  */
 export function hedge(): BufferGeometry {
-  const g = mergeVertices(new BoxGeometry(1.96, 0.6, 0.55, 7, 2, 2).deleteAttribute('normal').deleteAttribute('uv'));
+  const box = new BoxGeometry(1.96, 0.6, 0.55, 4, 2, 1);
+  // Its underside is never seen: drop the bottom face (the box's fourth group).
+  const bottom = box.groups[3];
+  const index = Array.from(box.getIndex()?.array ?? []);
+  index.splice(bottom.start, bottom.count);
+  box.setIndex(index);
+  box.clearGroups();
+  const g = mergeVertices(box.deleteAttribute('normal').deleteAttribute('uv'));
   const pos = g.getAttribute('position');
   const n = pos.count;
   const colors = new Float32Array(n * 3);
@@ -300,10 +307,10 @@ export function hedge(): BufferGeometry {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
-    // Round the long top edges, then jostle every point.
-    if (y > 0.29 && Math.abs(z) > 0.27) {
-      y -= 0.07;
-      z *= 0.84;
+    // Narrower on top, as the shears leave it, then jostle every point.
+    if (y > 0.29) {
+      y -= 0.04;
+      z *= 0.82;
     }
     if (Math.abs(x) > 0.97 && y > 0.29) x *= 0.97;
     const k = 1 + 0.05 * Math.sin(x * 7.3 + z * 11.1) * Math.sin(y * 9.7 - x * 3.1) + 0.03 * (fract(Math.sin(x * 41.3 + y * 17.1 + z * 29.7) * 43758.5453) - 0.5);

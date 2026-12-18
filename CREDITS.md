@@ -53,6 +53,12 @@ All three are modeled in code (`src/world/landmarks/maidenTower*.ts`, `shirvansh
 
 - https://commons.wikimedia.org/wiki/File:Jungfrauenbastei.png (User:Don-kun, CC BY 3.0)
 
+## Government House district from DriveAtBaku (2026-12-18)
+
+- Government House district roads and buildings: from DriveAtBaku (https://www.driveatbaku.games/, https://github.com/fuad-ismayil/DriveAtBaku) by Fuad Ismayil, used with his permission. His map is a converted BeamNG level ported from an Assetto Corsa Baku City Circuit track; the original track's authors and reuse terms are unknown, and the source repository has no license. Used by the owner's decision (2026-12-18) for this non-commercial hobby project, with the owner taking responsibility; remove on request from the rights holders.
+
+`npm run data:dab` cuts the map to the district outline in `src/world/driveAtBakuRegion.ts`, drops the Formula 1 dressing, and writes `public/data/dab/` (geometry compressed with meshopt, textures re-encoded as WebP). `?dab=0` turns the district off.
+
 ## City detail (M5)
 
 The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves, the Boulevard's stepped terraces, rocks and railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.
@@ -60,4 +66,5 @@ The facade styles, roof and ground patterns, trees, street lamps, benches, fount
 ## Software
 
 - **three.js**: MIT License, https://github.com/mrdoob/three.js (npm dependency, not bundled as an asset). Includes the addons used here: the Preetham `Sky`, `EffectComposer`, `UnrealBloomPass`, `FXAAPass` and `OutputPass`.
+- **glTF Transform** (MIT, https://github.com/donmccurdy/glTF-Transform), **meshoptimizer** (MIT, https://github.com/zeux/meshoptimizer) and **sharp** (Apache-2.0, https://github.com/lovell/sharp): development dependencies of `npm run data:dab` only; the app decodes the district with three.js's own `GLTFLoader` and meshopt decoder.
 - The stars are random (not a star catalog), and the sun and moon positions come from the public low-precision formulas in the Astronomical Almanac, written from scratch in `src/render/solar.ts`.

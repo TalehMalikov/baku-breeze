@@ -3,6 +3,34 @@ import type { Terrain } from './terrain';
 
 const MAX_POINTS = 16; // a triangle clipped by a cell and its diagonal has at most 8 corners
 
+/** Ground another model covers (the DriveAtBaku district): drapes leave it bare. */
+export interface DrapeHole {
+  box: { x0: number; z0: number; x1: number; z1: number };
+  /** The parts of a convex polygon (flat x, z) outside the hole, as convex polygons of the same winding. */
+  outside(poly: number[]): number[][];
+}
+let hole: DrapeHole | null = null;
+
+/** Leaves the hole out of every drape built from now on (null for none). */
+export function setDrapeHole(h: DrapeHole | null): void {
+  hole = h;
+}
+
+function nearHole(poly: ArrayLike<number>, n: number): boolean {
+  if (!hole) return false;
+  let x0 = Infinity;
+  let z0 = Infinity;
+  let x1 = -Infinity;
+  let z1 = -Infinity;
+  for (let k = 0; k < n; k++) {
+    x0 = Math.min(x0, poly[k * 2]);
+    x1 = Math.max(x1, poly[k * 2]);
+    z0 = Math.min(z0, poly[k * 2 + 1]);
+    z1 = Math.max(z1, poly[k * 2 + 1]);
+  }
+  return x1 > hole.box.x0 && x0 < hole.box.x1 && z1 > hole.box.z0 && z0 < hole.box.z1;
+}
+
 /**
  * Lays flat shapes (given in x/z) onto the terrain. Each triangle is cut along
  * the terrain's grid lines and cell diagonals, so every piece lies in one
@@ -127,12 +155,27 @@ export class DrapeBuilder {
     const x1 = xs[i + 1];
     const z0 = zs[j];
     const z1 = zs[j + 1];
+    const quad = [x0, z0, x0, z1, x1, z1, x1, z0];
+    if (nearHole(quad, 4)) {
+      this.cellPolygon(i, j, Float64Array.from(quad), 4);
+      return;
+    }
     this.emitTriangle(i, j, x0, z0, x1, z1, x1, z0);
     this.emitTriangle(i, j, x0, z0, x0, z1, x1, z1);
   }
 
   /** A convex polygon (facing up) inside cell (i, j): split along the diagonal, then emitted. */
   private cellPolygon(i: number, j: number, poly: Float64Array, n: number): void {
+    if (hole && nearHole(poly, n)) {
+      for (const piece of hole.outside(Array.from(poly.subarray(0, n * 2)))) {
+        if (piece.length >= 6 && piece.length <= MAX_POINTS * 2) this.cellPiece(i, j, Float64Array.from(piece), piece.length / 2);
+      }
+      return;
+    }
+    this.cellPiece(i, j, poly, n);
+  }
+
+  private cellPiece(i: number, j: number, poly: Float64Array, n: number): void {
     const { xs, zs } = this.terrain;
     const dx = xs[i + 1] - xs[i];
     const dz = zs[j + 1] - zs[j];

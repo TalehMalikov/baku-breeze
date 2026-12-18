@@ -31,6 +31,7 @@ import { ContextMenu } from './ui/contextMenu';
 import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
 import { createCity } from './world/city';
+import { DAB_ON, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
 import { updateLandmarks } from './world/landmarks';
 import { Terrain } from './world/terrain';
@@ -115,9 +116,10 @@ try {
   hud.setStatus('Could not load the city data. Run npm run data:fetch, then reload.');
   throw err;
 }
+prepareDriveAtBaku();
 const city = createCity(data, terrain, landmarks);
 scene.add(city.group);
-if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
+if (props) scene.add(createTrees(dabProps(props), terrain), createStreetFurniture(props, terrain));
 const traffic = new Traffic(data, terrain);
 const busStops = busStopsData ? new BusStops(busStopsData, terrain) : null;
 if (busStopsData) traffic.setStops(busStopsData);
@@ -156,6 +158,9 @@ scene.traverse((o) => {
 });
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
+// The Government House district from DriveAtBaku's map arrives in the background.
+const district = DAB_ON ? new DriveAtBaku() : null;
+district?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow).catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
 
 const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
 const viewLink = new ViewLink(player, () => timePanel.value);
@@ -175,7 +180,7 @@ new ContextMenu(renderer.domElement, {
 new Credits();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();

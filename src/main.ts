@@ -123,7 +123,8 @@ if (props) scene.add(createTrees(dabProps(props), terrain), createStreetFurnitur
 const traffic = new Traffic(data, terrain);
 const busStops = busStopsData ? new BusStops(busStopsData, terrain) : null;
 if (busStopsData) traffic.setStops(busStopsData);
-const pedestrians = new Pedestrians(data, terrain);
+const pedestrians = new Pedestrians(data, terrain, { props, landmarks, busStops: busStopsData, collision: city.collision });
+pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group);
 if (busStops) scene.add(busStops.group);
 hud.setStatus(null);
@@ -162,7 +163,10 @@ farShadow.addCasters(city.group);
 const district = DAB_ON ? new DriveAtBaku() : null;
 district?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow).catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
 
-const timePanel = new TimePanel(startTime, (t) => lighting.setTime(t));
+const timePanel = new TimePanel(startTime, (t) => {
+  lighting.setTime(t);
+  pedestrians.setTime(t.hours);
+});
 const viewLink = new ViewLink(player, () => timePanel.value);
 new ContextMenu(renderer.domElement, {
   goTo: (place, yaw, pitch) => player.flyTo(place.x, place.z, place.eye, yaw, pitch),

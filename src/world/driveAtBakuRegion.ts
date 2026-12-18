@@ -33,7 +33,7 @@ export const DAB_TRANSFORM = {
  * (X east, Z south), counterclockwise in x/z (positive shoelace area), open.
  */
 export const DAB_REGION: readonly number[] = [
-  1075, -1003, 1405, -1142, 1604, -975, 1604, -840, 1566, -793, 1078, -612,
+  1075, -1003, 1405, -1142, 1604, -975, 1604, -840, 1566, -795.2, 1078, -588.2,
 ];
 
 /** Meters inside the outline over which their ground eases down to ours, so the edges meet flush. */

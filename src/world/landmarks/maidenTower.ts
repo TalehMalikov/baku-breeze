@@ -385,7 +385,10 @@ export function createMaidenTower(d: LandmarkData['maidenTower'], terrain: Terra
   }
   top.push({ r: Rt - PARAPET + 0.04, y: H }, { r: Rt - PARAPET, y: H - 0.04 }, { r: Rt - PARAPET, y: H - DECK });
   extra.lathe(cx, cz, top, COLUMNS);
-  deck.lathe(cx, cz, [{ r: Rt - PARAPET, y: H - DECK }, { r: 1.45, y: H - DECK }], 96);
+  {
+    const ring = (r: number, n: number): V2[] => Array.from({ length: n }, (_, i): V2 => [cx + Math.cos((i / n) * Math.PI * 2) * r, cz + Math.sin((i / n) * Math.PI * 2) * r]);
+    deck.cap(ring(Rt - PARAPET, 96), H - DECK, true, [ring(1.45, 48).reverse()]);
+  }
   // The skylight over the shaft in the middle, in a stone curb.
   deck.lathe(cx, cz, [{ r: 1.45, y: H - DECK }, { r: 1.45, y: H - DECK + 0.32 }, { r: 1.25, y: H - DECK + 0.32 }, { r: 1.25, y: H - DECK + 0.26 }], 48);
   glassB.lathe(cx, cz, [{ r: 1.25, y: H - DECK + 0.26 }, { r: 0.6, y: H - DECK + 0.3 }, { r: 0.001, y: H - DECK + 0.31 }], 48);

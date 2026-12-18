@@ -102,9 +102,9 @@ const RIBBED: Style = {
     [1, 0.32, 0.75, 1.04], // the proud row
   ],
   stone: [0.7, 0.57, 0.4],
-  grey: [0.56, 0.52, 0.46],
-  joint: [0.3, 0.26, 0.21],
-  tone: 0.22,
+  grey: [0.6, 0.55, 0.47],
+  joint: [0.36, 0.31, 0.25],
+  tone: 0.15,
   stain: 1.1,
 };
 
@@ -190,7 +190,7 @@ function makeTextures(style: Style): { map: Texture; normalMap: Texture } {
         const t = Math.min((e - jointHalf) / bevel, 1);
         const face = Math.sin((t * Math.PI) / 2);
         // Each block its own shade; some greyer, some warmer.
-        const greyness = Math.min(Math.max(fract(r * 5.31) - 0.5, 0) * 1.4 + (1 - row.bright) * 0.6, 1);
+        const greyness = Math.min(Math.max(fract(r * 5.31) - 0.6, 0) * 1.2 + (1 - row.bright) * 0.6, 1);
         const tone = 1 - style.tone / 2 + style.tone * r;
         const stain = Math.max(broad[i] - 0.6, 0) * style.stain;
         const k = row.bright * tone * (0.86 + 0.26 * n) * (1 - stain) * (0.78 + 0.22 * face) * (1 - 0.18 * Math.max(pits[i] - 0.72, 0) * 3);
@@ -269,6 +269,17 @@ export function maidenStoneMaterial(opts: { tint?: number; roughness?: number; a
   patchMaterial(material, 'maiden-weathering', (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMaidenWorld;')
+      // The ribs' tilted normals shimmer once a period is smaller than a couple of
+      // pixels: with distance they straighten up to the plain wall's normal.
+      .replace(
+        '#include <beginnormal_vertex>',
+        /* glsl */ `#include <beginnormal_vertex>
+{
+	float ribFade = smoothstep( 110.0, 260.0, distance( ( modelMatrix * vec4( position, 1.0 ) ).xyz, cameraPosition ) );
+	float flatLen = length( objectNormal.xz );
+	if ( ribFade > 0.0 && flatLen > 0.3 ) objectNormal = normalize( mix( objectNormal, vec3( objectNormal.x, 0.0, objectNormal.z ) / flatLen, ribFade ) );
+}`,
+      )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMaidenWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(

@@ -92,29 +92,25 @@ export function createMaidenTowerSite(s: MaidenSiteInput): { group: Group; footp
   mesh.receiveShadow = true;
   group.add(mesh);
 
-  // Uplights in the ground round the foot: low dark boxes with a warm lens facing the wall.
+  // Uplights set in the ground round the foot: flush steel frames with a lens that glows at night.
   const lights = new MeshBuilder();
   lights.floodlit = false;
   const lens = new MeshBuilder();
   lens.floodlit = false;
   const [cx, cz] = s.center;
-  for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + 0.11;
-    const rr = s.radius + 2.2;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + 0.11;
+    const rr = s.radius + 1.6;
     const x = cx + Math.cos(a) * rr;
     const z = cz + Math.sin(a) * rr;
     // Not inside the buttress or the walls.
     if (footprints.some((f) => inside(f, x, z)) || inButtress(s, x, z)) continue;
     const y = terrain.heightAt(x, z);
-    lights.box(x, z, y - 0.1, y + 0.22, 0.42, 0.3, a + Math.PI / 2);
-    const fx = x - Math.cos(a) * 0.152;
-    const fz = z - Math.sin(a) * 0.152;
-    const t: V2 = [-Math.sin(a), Math.cos(a)];
-    lens.face(
-      [[fx - t[0] * 0.16, y + 0.03, fz - t[1] * 0.16], [fx + t[0] * 0.16, y + 0.03, fz + t[1] * 0.16], [fx + t[0] * 0.16, y + 0.19, fz + t[1] * 0.16], [fx - t[0] * 0.16, y + 0.19, fz - t[1] * 0.16]],
-      [-Math.cos(a), 0, -Math.sin(a)],
-      [[0, 0], [1, 0], [1, 1], [0, 1]],
-    );
+    lights.box(x, z, y - 0.1, y + 0.045, 0.4, 0.4, a);
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const corner = (u: number, v: number): [number, number, number] => [x + c * u - sn * v, y + 0.05, z + sn * u + c * v];
+    lens.face([corner(-0.14, -0.14), corner(0.14, -0.14), corner(0.14, 0.14), corner(-0.14, 0.14)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
   }
   const housing = new Mesh(lights.build(), new MeshStandardMaterial({ color: 0x2a2b2c, metalness: 0.5, roughness: 0.5 }));
   housing.name = 'maiden-tower-uplights';

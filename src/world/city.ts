@@ -7,6 +7,7 @@ import { createBuildings } from './buildings';
 import { CollisionWorld, footprintFromPolygon } from './collision';
 import { createLand } from './land';
 import { createLandmarks } from './landmarks';
+import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
 import { createMosques } from './mosques';
 import { createPiers } from './piers';
 import { createRoads } from './roads';
@@ -22,7 +23,7 @@ export function createCity(
   const group = new Group();
   group.name = 'city';
   const s = 1 / data.precision;
-  const skip = new Set(landmarks?.replaces);
+  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? GOVERNMENT_SQUARE_CLEARED : [])]);
   const { group: buildings, footprints } = createBuildings(data, terrain, skip);
   const built = landmarks ? createLandmarks(landmarks, terrain) : null;
   if (built) footprints.push(...built.footprints);

@@ -1,18 +1,24 @@
 import {
+  AdditiveBlending,
   BufferGeometry,
   Color,
+  CylinderGeometry,
   DataTexture,
   DoubleSide,
   Float32BufferAttribute,
   FloatType,
+  Group,
   LOD,
   Mesh,
+  MeshDepthMaterial,
   MeshPhysicalMaterial,
   NearestFilter,
   RGBAFormat,
   ShaderChunk,
+  ShaderMaterial,
   Sphere,
   Vector3,
+  type Camera,
 } from 'three';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { FlagCloth, type FlagClothOptions } from './flagCloth';
@@ -32,66 +38,189 @@ const LEVELS: [number, number][] = [
 /** Animation time for the flag's finest ripples, seconds. */
 const flagUniforms = { flagTime: { value: 0 } };
 let active: FlagMotion | null = null;
+let beams: FloodBeams | null = null;
 
-/** Advances the flag: the cloth simulation (in a worker when possible) and its ripples. */
+/** Advances the flag: the cloth simulation (in a worker when possible), its ripples, and the floodlight beams on it. */
 export function updateFlag(seconds: number): void {
   flagUniforms.flagTime.value = seconds;
   active?.update(seconds);
+  beams?.update();
+}
+
+/** Where the cloth is, relative to the top of the hoist (for lights aimed at it), or null before there is a flag. */
+export function flagCenter(): Vector3 | null {
+  return active?.center ?? null;
 }
 
 /**
  * The State Flag, 72 x 36 m, on its halyard. `origin` is the pole's axis
- * level with the top of the flag; the cloth streams out along `heading`.
- * `floods` are the floodlights that light it from below at night.
+ * level with the top of the flag; the cloth streams out along the wind, whose
+ * heading (radians from +x toward +z) wanders slowly around `heading`.
+ * `floods` are the floodlights that light it at night.
  */
-export function createFlag(origin: Vector3, heading: [number, number], poleRadius: number, poleTaper: number, floods: Vector3[]): LOD {
-  const motion = new FlagMotion({ length: FLAG_LENGTH, height: FLAG_HEIGHT, columns: COLUMNS, heading, poleRadius, poleTaper, gap: 0.35 });
+export function createFlag(origin: Vector3, heading: number, poleRadius: number, poleTaper: number, floods: Vector3[]): Group {
+  const motion = new FlagMotion(
+    // A different moment of the wind's slow wandering on every visit.
+    { length: FLAG_LENGTH, height: FLAG_HEIGHT, columns: COLUMNS, heading, windClock: Math.random() * 3600, poleRadius, poleTaper, gap: 0.35 },
+    origin,
+  );
   active = motion;
   const material = flagMaterial(motion, floods.map((f) => f.clone().sub(origin)));
+  const depth = flagDepthMaterial(motion);
   const lod = new LOD();
   lod.name = 'state-flag';
   lod.position.copy(origin);
-  // The cloth stays within this ball whatever the wind does (the shader moves the vertices).
-  const bounds = new Sphere(new Vector3(heading[0] * 34, -24, heading[1] * 34), 60);
+  lod.userData.motion = motion; // handy in the console
+  // The cloth stays within this ball whatever the wind does and wherever it blows from (the
+  // shader moves the vertices).
+  const bounds = new Sphere(new Vector3(0, -30, 0), 85);
   for (const [cells, distance] of LEVELS) {
     const mesh = new Mesh(gridGeometry(cells, cells / 2, bounds), material);
     mesh.name = `state-flag-${cells}`;
-    mesh.onBeforeRender = () => (motion.lastSeen = performance.now());
+    // Its shadow follows the cloth. three.js draws it only while the flag is inside the sun's
+    // shadow area, which follows the camera: from afar it costs nothing.
+    // It doesn't take shadows: on a thin cloth that folds both ways the shadow map draws stripes
+    // of acne, and the folds are shaded already.
+    mesh.customDepthMaterial = depth;
+    mesh.onBeforeRender = (_r, _s, camera) => motion.seen(camera, false);
+    mesh.onBeforeShadow = (_r, _o, camera) => motion.seen(camera, true);
+    motion.meshes.push(mesh);
     lod.addLevel(mesh, distance);
   }
-  return lod;
+  const group = new Group();
+  group.name = 'state-flag-group';
+  beams = new FloodBeams(floods, origin, motion);
+  group.add(lod, beams.group);
+  return group;
 }
+
+/**
+ * The floodlights' beams after dark, seen in the sea air as they climb from
+ * the masts to the flag: a faint cone from each, brightest low down and
+ * fading toward the cloth, kept aimed at the middle of the flag as it swings.
+ */
+class FloodBeams {
+  readonly group = new Group();
+  private readonly beams: { mesh: Mesh; from: Vector3 }[] = [];
+  private readonly to = new Vector3();
+  private readonly dir = new Vector3();
+
+  constructor(
+    floods: Vector3[],
+    private readonly origin: Vector3,
+    private readonly motion: FlagMotion,
+  ) {
+    this.group.name = 'state-flag-beams';
+    // A unit cone, from its tip (the lamp) at the origin to a unit-wide end at y = 1.
+    const cone = new CylinderGeometry(1, 0.06, 1, 28, 8, true);
+    cone.translate(0, 0.5, 0);
+    const material = new ShaderMaterial({
+      uniforms: { beamLight: cityLightUniforms.cityLights },
+      vertexShader: /* glsl */ `
+varying float vAlong;
+varying vec3 vNormalView;
+varying vec3 vToCamera;
+void main() {
+	vAlong = position.y;
+	vec4 mv = modelViewMatrix * vec4( position, 1.0 );
+	vToCamera = -mv.xyz;
+	vNormalView = normalMatrix * normal;
+	gl_Position = projectionMatrix * mv;
+}`,
+      fragmentShader: /* glsl */ `
+uniform float beamLight;
+varying float vAlong;
+varying vec3 vNormalView;
+varying vec3 vToCamera;
+void main() {
+	// Looking straight through the middle of the cone sees the most lit air; its rim fades out.
+	float facing = abs( dot( normalize( vNormalView ), normalize( vToCamera + vec3( 0.0, 0.0, 1e-4 ) ) ) );
+	float a = facing * facing * smoothstep( 0.0, 0.2, vAlong ) * ( 1.0 - smoothstep( 0.55, 1.0, vAlong ) ) * ( 1.0 - 0.5 * vAlong );
+	gl_FragColor = vec4( vec3( 0.8, 0.86, 1.0 ) * ( ${f(BEAM_BRIGHTNESS)} * beamLight * a ), 1.0 );
+}`,
+      blending: AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    for (const from of floods) {
+      const mesh = new Mesh(cone, material);
+      mesh.name = 'state-flag-beam';
+      mesh.renderOrder = 10;
+      this.beams.push({ mesh, from: from.clone() });
+      this.group.add(mesh);
+    }
+    this.group.visible = false;
+  }
+
+  update(): void {
+    const night = cityLightUniforms.cityLights.value > 0.01;
+    this.group.visible = night;
+    if (!night) return;
+    this.to.copy(this.motion.center).add(this.origin);
+    for (const { mesh, from } of this.beams) {
+      this.dir.subVectors(this.to, from);
+      const length = this.dir.length();
+      if (length < 1) continue;
+      this.dir.divideScalar(length);
+      mesh.position.copy(from);
+      mesh.quaternion.setFromUnitVectors(UP, this.dir);
+      // Wide enough at the flag to take in all of it.
+      mesh.scale.set(BEAM_SPREAD * length, length * 1.04, BEAM_SPREAD * length);
+    }
+  }
+}
+
+const UP = new Vector3(0, 1, 0);
+/** The beams' half-width at the flag per meter of throw, and their brightness. */
+const BEAM_SPREAD = 0.2;
+const BEAM_BRIGHTNESS = 0.015;
 
 /**
  * Keeps the cloth moving and its particles in a float texture for the shader.
  * The simulation runs in a worker; if workers aren't available it runs here.
- * It pauses while the flag is out of sight.
+ * It stops while neither the flag nor its shadow is drawn, and from far away,
+ * where the flag is a few dozen pixels, it is updated less often.
  */
 class FlagMotion {
   readonly texture: DataTexture;
   readonly nu: number;
   readonly nv: number;
-  lastSeen = -Infinity;
+  readonly meshes: Mesh[] = [];
+  /** The middle of the cloth, relative to the top of the hoist. */
+  readonly center = new Vector3();
+  /** The wind's heading right now (radians from +x toward +z). */
+  heading: number;
+  /** Stops the cloth (for comparing frame rates in the console). */
+  paused = false;
+  private lastSeen = -Infinity;
+  private distance = Infinity;
   private readonly cloth: FlagCloth;
   private worker: Worker | null = null;
   private spare: Float32Array | null;
   private busy = false;
   private pending = 0;
   private last = -1;
+  private casting = false;
 
-  constructor(options: FlagClothOptions) {
+  constructor(
+    options: FlagClothOptions,
+    private readonly origin: Vector3,
+  ) {
     this.cloth = new FlagCloth(options);
     this.nu = this.cloth.nu;
     this.nv = this.cloth.nv;
+    this.heading = options.heading;
     const data = new Float32Array(this.cloth.out);
     this.texture = new DataTexture(data, this.nu, this.nv, RGBAFormat, FloatType);
     this.texture.minFilter = this.texture.magFilter = NearestFilter;
     this.texture.generateMipmaps = false;
     this.texture.needsUpdate = true;
+    this.measure(data);
     this.spare = new Float32Array(data.length);
     try {
       this.worker = new Worker(new URL('./flagWorker.ts', import.meta.url), { type: 'module' });
-      this.worker.onmessage = (e: MessageEvent<{ buffer: Float32Array }>) => this.receive(e.data.buffer);
+      this.worker.onmessage = (e: MessageEvent<{ buffer: Float32Array; heading: number }>) => this.receive(e.data.buffer, e.data.heading);
       this.worker.onerror = () => this.runHere();
       this.worker.postMessage({ init: options, settle: SETTLE });
     } catch {
@@ -99,16 +228,33 @@ class FlagMotion {
     }
   }
 
+  /** The flag (or its shadow) is being drawn for this camera. */
+  seen(camera: Camera, shadow: boolean): void {
+    this.lastSeen = performance.now();
+    if (!shadow || this.distance === Infinity) this.distance = camera.position.distanceTo(this.origin);
+  }
+
   update(seconds: number): void {
     const dt = this.last < 0 ? 0 : Math.min(Math.max(seconds - this.last, 0), 0.1);
     this.last = seconds;
-    if (performance.now() - this.lastSeen > PAUSE_AFTER) return;
+    if (!this.casting) {
+      // From the first frame on, after the far-shadow map has picked its casters: the far map
+      // is drawn rarely and would keep a stale flag in it.
+      this.casting = true;
+      for (const m of this.meshes) m.castShadow = true;
+    }
+    if (this.paused || performance.now() - this.lastSeen > PAUSE_AFTER) return;
+    this.pending += dt;
+    // Far off, the cloth needn't move at the full frame rate.
+    const interval = this.distance < 900 ? 0 : this.distance < 2200 ? 1 / 30 : 1 / 15;
+    if (this.pending < interval) return;
     if (!this.worker) {
-      this.cloth.update(dt);
+      this.cloth.update(this.pending);
+      this.pending = 0;
+      this.heading = this.cloth.heading;
       this.upload(this.cloth.out);
       return;
     }
-    this.pending += dt;
     if (this.busy || !this.spare) return;
     const buffer = this.spare;
     this.spare = null;
@@ -117,7 +263,8 @@ class FlagMotion {
     this.pending = 0;
   }
 
-  private receive(buffer: Float32Array): void {
+  private receive(buffer: Float32Array, heading: number): void {
+    this.heading = heading;
     this.upload(buffer);
     this.spare = buffer;
     this.busy = false;
@@ -126,6 +273,21 @@ class FlagMotion {
   private upload(state: Float32Array): void {
     (this.texture.image.data as Float32Array).set(state);
     this.texture.needsUpdate = true;
+    this.measure(state);
+  }
+
+  /** The middle of the cloth: the average of its particles. */
+  private measure(state: Float32Array): void {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let k = 0; k < state.length; k += 4) {
+      x += state[k];
+      y += state[k + 1];
+      z += state[k + 2];
+    }
+    const n = state.length / 4;
+    this.center.set(x / n, y / n, z / n);
   }
 
   /** No worker: simulate on the main thread instead. */
@@ -157,40 +319,13 @@ function gridGeometry(nu: number, nv: number, bounds: Sphere): BufferGeometry {
   return g;
 }
 
-const glslColor = (hex: number, scale = DYE) => {
-  const c = new Color(hex).multiplyScalar(scale);
-  return `vec3( ${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)} )`;
-};
-const f = (x: number) => x.toFixed(4);
-/** The official colors as dyed cloth reflects them: a little less light than the printed swatches, so in full sun they stay deep and vivid instead of washing out. */
-const DYE = 0.6;
-
 /**
- * The flag's cloth. Its shape comes from the simulation: a smooth (Catmull-Rom)
- * surface through the particles, with its normals from the surface's slopes,
- * plus small ripples riding the big waves up close. The flag of Azerbaijan is
- * drawn in the fragment shader to the official construction sheet: three
- * equal bands in #00B5E2, #EF3340 and #509E2F, and the white crescent and
- * eight-pointed star centered in the red band. Polyester has a soft sheen, the
- * sun glows through it from behind, the hollows of folds see less sky, and at
- * night floodlights at the foot of the pole light it from below.
+ * The cloth's surface in GLSL, shared by the shaders: the vertex shader places the mesh with it,
+ * and the fragment shader takes the normal from it at every pixel, so the shading is as smooth
+ * as the cloth whatever the mesh's resolution.
  */
-function flagMaterial(motion: FlagMotion, floods: Vector3[]): MeshPhysicalMaterial {
-  const material = new MeshPhysicalMaterial({
-    color: 0xffffff,
-    roughness: 0.58,
-    metalness: 0,
-    side: DoubleSide,
-    sheen: 0.6,
-    sheenRoughness: 0.5,
-    sheenColor: new Color(0.3, 0.3, 0.3),
-    specularIntensity: 0.4,
-  });
-  const flood = floods.map((p) => `vec3( ${f(p.x)}, ${f(p.y)}, ${f(p.z)} )`);
-  // The cloth's surface, shared by both shaders: the vertex shader places the mesh with it, and
-  // the fragment shader takes the normal from it at every pixel, so the shading is as smooth
-  // as the cloth whatever the mesh's resolution.
-  const surface = /* glsl */ `
+function surfaceGlsl(motion: FlagMotion): string {
+  return /* glsl */ `
 uniform highp sampler2D flagState;
 uniform float flagTime;
 #define FLAG_NU ${motion.nu}
@@ -258,6 +393,55 @@ float flagRipples( vec2 uv, float detail, out vec2 slope ) {
 varying vec2 vFlagUv;
 varying vec3 vFlagLocal;
 varying float vFlagDetail;`;
+}
+
+/** For the flag's shadow: the depth of the same cloth surface (without the fine ripples). */
+function flagDepthMaterial(motion: FlagMotion): MeshDepthMaterial {
+  const material = new MeshDepthMaterial();
+  const surface = surfaceGlsl(motion);
+  patchMaterial(material, 'state-flag-depth', (shader) => {
+    shader.uniforms.flagState = { value: motion.texture };
+    shader.uniforms.flagTime = flagUniforms.flagTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${surface}`)
+      .replace('#include <begin_vertex>', 'vec3 flagTu, flagTv;\n\tvec3 transformed = flagSurface( position.xy, flagTu, flagTv ).xyz;');
+  });
+  return material;
+}
+
+const glslColor = (hex: number, scale = DYE) => {
+  const c = new Color(hex).multiplyScalar(scale);
+  return `vec3( ${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)} )`;
+};
+const f = (x: number) => x.toFixed(4);
+/** The official colors as dyed cloth reflects them: a little less light than the printed swatches, so in full sun they stay deep and vivid instead of washing out. */
+const DYE = 0.6;
+/** The green as the flag's dyed polyester shows it in photos: a shade bluer than the printed swatch (#509E2F). */
+const GREEN = 0x40a450;
+
+/**
+ * The flag's cloth. Its shape comes from the simulation: a smooth (Catmull-Rom)
+ * surface through the particles, with its normals from the surface's slopes,
+ * plus small ripples riding the big waves up close. The flag of Azerbaijan is
+ * drawn in the fragment shader to the official construction sheet: three
+ * equal bands in #00B5E2, #EF3340 and green (#509E2F, a shade bluer as the cloth shows it), and the white crescent and
+ * eight-pointed star centered in the red band. Polyester has a soft sheen, the
+ * sun glows through it from behind, the hollows of folds see less sky, and at
+ * night floodlights at the foot of the pole light it from below.
+ */
+function flagMaterial(motion: FlagMotion, floods: Vector3[]): MeshPhysicalMaterial {
+  const material = new MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.58,
+    metalness: 0,
+    side: DoubleSide,
+    sheen: 0.6,
+    sheenRoughness: 0.5,
+    sheenColor: new Color(0.3, 0.3, 0.3),
+    specularIntensity: 0.4,
+  });
+  const flood = floods.map((p) => `vec3( ${f(p.x)}, ${f(p.y)}, ${f(p.z)} )`);
+  const surface = surfaceGlsl(motion);
   patchMaterial(material, 'state-flag-cloth', (shader) => {
     shader.uniforms.flagState = { value: motion.texture };
     shader.uniforms.flagTime = flagUniforms.flagTime;
@@ -293,7 +477,7 @@ uniform float cityLights;
 // reach 0.0833 from its center, 0.1167 toward the fly, and its inner corners 0.0417.
 vec3 flagColor( vec2 uv ) {
 	float aaBand = fwidth( uv.y ) * 0.75 + 1e-5;
-	vec3 c = mix( ${glslColor(0x509e2f)}, ${glslColor(0xef3340)}, smoothstep( 1.0 / 3.0 - aaBand, 1.0 / 3.0 + aaBand, uv.y ) );
+	vec3 c = mix( ${glslColor(GREEN)}, ${glslColor(0xef3340)}, smoothstep( 1.0 / 3.0 - aaBand, 1.0 / 3.0 + aaBand, uv.y ) );
 	c = mix( c, ${glslColor(0x00b5e2)}, smoothstep( 2.0 / 3.0 - aaBand, 2.0 / 3.0 + aaBand, uv.y ) );
 	vec2 p = vec2( ( uv.x - 0.5 ) * 2.0, uv.y - 0.5 );
 	float aa = max( fwidth( p.x ), fwidth( p.y ) ) * 0.75 + 1e-5;

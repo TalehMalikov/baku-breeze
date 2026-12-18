@@ -3,7 +3,7 @@ import { FlagCloth, type FlagClothOptions } from './flagCloth';
 /**
  * Runs the flag's cloth off the main thread. The page sends the time to
  * advance and a buffer; the worker steps the cloth, fills the buffer with the
- * particles and sends it back.
+ * particles and sends it back with the wind's heading.
  */
 interface Message {
   init?: FlagClothOptions;
@@ -27,6 +27,6 @@ scope.onmessage = (e) => {
   if (cloth && msg.buffer) {
     cloth.update(msg.dt ?? 0);
     msg.buffer.set(cloth.out);
-    scope.postMessage({ buffer: msg.buffer }, [msg.buffer.buffer]);
+    scope.postMessage({ buffer: msg.buffer, heading: cloth.heading }, [msg.buffer.buffer]);
   }
 };

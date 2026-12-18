@@ -72,7 +72,7 @@ const STYLES = {
     pitting: 1.2,
     stains: 0.35,
   },
-  /** Big polished paving and cladding slabs of grey-pink granite, as on the State Flag Square. */
+  /** Big polished paving and cladding slabs of grey-pink granite. */
   granite: {
     seed: 37,
     meters: 6,
@@ -85,6 +85,21 @@ const STYLES = {
     tone: 0.07,
     banding: 0,
     pitting: 0.15,
+    stains: 0.04,
+  },
+  /** Pale grey granite slabs in long courses: the State Flag Square's paving, almost white in the sun. */
+  paving: {
+    seed: 61,
+    meters: 6,
+    course: [0.75, 1.05],
+    block: [1.1, 1.7],
+    joint: 0.007,
+    bevel: 0.01,
+    color: [0.73, 0.73, 0.71],
+    jointColor: [0.5, 0.5, 0.49],
+    tone: 0.045,
+    banding: 0,
+    pitting: 0.12,
     stains: 0.04,
   },
   /** Dark grey split-face stone in small rough blocks: the State Flag Square's retaining walls. */

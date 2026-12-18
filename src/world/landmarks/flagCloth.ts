@@ -24,14 +24,26 @@ const MAX_ACCEL = 600; // m/s2: a guard, never reached in normal wind
 
 /** Wind speed, m/s, before gusts: a fresh Baku breeze. */
 const WIND_MEAN = 8.6;
+/**
+ * The wind's heading wanders slowly around its mean (radians in the x/z plane):
+ * swings of up to about 30 degrees over several minutes, never a sudden turn.
+ */
+const DRIFT: [number, number, number][] = [
+  // amplitude (radians), period (seconds), phase
+  [0.34, 530, 1.1],
+  [0.15, 170, 2.3],
+  [0.05, 47, 0.4],
+];
 
 export interface FlagClothOptions {
   length: number;
   height: number;
   /** Particles along the length; the height gets the same spacing. */
   columns: number;
-  /** Heading of the wind in the x/z plane (unit vector it blows toward). */
-  heading: [number, number];
+  /** Mean heading of the wind in the x/z plane: the angle from +x toward +z it blows toward, radians. */
+  heading: number;
+  /** Seconds into the wind's slow wandering to start at (so each visit finds it somewhere else). */
+  windClock?: number;
   /** The pole's radius level with the top of the flag, and how much it grows per meter lower down. */
   poleRadius: number;
   poleTaper: number;
@@ -56,8 +68,11 @@ export class FlagCloth {
   private readonly wa: Float64Array; // share of each correction taken by either end (0 if pinned)
   private readonly wb: Float64Array;
   private readonly tether: Float64Array; // rest distance from each particle to the hoist in its row
-  private readonly ex: [number, number]; // downwind, horizontal
-  private readonly ez: [number, number]; // across the wind, horizontal
+  private readonly ex: [number, number] = [1, 0]; // downwind, horizontal
+  private readonly ez: [number, number] = [0, 1]; // across the wind, horizontal
+  private readonly baseHeading: number;
+  private readonly windClock: number;
+  private angle = 0;
   private readonly poleTop: number;
   private readonly poleTaper: number;
   private readonly gap: number;
@@ -82,8 +97,8 @@ export class FlagCloth {
     this.nrm = new Float64Array(n * 3);
     this.pinned = new Float64Array(this.nv * 3);
     this.tether = new Float64Array(n);
-    this.ex = [o.heading[0], o.heading[1]];
-    this.ez = [-o.heading[1], o.heading[0]];
+    this.baseHeading = o.heading;
+    this.windClock = o.windClock ?? 0;
     this.poleTop = o.poleRadius;
     this.poleTaper = o.poleTaper;
     this.gap = o.gap;
@@ -94,10 +109,10 @@ export class FlagCloth {
 
     const d = this.spacing;
     // Start streaming out downwind, sagging a little toward the fly end.
+    this.aim();
     for (let j = 0; j < this.nv; j++) {
       const y = this.rowY(j);
       const r = this.poleRadius(y) + this.gap;
-      this.pinned.set([this.ex[0] * r, y, this.ex[1] * r], j * 3);
       for (let i = 0; i < this.nu; i++) {
         const k = (j * this.nu + i) * 3;
         const a = r + i * d * Math.cos(0.12);
@@ -156,6 +171,30 @@ export class FlagCloth {
     return this.poleTop - this.poleTaper * Math.min(y, 0);
   }
 
+  /**
+   * Turns the wind to its heading for the current time, and the hoist with it: the halyard
+   * runs on a swivel at the top of the pole, so the whole flag swings around the pole.
+   */
+  private aim(): void {
+    const t = this.time + this.windClock;
+    let a = this.baseHeading;
+    for (const [amp, period, phase] of DRIFT) a += amp * Math.sin((2 * Math.PI * t) / period + phase);
+    this.angle = a;
+    const cx = Math.cos(a);
+    const cz = Math.sin(a);
+    this.ex[0] = cx;
+    this.ex[1] = cz;
+    this.ez[0] = -cz;
+    this.ez[1] = cx;
+    for (let j = 0; j < this.nv; j++) {
+      const y = this.rowY(j);
+      const r = this.poleRadius(y) + this.gap;
+      this.pinned[j * 3] = cx * r;
+      this.pinned[j * 3 + 1] = y;
+      this.pinned[j * 3 + 2] = cz * r;
+    }
+  }
+
   /** Height of a row relative to the top of the flag (row nv - 1 is the top edge). */
   private rowY(j: number): number {
     return -(this.nv - 1 - j) * this.spacing;
@@ -189,6 +228,7 @@ export class FlagCloth {
     const gust = 0.2 * Math.sin(0.19 * t + 0.8 * Math.sin(0.047 * t)) + 0.1 * Math.sin(0.63 * t + 1.3) + 0.06 * Math.sin(1.7 * t + 0.4);
     const lull = 0.5 * Math.max(0, Math.sin((2 * Math.PI * t) / 140 + 2)) ** 6;
     this.speed = WIND_MEAN * (1 + gust - lull);
+    this.aim();
     // Eddies ride downwind a bit slower than the mean wind.
     this.advected += this.speed * 0.8 * DT;
     this.windTables();
@@ -453,6 +493,11 @@ export class FlagCloth {
   /** Current wind speed, m/s (for debugging). */
   get windSpeed(): number {
     return this.speed;
+  }
+
+  /** The heading the wind blows toward right now: radians from +x toward +z. */
+  get heading(): number {
+    return this.angle;
   }
 }
 

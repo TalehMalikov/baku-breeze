@@ -3,6 +3,7 @@ import type { LandmarkData } from '../../data/landmarkData';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
 import { createCityWalls } from './cityWalls';
+import { siteUniforms } from './crescentSite';
 import { createCrystalHall, crystalUniforms } from './crystalHall';
 import { updateFlag } from './flag';
 import { createFlagSquare } from './flagSquare';
@@ -67,4 +68,5 @@ export function updateLandmarks(seconds: number): void {
   crystalUniforms.crystalTime.value = seconds;
   updateFlag(seconds);
   flameUniforms.flameTime.value = seconds;
+  siteUniforms.siteTime.value = seconds;
 }

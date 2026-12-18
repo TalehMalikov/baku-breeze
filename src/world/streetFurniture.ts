@@ -194,6 +194,22 @@ if ( vLit < -0.5 ) {
   return material;
 }
 
+/**
+ * Pools a landmark draws itself, with its own jets (world x/z rings): fountains
+ * whose middle lies inside one are skipped here. Filled in while the city is built.
+ */
+export const landmarkFountains: [number, number][][] = [];
+
+function insideRing(x: number, z: number, ring: [number, number][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 /** Fountain basins (stone rim, water) from OSM outlines or points, with jets of water. */
 function fountains(list: number[][], scale: number, terrain: Terrain): Group {
   const group = new Group();
@@ -216,6 +232,7 @@ function fountains(list: number[][], scale: number, terrain: Terrain): Group {
     if (ShapeUtils.isClockWise(ring)) ring.reverse();
     const cx = ring.reduce((s, p) => s + p.x, 0) / ring.length;
     const cz = ring.reduce((s, p) => s + p.y, 0) / ring.length;
+    if (landmarkFountains.some((r) => insideRing(cx, cz, r))) continue;
     const ground = Math.min(...ring.map((p) => terrain.heightAt(p.x, p.y)));
     const rimTop = ground + 0.5;
     // Rim: an outer wall, a flat top 0.35 m wide, and an inner wall down to the water.

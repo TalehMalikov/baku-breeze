@@ -2,7 +2,7 @@
  * Turns the raw downloads in data/raw/ into public/data/area-a.json (vector
  * data), public/data/props-a.json (trees and street furniture),
  * public/data/busStops.json (bus stops), public/data/landmarks-a.json
- * (landmark footprints) and
+ * (landmark footprints), public/data/crescent.json (the Crescent Development) and
  * public/data/terrain-a.bin (heightfield).
  * Run on its own with `npm run data:process`.
  */
@@ -21,6 +21,7 @@ import { infillOldCity } from './infill.ts';
 import { classifyBuildings } from './styles.ts';
 import { processProps } from './props.ts';
 import { processBusStops } from './busStops.ts';
+import { processCrescent } from './crescent.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
 
@@ -353,6 +354,12 @@ export async function processAll(): Promise<void> {
     console.log(`- wrote ${landmarksFile} (${(landmarksJson.length / 1024).toFixed(0)} KB)`);
   } else {
     console.warn('- no data/raw/landmarks.json; run npm run data:fetch to build the landmarks');
+  }
+  if (existsSync(propsRaw)) {
+    const crescentFile = join(OUT_DIR, 'crescent.json');
+    const crescentJson = JSON.stringify(processCrescent(features, JSON.parse(await readFile(propsRaw, 'utf8')) as OverpassResult));
+    await writeFile(crescentFile, crescentJson);
+    console.log(`- wrote ${crescentFile} (${(crescentJson.length / 1024).toFixed(0)} KB)`);
   }
 
   if (!existsSync(join(RAW_DIR, 'terrain'))) {

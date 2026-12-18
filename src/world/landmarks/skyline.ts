@@ -3,14 +3,18 @@ import type { LandmarkData } from '../../data/landmarkData';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
+import { mirrorSurroundings } from './crescentGlass';
 import { createCrescentHotel } from './crescentHotel';
+import { createCrescentPlace } from './crescentPlace';
+import { createCrescentSite } from './crescentSite';
 import { toV2 } from './meshBuilder';
 import { chaikin, ellipseRing, glassMaterial, orientedBox, sculptedTower } from './towerKit';
 
 /**
  * The newer skyline east of the center: Crescent City, the two Port Baku
- * Towers and the Crescent Hotel (see crescentHotel.ts). Shapes follow the
- * OSM footprints and published heights (see CREDITS.md).
+ * Towers and the Crescent Hotel (see crescentHotel.ts), with the Crescent Mall,
+ * the City Tower and the plaza between them (crescentPlace.ts, crescentSite.ts).
+ * Shapes follow the OSM footprints and published heights (see CREDITS.md).
  */
 export function createSkyline(data: LandmarkData, terrain: Terrain): { group: Group; footprints: Footprint[] } {
   const group = new Group();
@@ -20,6 +24,8 @@ export function createSkyline(data: LandmarkData, terrain: Terrain): { group: Gr
   // sheets reflecting the sky and the bay, not as grids.
   const portGlass = glassMaterial({ tint: 0x7aa6cf, floor: 3.9, occupancy: 0.32, warmth: 0.2, frame: [0.16, 0.2, 0.25], seamless: 0.8 });
   const cityGlass = glassMaterial({ tint: 0x87a0b4, floor: 4.0, occupancy: 0.3, warmth: 0.55, frame: [0.4, 0.44, 0.48], seamless: 0.45 });
+  // Crescent City stands by the sea, to its south: its glass mirrors the bay and the plaza, not only the sky.
+  mirrorSurroundings(cityGlass, 'crescent-city', [-0.16, 0.99], 4.0);
 
   for (const s of data.sculpted) {
     const ring = toV2(s.ring);
@@ -72,6 +78,11 @@ export function createSkyline(data: LandmarkData, terrain: Terrain): { group: Gr
   const hotel = createCrescentHotel(data.crescentHotel, terrain);
   group.add(hotel.group);
   footprints.push(...hotel.footprints);
+  if (data.crescent) {
+    const place = createCrescentPlace(data.crescent, terrain);
+    group.add(place.group, createCrescentSite(data.crescent, hotel.podium, hotel.deckY, terrain).group);
+    footprints.push(...place.footprints);
+  }
   return { group, footprints };
 }
 

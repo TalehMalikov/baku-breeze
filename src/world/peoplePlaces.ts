@@ -34,7 +34,7 @@ const MAPPED_WALKS = new Set(['footway', 'pedestrian', 'path', 'cycleway']);
 const HOTSPOTS: [number, number, number, number, number][] = [
   [-45, -520, 140, 8, 7], // Fountain Square
   [110, -700, 230, 5, 4], // Nizami (Torgovaya) Street
-  [5, 15, 80, 8, 6], // the square by the Maiden Tower
+  [30, 15, 95, 12, 8], // the square by the Maiden Tower
   [-170, -90, 260, 2, 2.2], // the Old City's lanes
   [-77, -300, 55, 4, 2.5], // the Double Gates
   [-249, -250, 45, 1.5, 1], // the gates in the north wall
@@ -516,7 +516,6 @@ function laneCheck(lane: Lane, obstacles: Obstacles, onLand: (x: number, z: numb
  * across side streets where they meet.
  */
 function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number, z: number) => boolean): Walkways {
-  const TN = performance.now();
   const network = buildNetwork(data, new Set(Object.keys(PATHS)), false);
   const lanes = network.lanes;
   const classOf = lanes.map((l) => data.roadClasses[l.cls]);
@@ -531,13 +530,7 @@ function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number,
 
   // Synthesized sidewalks: both directions of each run, then the links between them.
   const first = lanes.length;
-  const TA = performance.now();
-  const R1 = sidewalkRuns(data, obstacles);
-  const R2 = promenadeRuns(obstacles);
-  const R3 = plazaRuns(data, obstacles);
-  console.log('PEOPLE-RUNS', R1.length, R2.length, R3.length, promenadeFurniture().length, promenadeFurniture().filter((i) => i.kind === 'ringBin' || i.kind === 'barrel').length);
-  const runs = [...R1, ...R2, ...R3];
-  console.log('PEOPLE-NET', (TA - TN).toFixed(1), (performance.now() - TA).toFixed(1), runs.length);
+  const runs = [...sidewalkRuns(data, obstacles), ...promenadeRuns(obstacles), ...plazaRuns(data, obstacles)];
   const spreads: number[] = [];
   const weights: number[] = [];
   for (const run of runs) {
@@ -827,12 +820,8 @@ export function buildPlaces(
   onLand: (x: number, z: number) => boolean,
   sources: PeopleSources,
 ): Places {
-  const T0 = performance.now();
   const obstacles = new Obstacles(data, terrain, sources.props ?? null, sources.landmarks ?? null);
-  const T1 = performance.now();
   const walkways = buildWalkways(data, obstacles, onLand);
-  const T2 = performance.now();
   const spots = buildSpots(terrain, walkways, obstacles, sources);
-  console.log('PEOPLE-PHASES', (T1 - T0).toFixed(1), (T2 - T1).toFixed(1), (performance.now() - T2).toFixed(1));
   return { walkways, spots };
 }

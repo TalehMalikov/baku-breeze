@@ -9,7 +9,7 @@ import { activity, buildPlaces, nightness, rng, type PeopleSources, type Seat, t
 import type { Terrain } from './terrain';
 
 /** People walking (in parties of one to three) and people staying put (on benches, at the balustrade, in groups). */
-const WALKING = Math.round(QUALITY.people * 0.8);
+const WALKING = Math.round(QUALITY.people * 0.9);
 const STAYING = Math.round(QUALITY.people * 0.3);
 const PARTY = 3;
 const SLOTS = Math.round(WALKING / 1.55); // parties average about 1.55 people
@@ -284,14 +284,12 @@ export class Pedestrians {
     private readonly terrain: Terrain,
     sources: PeopleSources = {},
   ) {
-    const t0 = performance.now();
     const onLand = landTest(data);
     const places = buildPlaces(data, terrain, (x, z) => terrain.heightAt(x, z) > 2 || onLand(x, z), sources);
     this.ways = places.walkways;
     this.lanes = this.ways.lanes;
     this.spots = places.spots;
     this.spotGrid = new SpotGrid(this.spots);
-    console.log('PEOPLE-TIMING', (performance.now() - t0).toFixed(1), 'ms lanes', this.lanes.length, 'spots', this.spots.length, 'seats', this.spots.reduce((n, s) => n + s.seats.length, 0));
     // How strongly walkers pick each lane at a junction: crossings count as the sidewalk they lead to.
     const { day, night } = this.ways;
     this.passDay = Float32Array.from(this.lanes, (l, i) => (day[i] > 0 ? day[i] : l.next.length ? day[l.next[0]] : 0) + 0.02);

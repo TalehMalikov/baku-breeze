@@ -478,6 +478,9 @@ function keygubad(pb: PalaceBuilders, ring: Ring, terrain: Terrain, footprints: 
   }
 }
 
+/** The city's crowns came out about 15% larger after the tree rework; this keeps the palace's trees at their earlier size. */
+const CROWN_REWORK = 0.87;
+
 /** Instanced trees from the city's crowns (cypresses, olives, a plane tree) standing at the palace. */
 function palaceTrees(trees: [number, number, TreeSpecies, number][], terrain: Terrain): Object3D[] {
   const out: Object3D[] = [];
@@ -497,8 +500,8 @@ function palaceTrees(trees: [number, number, TreeSpecies, number][], terrain: Te
       const r = hash(x * 1.3 + z * 7.1);
       q.setFromAxisAngle(up, r * Math.PI * 2);
       // Tall cypresses grow up, not out.
-      const w = sp === 'cypress' ? Math.min(s, 1 + (s - 1) * 0.3) : s;
-      m.compose(pos.set(x, terrain.heightAt(x, z) - 0.15, z), q, scale.set(w, s * (0.95 + 0.1 * r), w));
+      const w = (sp === 'cypress' ? Math.min(s, 1 + (s - 1) * 0.3) : s) * CROWN_REWORK;
+      m.compose(pos.set(x, terrain.heightAt(x, z) - 0.15, z), q, scale.set(w, s * CROWN_REWORK * (0.95 + 0.1 * r), w));
       leaves.setMatrixAt(i, m);
       wood.setMatrixAt(i, m);
       color.setRGB(0.9 + 0.2 * r, 0.92 + 0.16 * ((r * 3.7) % 1), 0.88 + 0.16 * ((r * 5.3) % 1));

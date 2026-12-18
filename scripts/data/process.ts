@@ -20,6 +20,7 @@ import { OLD_CITY_ID, processLandmarks } from './landmarks.ts';
 import { infillOldCity } from './infill.ts';
 import { classifyBuildings } from './styles.ts';
 import { processProps } from './props.ts';
+import { landmarkKeepOut } from './trees.ts';
 import { processBusStops } from './busStops.ts';
 import { processCrescent } from './crescent.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
@@ -322,7 +323,7 @@ export async function processAll(): Promise<void> {
   const propsRaw = join(RAW_DIR, 'props-a.json');
   if (existsSync(propsRaw)) {
     const extraProps = (JSON.parse(await readFile(propsRaw, 'utf8')) as OverpassResult).elements;
-    const props = processProps(features.elements, extraProps, raw, land, oldCity, roads, roadClasses);
+    const props = processProps(features.elements, extraProps, raw, land, oldCity, roads, roadClasses, landmarks ? landmarkKeepOut(landmarks) : []);
     const propsFile = join(OUT_DIR, 'props-a.json');
     const propsJson = JSON.stringify(props);
     await writeFile(propsFile, propsJson);

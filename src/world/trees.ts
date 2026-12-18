@@ -13,15 +13,37 @@ import {
   type Camera,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { TREE_SPECIES, type PropsData, type TreeSpecies } from '../data/propsData';
+import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies } from '../data/propsData';
 import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
+import { QUALITY } from '../render/quality';
 import type { Terrain } from './terrain';
-import { CROWNS, leafGeometry, leafMaterial, woodGeometry, woodMaterial } from './treeCrowns';
+import { bedGeometry, bedMaterial } from './treeBeds';
+import { CROWNS, crownFit, leafGeometry, leafMaterial, woodGeometry, woodMaterial } from './treeCrowns';
 
 const CHUNK = 250; // meters; trees are instanced per chunk so off-screen chunks get culled
-const NEAR = 170; // meters from the camera to a chunk's edge within which trees get the detailed mesh (branches and leaf cards)
-const FAR = 2200; // beyond this, trees are lost in the haze and not drawn at all
+/** Meters from the camera to a chunk's edge within which trees get the detailed mesh (trunk, limbs and leaf cards). */
+const NEAR = QUALITY.low ? 130 : 170;
+/** Beyond this, trees are lost in the haze and not drawn at all. */
+const FAR = QUALITY.low ? 1700 : 2200;
+/** Bushes are small: beyond this they aren't drawn either. */
+const SHRUB_FAR = QUALITY.low ? 350 : 650;
+
+/**
+ * A tree to plant at a spot: the species, where (world meters), its size
+ * relative to the species' usual (TREE_SIZE), the ground height if it isn't
+ * the terrain's (a courtyard, a terrace), and what it stands in.
+ */
+export interface TreeSpot {
+  species: TreeSpecies;
+  x: number;
+  z: number;
+  scale?: number;
+  y?: number;
+  bed?: TreeBed;
+  /** The bed's turn about +Y in radians (it lines up with the street). */
+  bedTurn?: number;
+}
 
 /** One crown blob: center and radii, before the instance's scale. */
 interface Blob {
@@ -41,17 +63,12 @@ interface SpeciesShape {
 
 /**
  * The far level of detail: one lumpy crown on a stub of trunk, shared by all
- * species. Each instance's scale and color turn it into a broad plane tree, a
- * tall pine, a narrow cypress or a small olive: [crown bottom, crown height,
- * crown radius] in meters for an average tree.
+ * species but the palm. Each instance's scale and color turn it into a broad
+ * plane tree, a tall pine, a narrow cypress, a small olive or a bush, fitted
+ * to the near model's crown (crownFit).
  */
 const FAR_SHAPE: SpeciesShape = { trunk: { height: 0.5, radius: 0.03 }, blobs: [{ x: 0, y: 1, z: 0, r: 0.5 }], leaf: '#4f6b2a', bark: '#5a4a3a' };
-const FAR_FIT: Record<TreeSpecies, [number, number, number]> = {
-  broadleaf: [2.9, 5.5, 3.4],
-  pine: [3.1, 7.0, 2.5],
-  cypress: [0.8, 7.7, 1.05],
-  olive: [1.3, 2.8, 1.85],
-};
+const FAR_FIT = Object.fromEntries(TREE_SPECIES.map((sp) => [sp, crownFit(CROWNS[sp])])) as Record<TreeSpecies, [number, number, number]>;
 
 function hash3(x: number, y: number, z: number): number {
   let h = Math.imul(Math.floor(x) * 73856093 ^ Math.floor(y) * 19349663 ^ Math.floor(z) * 83492791, 0x27d4eb2d);
@@ -95,7 +112,7 @@ function colored(g: BufferGeometry, color: (p: Vector3) => Color): BufferGeometr
  * outward from the crown's middle, so light wraps around the tree as a whole;
  * the crown darkens toward its underside and core (self-shading).
  */
-function treeGeometry(shape: SpeciesShape, detail: 0 | 1): BufferGeometry {
+function treeGeometry(shape: SpeciesShape): BufferGeometry {
   const { trunk, blobs } = shape;
   const bark = new Color(shape.bark);
   const leaf = new Color(shape.leaf);
@@ -104,26 +121,25 @@ function treeGeometry(shape: SpeciesShape, detail: 0 | 1): BufferGeometry {
   const center = new Vector3(0, (top + bottom) / 2, 0);
   const parts: BufferGeometry[] = [];
 
-  const trunkGeo = new CylinderGeometry(trunk.radius * 0.7, trunk.radius, trunk.height + 0.6, detail ? 7 : 4, 1, true);
+  const trunkGeo = new CylinderGeometry(trunk.radius * 0.7, trunk.radius, trunk.height + 0.6, 4, 1, true);
   trunkGeo.translate(0, (trunk.height + 0.6) / 2 - 0.3, 0);
   parts.push(colored(trunkGeo.toNonIndexed(), () => bark));
 
-  const blobList = detail ? blobs : blobs.slice(0, Math.max(1, Math.ceil(blobs.length / 3)));
-  blobList.forEach((b, k) => {
-    const g = new IcosahedronGeometry(1, detail);
+  blobs.forEach((b, k) => {
+    const g = new IcosahedronGeometry(1, 0);
     const pos = g.getAttribute('position');
     const nrm = g.getAttribute('normal');
     const p = new Vector3();
     const n = new Vector3();
-    // In the far version, a few big blobs stand in for the whole crown.
-    const grow = detail ? 1 : 1 + 0.35 * (blobs.length - blobList.length) ** 0.5 * 0.5;
     for (let i = 0; i < pos.count; i++) {
       p.fromBufferAttribute(pos, i);
       const bump = 1 + 0.22 * (noise3(p.x * 1.8 + k * 7, p.y * 1.8, p.z * 1.8) - 0.5) * 2;
-      p.set(p.x * b.r * bump * grow, p.y * (b.ry ?? b.r) * bump * grow, p.z * b.r * bump * grow);
+      p.set(p.x * b.r * bump, p.y * (b.ry ?? b.r) * bump, p.z * b.r * bump);
       p.add(new Vector3(b.x, b.y, b.z));
       pos.setXYZ(i, p.x, p.y, p.z);
-      n.copy(p).sub(center).normalize().lerp(new Vector3().fromBufferAttribute(nrm, i), 0.35).normalize();
+      n.copy(p).sub(center);
+      if (n.lengthSq() < 1e-8) n.set(0, 1, 0);
+      n.normalize().lerp(new Vector3().fromBufferAttribute(nrm, i), 0.35).normalize();
       nrm.setXYZ(i, n.x, n.y, n.z);
     }
     parts.push(
@@ -140,12 +156,33 @@ function treeGeometry(shape: SpeciesShape, detail: 0 | 1): BufferGeometry {
   return mergeVertices(merged);
 }
 
+/** The far palm: a bare trunk under a flat, spiky head, fitted to the near palm. */
+function farPalmGeometry(): BufferGeometry {
+  const spec = CROWNS.palm;
+  const h = spec.trunk.height;
+  const trunk = new CylinderGeometry(spec.trunk.radius * 0.8, spec.trunk.radius, h + 0.3, 4, 1, true).translate(0, (h + 0.3) / 2 - 0.3, 0);
+  const bark = new Color(spec.bark);
+  const head = new IcosahedronGeometry(1, 0);
+  const leaf = new Color(spec.leaf);
+  const pos = head.getAttribute('position');
+  const reach = spec.palm!.length;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    // Fronds reach out and droop at the rim.
+    pos.setXYZ(i, pos.getX(i) * reach, h + 0.2 + y * 0.9 - (1 - Math.abs(y)) * 0.5, pos.getZ(i) * reach);
+  }
+  head.computeVertexNormals();
+  const merged = mergeGeometries([colored(trunk.toNonIndexed(), () => bark), colored(head, (p) => leaf.clone().multiplyScalar(0.7 + 0.3 * Math.min(Math.max(p.y - h, 0), 1)))]);
+  if (!merged) throw new Error('Could not merge the far palm');
+  return merged;
+}
+
 /**
- * Foliage shading: leaf clumps from world-space noise (as bump and color
- * variation), and ragged crown edges cut where the surface turns away from
- * the eye, so crowns read as leaves rather than smooth blobs.
+ * Foliage shading for the far trees: leaf clumps from world-space noise (as
+ * bump and color variation), and ragged crown edges cut where the surface
+ * turns away from the eye, so crowns read as leaves rather than smooth blobs.
  */
-function foliageMaterial(): MeshStandardMaterial {
+function crownMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   patchMaterial(material, 'foliage', (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -201,7 +238,8 @@ if ( vLeafy > 0.5 ) {
 	vec3 r1 = cross( sy, normal );
 	vec3 r2 = cross( normal, sx );
 	float det = dot( sx, r1 );
-	normal = normalize( abs( det ) * normal - sign( det ) * ( dh.x * r1 + dh.y * r2 ) );
+	vec3 bumped = abs( det ) * normal - sign( det ) * ( dh.x * r1 + dh.y * r2 );
+	normal = dot( bumped, bumped ) > 1e-20 ? normalize( bumped ) : normal;
 }`,
       );
   });
@@ -213,38 +251,102 @@ interface Chunk {
   cx: number;
   cz: number;
   near: InstancedMesh[];
-  far: InstancedMesh | null;
+  far: InstancedMesh[];
+  farShrubs: InstancedMesh | null;
 }
 
 const chunks: Chunk[] = [];
+
+/** Geometries and materials shared by every chunk, made on first use. */
+let kit: {
+  crown: MeshStandardMaterial;
+  leaves: MeshStandardMaterial;
+  wood: MeshStandardMaterial;
+  beds: MeshStandardMaterial;
+  nearLeaves: BufferGeometry[];
+  nearWood: BufferGeometry[];
+  bedGeometries: Map<TreeBed, BufferGeometry>;
+  far: BufferGeometry;
+  farPalm: BufferGeometry;
+  farTint: Color[];
+} | null = null;
+
+function getKit(): NonNullable<typeof kit> {
+  if (kit) return kit;
+  const farLeaf = new Color(FAR_SHAPE.leaf);
+  kit = {
+    crown: crownMaterial(),
+    leaves: leafMaterial(),
+    wood: woodMaterial(),
+    beds: bedMaterial(),
+    nearLeaves: TREE_SPECIES.map((sp, k) => leafGeometry(CROWNS[sp], 11 + k)),
+    nearWood: TREE_SPECIES.map((sp, k) => woodGeometry(CROWNS[sp], 31 + k)),
+    bedGeometries: new Map(TREE_BEDS.filter((b) => b !== 'ground').map((b) => [b, bedGeometry(b)])),
+    far: treeGeometry(FAR_SHAPE),
+    farPalm: farPalmGeometry(),
+    // Per-species color multipliers that turn the far crown's green into each species' own.
+    farTint: TREE_SPECIES.map((sp) => {
+      const c = new Color(CROWNS[sp].leaf);
+      // A single blob is lit all round, so it reads lighter than a clump of them: darken it to match.
+      return new Color(c.r / farLeaf.r, c.g / farLeaf.g, c.b / farLeaf.b).multiplyScalar(sp === 'palm' ? 0.9 : 0.78);
+    }),
+  };
+  return kit;
+}
+
+let planted: { group: Group; terrain: Terrain } | null = null;
+const waiting: TreeSpot[] = [];
+
+/**
+ * Plants extra trees (a landmark's garden, say) with the same models and
+ * levels of detail as the city's. Before the city's trees are made, the spots
+ * wait and go in with them; after, they get chunks of their own.
+ */
+export function plantTrees(spots: readonly TreeSpot[]): void {
+  if (planted) buildChunks(spots, planted.group, planted.terrain);
+  else waiting.push(...spots);
+}
+
+/** The processed props' trees as spots. */
+function propsSpots(props: PropsData): TreeSpot[] {
+  const s = 1 / props.precision;
+  const t = props.trees;
+  const beds = props.treeBeds ?? '';
+  const spots: TreeSpot[] = [];
+  for (let i = 0, k = 0; i < t.length; i += 4, k++) {
+    // One base-36 digit per tree: the bed times 9, plus its turn in 10 degree steps.
+    const code = beds ? Number.parseInt(beds[k], 36) : 0;
+    spots.push({
+      species: TREE_SPECIES[t[i + 2]] ?? 'broadleaf',
+      x: t[i] * s,
+      z: t[i + 1] * s,
+      scale: t[i + 3] / 100,
+      bed: TREE_BEDS[Math.floor(code / 9)] ?? 'ground',
+      bedTurn: ((code % 9) * 10 * Math.PI) / 180,
+    });
+  }
+  return spots;
+}
 
 /** Instanced trees from the processed props, grouped by chunk, species and level of detail. */
 export function createTrees(props: PropsData, terrain: Terrain): Group {
   const group = new Group();
   group.name = 'trees';
-  const s = 1 / props.precision;
-  const material = foliageMaterial();
-  const leaves = leafMaterial();
-  const wood = woodMaterial();
-  const nearLeaves = TREE_SPECIES.map((sp, k) => leafGeometry(CROWNS[sp], 11 + k));
-  const nearWood = TREE_SPECIES.map((sp, k) => woodGeometry(CROWNS[sp], 31 + k));
-  const farGeometry = treeGeometry(FAR_SHAPE, 0);
-  const farLeaf = new Color(FAR_SHAPE.leaf);
-  // Per-species color multipliers that turn the far crown's green into each species' own.
-  const farTint = TREE_SPECIES.map((sp) => {
-    const c = new Color(CROWNS[sp].leaf);
-    // A single blob is lit all round, so it reads lighter than a clump of them: darken it to match.
-    return new Color(c.r / farLeaf.r, c.g / farLeaf.g, c.b / farLeaf.b).multiplyScalar(0.78);
-  });
+  buildChunks([...propsSpots(props), ...waiting], group, terrain);
+  waiting.length = 0;
+  planted = { group, terrain };
+  return group;
+}
 
-  // Bucket trees by chunk and species.
-  const buckets = new Map<string, number[][]>();
-  const t = props.trees;
-  for (let i = 0; i < t.length; i += 4) {
-    const key = `${Math.floor((t[i] * s) / CHUNK)},${Math.floor((t[i + 1] * s) / CHUNK)}`;
+function buildChunks(spots: readonly TreeSpot[], group: Group, terrain: Terrain): void {
+  const k = getKit();
+  // Bucket trees by chunk.
+  const buckets = new Map<string, TreeSpot[]>();
+  for (const spot of spots) {
+    const key = `${Math.floor(spot.x / CHUNK)},${Math.floor(spot.z / CHUNK)}`;
     let b = buckets.get(key);
-    if (!b) buckets.set(key, (b = TREE_SPECIES.map(() => [])));
-    b[t[i + 2]].push(i);
+    if (!b) buckets.set(key, (b = []));
+    b.push(spot);
   }
 
   const m = new Matrix4();
@@ -253,55 +355,93 @@ export function createTrees(props: PropsData, terrain: Terrain): Group {
   const pos = new Vector3();
   const scale = new Vector3();
   const color = new Color();
-  for (const [key, perSpecies] of buckets) {
+  for (const [key, list] of buckets) {
     const [gx, gz] = key.split(',').map(Number);
-    const chunk: Chunk = { cx: (gx + 0.5) * CHUNK, cz: (gz + 0.5) * CHUNK, near: [], far: null };
-    const total = perSpecies.reduce((a, l) => a + l.length, 0);
-    const far = new InstancedMesh(farGeometry, material, total);
+    const chunk: Chunk = { cx: (gx + 0.5) * CHUNK, cz: (gz + 0.5) * CHUNK, near: [], far: [], farShrubs: null };
+    const bySpecies = TREE_SPECIES.map((sp) => list.filter((t) => t.species === sp));
+    const farCount = list.filter((t) => t.species !== 'shrub' && t.species !== 'palm').length;
+    const far = farCount ? new InstancedMesh(k.far, k.crown, farCount) : null;
+    const farShrubs = bySpecies[TREE_SPECIES.indexOf('shrub')].length ? new InstancedMesh(k.far, k.crown, bySpecies[TREE_SPECIES.indexOf('shrub')].length) : null;
+    const farPalms = bySpecies[TREE_SPECIES.indexOf('palm')].length ? new InstancedMesh(k.farPalm, k.crown, bySpecies[TREE_SPECIES.indexOf('palm')].length) : null;
     let f = 0;
-    perSpecies.forEach((list, sp) => {
-      if (!list.length) return;
-      const near = new InstancedMesh(nearLeaves[sp], leaves, list.length);
-      const trunks = new InstancedMesh(nearWood[sp], wood, list.length);
-      const [bottom, height, radius] = FAR_FIT[TREE_SPECIES[sp]];
-      list.forEach((i, k) => {
-        const x = t[i] * s;
-        const z = t[i + 1] * s;
-        const sc = t[i + 3] / 100;
+    bySpecies.forEach((trees, si) => {
+      if (!trees.length) return;
+      const sp = TREE_SPECIES[si];
+      const leaves = new InstancedMesh(k.nearLeaves[si], k.leaves, trees.length);
+      const wood = new InstancedMesh(k.nearWood[si], k.wood, trees.length);
+      const [bottom, height, radius] = FAR_FIT[sp];
+      trees.forEach((t, j) => {
+        const { x, z } = t;
+        const sc = t.scale ?? 1;
         const r = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
         const stretch = 0.9 + 0.2 * ((r * 7.3) % 1);
-        const ground = terrain.heightAt(x, z) - 0.15;
+        // A little wider one way than the other, so no two crowns match.
+        const sx = sc * (0.92 + 0.16 * ((r * 11.7) % 1));
+        const sz = sc * (0.92 + 0.16 * ((r * 13.9) % 1));
+        const ground = (t.y ?? terrain.heightAt(x, z)) - 0.15;
         q.setFromAxisAngle(up, r * Math.PI * 2);
-        m.compose(pos.set(x, ground, z), q, scale.set(sc, sc * stretch, sc));
-        near.setMatrixAt(k, m);
-        trunks.setMatrixAt(k, m);
-        // The far crown spans 0.5..1.5 in its own units: fit it to the species' crown.
-        const sy = height * sc * stretch;
-        m.compose(pos.set(x, ground + bottom * sc * stretch - 0.5 * sy, z), q, scale.set(radius * 2 * sc, sy, radius * 2 * sc));
-        far.setMatrixAt(f, m);
+        m.compose(pos.set(x, ground, z), q, scale.set(sx, sc * stretch, sz));
+        leaves.setMatrixAt(j, m);
+        wood.setMatrixAt(j, m);
         // Each tree a slightly different green.
         color.setRGB(0.88 + 0.24 * ((r * 3.7) % 1), 0.9 + 0.2 * ((r * 5.1) % 1), 0.85 + 0.2 * ((r * 2.3) % 1));
-        near.setColorAt(k, color);
-        trunks.setColorAt(k, color);
-        far.setColorAt(f++, color.multiply(farTint[sp]));
+        leaves.setColorAt(j, color);
+        wood.setColorAt(j, color);
+        color.multiply(k.farTint[si]);
+        if (sp === 'palm') {
+          farPalms!.setMatrixAt(j, m);
+          farPalms!.setColorAt(j, color);
+          return;
+        }
+        // The far crown spans 0.5..1.5 in its own units: fit it to the species' crown.
+        const sy = height * sc * stretch;
+        m.compose(pos.set(x, ground + bottom * sc * stretch - 0.5 * sy, z), q, scale.set((radius * 2 * sx), sy, radius * 2 * sz));
+        if (sp === 'shrub') {
+          farShrubs!.setMatrixAt(j, m);
+          farShrubs!.setColorAt(j, color);
+        } else {
+          far!.setMatrixAt(f, m);
+          far!.setColorAt(f++, color);
+        }
       });
-      for (const mesh of [near, trunks]) {
+      for (const mesh of [leaves, wood]) {
         mesh.computeBoundingSphere();
         mesh.receiveShadow = mesh.castShadow = true;
         group.add(mesh);
         chunk.near.push(mesh);
       }
-      near.name = `trees-${key}-${TREE_SPECIES[sp]}`;
-      trunks.name = `trunks-${key}-${TREE_SPECIES[sp]}`;
+      leaves.name = `trees-${key}-${sp}`;
+      wood.name = `trunks-${key}-${sp}`;
     });
-    far.computeBoundingSphere();
-    far.receiveShadow = far.castShadow = true;
-    far.name = `trees-far-${key}`;
-    group.add(far);
-    chunk.far = far;
+    // What the street trees stand in.
+    for (const [bed, geometry] of k.bedGeometries) {
+      const inBed = list.filter((t) => t.bed === bed);
+      if (!inBed.length) continue;
+      const mesh = new InstancedMesh(geometry, k.beds, inBed.length);
+      inBed.forEach((t, j) => {
+        q.setFromAxisAngle(up, t.bedTurn ?? 0);
+        m.compose(pos.set(t.x, t.y ?? terrain.heightAt(t.x, t.z), t.z), q, scale.set(1, 1, 1));
+        mesh.setMatrixAt(j, m);
+      });
+      mesh.computeBoundingSphere();
+      mesh.receiveShadow = true;
+      mesh.name = `tree-beds-${key}-${bed}`;
+      group.add(mesh);
+      chunk.near.push(mesh);
+    }
+    for (const mesh of [far, farPalms, farShrubs]) {
+      if (!mesh) continue;
+      mesh.computeBoundingSphere();
+      mesh.receiveShadow = mesh.castShadow = true;
+      group.add(mesh);
+      if (mesh !== farShrubs) chunk.far.push(mesh);
+    }
+    if (far) far.name = `trees-far-${key}`;
+    if (farPalms) farPalms.name = `palms-far-${key}`;
+    if (farShrubs) farShrubs.name = `shrubs-far-${key}`;
+    chunk.farShrubs = farShrubs;
     chunks.push(chunk);
   }
-  return group;
 }
 
 /** Shows detailed trees near the camera, simple ones beyond, and none in the far haze. */
@@ -315,6 +455,10 @@ export function updateTrees(camera: Camera, altitude: number): void {
     const near = d < NEAR;
     const far = !near && d < FAR;
     for (const mesh of c.near) mesh.visible = near;
-    if (c.far) c.far.visible = far;
+    for (const mesh of c.far) mesh.visible = far;
+    if (c.farShrubs) c.farShrubs.visible = far && d < SHRUB_FAR;
   }
 }
+
+// Handy in the browser console while developing: plant trees to compare species side by side.
+if (import.meta.env.DEV) Object.assign(window, { plantTrees });

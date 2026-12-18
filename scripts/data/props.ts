@@ -1,11 +1,7 @@
 /**
  * Trees and street furniture for public/data/props-a.json.
  *
- * OSM maps only a few hundred of Baku's trees, so most are placed here:
- * - every mapped tree and tree row;
- * - scattered through parks, gardens and woods, on a jittered grid, clear of
- *   paths, buildings and each other;
- * - along the town's streets on both sides, just past the curb.
+ * - trees: mapped ones, park alleys and groves, lawns and street trees (see trees.ts);
  * - street lamps along streets and park paths (OSM maps none here);
  * - benches along park paths, plus the few OSM maps.
  * Fountains come straight from OSM.
@@ -13,15 +9,14 @@
  * All randomness is seeded, so the output is the same on every run.
  */
 import type { Road } from '../../src/data/cityData.ts';
-import type { PropsData, TreeSpecies } from '../../src/data/propsData.ts';
-import { TREE_SPECIES } from '../../src/data/propsData.ts';
+import type { PropsData } from '../../src/data/propsData.ts';
 import type { BuildingOut } from './buildings.ts';
 import { pointInRing, type Pt } from './geometry.ts';
-import { elementPolygons, toPts, type OsmElement, type PolyPts } from './osm.ts';
+import { elementPolygons, type OsmElement, type PolyPts } from './osm.ts';
 import { bboxToWorld, CITY_AREAS, project } from '../../src/data/geo.ts';
 import { CORE, CORE_RADIUS } from './styles.ts';
-
-const CELL = 24; // meters, spatial index cell
+import { Grid, inPoly, ringDist, rng, segDist } from './spatial.ts';
+import { along, placeTrees, type KeepOut } from './trees.ts';
 /** The city's boxes in world x/z; street trees and lamps go inside them (with a margin). */
 const CITY_RECTS = CITY_AREAS.map(bboxToWorld);
 const TOWN_MARGIN = 150;
@@ -31,25 +26,12 @@ const SHORE_RADIUS = 3200;
 const SHORE_LAMP_SPACING = 24;
 const SHORE_LAMP_SETBACK = 1.3; // meters inland of the shore, clear of the railing
 
-/** Scatter spacing in meters by green area type. */
-const SCATTER: Record<string, number> = {
-  'leisure=park': 10,
-  'leisure=garden': 8,
-  'landuse=forest': 8.5,
-  'natural=wood': 8.5,
-  'landuse=cemetery': 9,
-  'landuse=village_green': 11,
-  'landuse=recreation_ground': 12,
-};
-
 /** Street lamp spacing in meters by road class. */
 const LAMPS: Record<string, number> = {
   motorway: 36, trunk: 32, primary: 30, secondary: 30, tertiary: 28, residential: 30, unclassified: 30, living_street: 24,
   motorway_link: 32, trunk_link: 30, primary_link: 30, secondary_link: 30, tertiary_link: 28,
   pedestrian: 18, footway: 22, path: 26,
 };
-
-const STREET_CLASSES = new Set(['primary', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'pedestrian']);
 
 /**
  * The roads as they are drawn, in [x, north] meters: the stored line moved
@@ -76,59 +58,6 @@ function drawnRoads(stored: Road[], classes: string[]): { cls: string; pts: Pt[]
   });
 }
 
-function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** A uniform grid over items with bounding boxes, for nearby lookups. */
-class Grid<T> {
-  private readonly cells = new Map<string, T[]>();
-  add(item: T, minX: number, minY: number, maxX: number, maxY: number): void {
-    for (let gx = Math.floor(minX / CELL); gx <= Math.floor(maxX / CELL); gx++) {
-      for (let gy = Math.floor(minY / CELL); gy <= Math.floor(maxY / CELL); gy++) {
-        const k = `${gx},${gy}`;
-        let list = this.cells.get(k);
-        if (!list) this.cells.set(k, (list = []));
-        list.push(item);
-      }
-    }
-  }
-  near(x: number, y: number, r: number): Set<T> {
-    const out = new Set<T>();
-    for (let gx = Math.floor((x - r) / CELL); gx <= Math.floor((x + r) / CELL); gx++) {
-      for (let gy = Math.floor((y - r) / CELL); gy <= Math.floor((y + r) / CELL); gy++) {
-        for (const item of this.cells.get(`${gx},${gy}`) ?? []) out.add(item);
-      }
-    }
-    return out;
-  }
-}
-
-function segDist(p: Pt, a: Pt, b: Pt): number {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const l2 = dx * dx + dy * dy;
-  const t = l2 > 0 ? Math.min(Math.max(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2, 0), 1) : 0;
-  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
-}
-
-function ringDist(p: Pt, ring: Pt[]): number {
-  let d = Infinity;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) d = Math.min(d, segDist(p, ring[j], ring[i]));
-  return d;
-}
-
-function inPoly(p: Pt, poly: PolyPts): boolean {
-  return pointInRing(p, poly[0]) && !poly.slice(1).some((h) => pointInRing(p, h));
-}
-
 interface Segment {
   a: Pt;
   b: Pt;
@@ -143,6 +72,7 @@ export function processProps(
   oldCity: Pt[] | null,
   storedRoads: Road[],
   roadClasses: string[],
+  keepOut: KeepOut[] = [],
 ): PropsData {
   const random = rng(20261216);
 
@@ -180,94 +110,16 @@ export function processProps(
     return true;
   };
 
-  const trees: number[] = [];
-  const counts: Record<string, number> = { mapped: 0, rows: 0, parks: 0, streets: 0 };
-  const addTree = (p: Pt, species: TreeSpecies, source: string) => {
-    const scale = 0.75 + random() * 0.5;
-    trees.push(Math.round(p[0] * 10), Math.round(-p[1] * 10), TREE_SPECIES.indexOf(species), Math.round(scale * 100));
-    treeGrid.add(p, p[0], p[1], p[0], p[1]);
-    counts[source]++;
-  };
-  const parkSpecies = (): TreeSpecies => {
-    const r = random();
-    return r < 0.42 ? 'broadleaf' : r < 0.7 ? 'pine' : r < 0.85 ? 'cypress' : 'olive';
-  };
-
-  // 1. Mapped trees and tree rows.
-  for (const el of extra) {
-    const t = el.tags ?? {};
-    if (el.type === 'node' && t.natural === 'tree') {
-      const n = el as unknown as { lat: number; lon: number };
-      const { x, z } = project(n.lat, n.lon);
-      const species: TreeSpecies = t.leaf_type === 'needleleaved' ? 'pine' : /cupress/i.test(t.genus ?? t.species ?? '') ? 'cypress' : 'broadleaf';
-      addTree([x, -z], species, 'mapped');
-    } else if (el.type === 'way' && t.natural === 'tree_row' && el.geometry) {
-      const pts = toPts(el.geometry);
-      let carry = 0;
-      for (let i = 1; i < pts.length; i++) {
-        const [a, b] = [pts[i - 1], pts[i]];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        let d = carry;
-        for (; d < len; d += 7) {
-          const p: Pt = [a[0] + ((b[0] - a[0]) * d) / len, a[1] + ((b[1] - a[1]) * d) / len];
-          if (clearOfTrees(p, 3) && clearOfBuildings(p, 1)) addTree(p, 'broadleaf', 'rows');
-        }
-        carry = d - len;
-      }
-    }
-  }
-
-  // 2. Parks, gardens and woods.
+  // Trees first: everything else keeps clear of them.
+  const placed = placeTrees({ features, extra, buildings, land, oldCity, roads, keepOut, inTown });
+  const trees = placed.trees;
+  for (const p of placed.points) treeGrid.add(p, p[0], p[1], p[0], p[1]);
+  const counts = placed.counts;
+  // Parks and gardens, whose paths get lanterns and benches.
   const parks: PolyPts[] = [];
   for (const el of features) {
     const t = el.tags;
-    if (!t || el.type === 'node' || t.building) continue;
-    const key = ['leisure', 'landuse', 'natural'].map((k) => `${k}=${t[k]}`).find((k) => k in SCATTER);
-    if (!key) continue;
-    const spacing = SCATTER[key];
-    for (const poly of elementPolygons(el)) {
-      if (key === 'leisure=park' || key === 'leisure=garden') parks.push(poly);
-      const xs = poly[0].map((p) => p[0]);
-      const ys = poly[0].map((p) => p[1]);
-      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      for (let y = y0; y < y1; y += spacing) {
-        for (let x = x0; x < x1; x += spacing) {
-          const p: Pt = [x + (random() - 0.5) * spacing * 0.8, y + (random() - 0.5) * spacing * 0.8];
-          if (random() < 0.12) continue; // clearings
-          if (!inPoly(p, poly) || !clearOfRoads(p, 1.4) || !clearOfBuildings(p, 2.5) || !clearOfTrees(p, spacing * 0.55) || !onLand(p)) continue;
-          addTree(p, parkSpecies(), 'parks');
-        }
-      }
-    }
-  }
-
-  // 3. Street trees on both sides, just past the curb.
-  for (const road of roads) {
-    if (!STREET_CLASSES.has(road.cls)) continue;
-    const pts = road.pts;
-    const mid = pts[Math.floor(pts.length / 2)];
-    if (!inTown(mid)) continue;
-    if (oldCity && pointInRing(mid, oldCity)) continue;
-    const offset = road.half + 1.7;
-    const spacing = road.cls === 'pedestrian' ? 11 : 8.5;
-    let carry = spacing / 2;
-    for (let i = 1; i < pts.length; i++) {
-      const [a, b] = [pts[i - 1], pts[i]];
-      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (len < 1e-6) continue;
-      const dx = (b[0] - a[0]) / len;
-      const dy = (b[1] - a[1]) / len;
-      let d = carry;
-      for (; d < len; d += spacing) {
-        for (const side of [1, -1]) {
-          if (random() < 0.18) continue;
-          const p: Pt = [a[0] + dx * d - dy * offset * side, a[1] + dy * d + dx * offset * side];
-          if (!clearOfRoads(p, 0.9) || !clearOfBuildings(p, 1.8) || !clearOfTrees(p, 5) || !onLand(p)) continue;
-          addTree(p, random() < 0.85 ? 'broadleaf' : 'olive', 'streets');
-        }
-      }
-      carry = d - len;
-    }
+    if (t && el.type !== 'node' && !t.building && (t.leisure === 'park' || t.leisure === 'garden')) parks.push(...elementPolygons(el));
   }
 
   // 4. Street lamps: classic cast-iron lanterns in the historic center, on
@@ -388,22 +240,7 @@ export function processProps(
     }
   }
 
-  console.log(`  trees: ${trees.length / 4} (mapped ${counts.mapped}, rows ${counts.rows}, parks ${counts.parks}, streets ${counts.streets}); ` +
+  console.log(`  trees: ${trees.length / 4} (${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(', ')}); ` +
     `lamps ${lamps.length / 4} (promenade ${shoreLamps}), benches ${benches.length / 3}, fountains ${fountains.length}`);
-  return { version: 1, precision: 10, trees, lamps, benches, fountains };
-}
-
-/** Calls `fn` every `spacing` meters along a polyline (starting `start` in), with the unit direction and segment there. */
-function along(pts: Pt[], spacing: number, start: number, fn: (p: Pt, dx: number, dy: number, a: Pt, b: Pt) => void): void {
-  let carry = start;
-  for (let i = 1; i < pts.length; i++) {
-    const [a, b] = [pts[i - 1], pts[i]];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 1e-6) continue;
-    const dx = (b[0] - a[0]) / len;
-    const dy = (b[1] - a[1]) / len;
-    let d = carry;
-    for (; d < len; d += spacing) fn([a[0] + dx * d, a[1] + dy * d], dx, dy, a, b);
-    carry = d - len;
-  }
+  return { version: 1, precision: 10, trees, treeBeds: placed.beds, lamps, benches, fountains };
 }

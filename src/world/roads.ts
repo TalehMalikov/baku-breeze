@@ -28,7 +28,7 @@ function insideRing(x: number, z: number, ring: readonly number[]): boolean {
 }
 
 /** A polyline moved sideways by `d` (to the right of its point order), mitered at the corners. */
-function offsetLine(line: readonly number[], d: number): number[] {
+export function offsetLine(line: readonly number[], d: number): number[] {
   const n = line.length / 2;
   const out: number[] = [];
   for (let i = 0; i < n; i++) {
@@ -99,6 +99,8 @@ export function createRoads(
   terrain: Terrain,
   oldCity: readonly number[] | null = null,
   paved: PavedGround | null = null,
+  /** Drawn over the roads in the same mesh (the junctions' markings, crossroads.ts). */
+  decorate: ((builder: DrapeBuilder) => void) | null = null,
 ): Mesh {
   const s = 1 / data.precision;
   const builder = new DrapeBuilder(terrain, DRAPE_LIFT, true);
@@ -175,6 +177,7 @@ export function createRoads(
     }
   }
 
+  decorate?.(builder);
   const material = surfaceMaterial({ roughness: 0.9 });
   addGroundDetail(material);
   addLampLight(material);

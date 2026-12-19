@@ -31,6 +31,7 @@ import { Hud } from './ui/hud';
 import { ContextMenu } from './ui/contextMenu';
 import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
+import { azadliqBusStops, azadliqProps, azadliqTraffic, createAzadliqGround, joinAzadliqGround } from './world/azadliqSquare';
 import { createCity } from './world/city';
 import { DAB_ON, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
@@ -117,18 +118,22 @@ try {
   hud.setStatus('Could not load the city data. Run npm run data:fetch, then reload.');
   throw err;
 }
+// Azadliq Square and the avenue before Government House are ours: laid before the district's hole is cut.
+const azadliq = createAzadliqGround(terrain);
 prepareDriveAtBaku();
-// Our trees, lamps and benches step out of the district's carriageways.
-if (props) props = dabProps(props);
+// Our trees, lamps and benches step out of the district's carriageways, and off the square.
+if (props) props = azadliqProps(dabProps(props));
 const city = createCity(data, terrain, landmarks);
+joinAzadliqGround(city.group, azadliq);
 scene.add(city.group);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
-const traffic = new Traffic(data, terrain);
+// The traffic drives the avenue's nine lanes before the square (OSM maps four).
+const traffic = new Traffic(azadliqTraffic(data), terrain);
 // No cars down the odd street the district built over.
 const closed = dabClosed();
 if (closed) traffic.close(closed);
 // Bus stops step back out of the district's carriageways too; the buses still pull up at our lanes.
-const stops = busStopsData ? dabBusStops(busStopsData) : null;
+const stops = busStopsData ? dabBusStops(azadliqBusStops(busStopsData)) : null;
 const busStops = stops ? new BusStops(stops.drawn, terrain) : null;
 if (stops) traffic.setStops(stops.served);
 const pedestrians = new Pedestrians(data, terrain, {

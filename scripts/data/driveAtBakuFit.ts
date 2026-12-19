@@ -452,11 +452,32 @@ function pointInRing(x: number, z: number, r: readonly number[]): boolean {
   return hit;
 }
 
+/** A closed ring of points a meter apart, smoothed by a Gaussian of `sigma` points (0: as it is). */
+function smoothRing(pts: [number, number][], sigma: number): [number, number][] {
+  if (sigma <= 0 || pts.length < 8) return pts;
+  const r = Math.min(Math.ceil(sigma * 2.5), (pts.length >> 1) - 1);
+  const wts: number[] = [];
+  let sum = 0;
+  for (let d = -r; d <= r; d++) sum += wts[d + r] = Math.exp(-(d * d) / (2 * sigma * sigma));
+  const n = pts.length;
+  return pts.map((_, k) => {
+    let x = 0;
+    let z = 0;
+    for (let d = -r; d <= r; d++) {
+      const p = pts[(k + d + n) % n];
+      x += p[0] * wts[d + r];
+      z += p[1] * wts[d + r];
+    }
+    return [x / sum, z / sum];
+  });
+}
+
 /**
- * The mask's outlines along cell edges, simplified (tolerance in meters), as
- * polygons: outer ring (positive shoelace area in x/z) followed by its holes.
+ * The mask's outlines along cell edges, smoothed (Gaussian of `smooth` meters
+ * along the ring) and simplified (tolerance in meters), as polygons: outer
+ * ring (positive shoelace area in x/z) followed by its holes.
  */
-export function traceMask(g: Grid, mask: Uint8Array, tol: number): number[][][] {
+export function traceMask(g: Grid, mask: Uint8Array, tol: number, smooth = 0): number[][][] {
   const { w, h } = g;
   const on = (i: number, j: number) => i >= 0 && j >= 0 && i < w && j < h && mask[j * w + i] === 1;
   // Directed boundary edges with the set cell on the left (x east, z south: left of +x is -z).
@@ -530,14 +551,16 @@ export function traceMask(g: Grid, mask: Uint8Array, tol: number): number[][][] 
       if (!l.length) next.delete(prev);
     }
     if (loop.length < 4) continue;
-    // Corners only (drop collinear), then simplify as a closed ring split at its two farthest points.
-    const pts = loop.map(corner);
+    // The cell edges' staircase smoothed away (a Gaussian along the ring, meter steps), so a slanting
+    // edge comes out straight; then corners only (drop collinear), simplified as a closed ring split
+    // at its two farthest points.
+    const pts = smoothRing(loop.map(corner), smooth);
     const cornersOnly: [number, number][] = [];
     for (let k = 0; k < pts.length; k++) {
       const a = pts[(k + pts.length - 1) % pts.length];
       const b = pts[k];
       const c = pts[(k + 1) % pts.length];
-      if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) !== 0) cornersOnly.push(b);
+      if (Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) > 1e-9) cornersOnly.push(b);
     }
     if (cornersOnly.length < 3) continue;
     let far = 0;

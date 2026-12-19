@@ -154,6 +154,7 @@ class Obstacles {
     props: PropsData | null,
     landmarks: LandmarkData | null,
     private readonly solid: CollisionWorld | null,
+    private readonly carriageway: ((x: number, z: number) => boolean) | null,
   ) {
     const s = 1 / data.precision;
     // Without the city's own collision (which knows which buildings the landmarks replace), the raw footprints.
@@ -241,8 +242,14 @@ class Obstacles {
     return false;
   }
 
-  /** Within `extra` meters of a road's traffic (its drawn edge, plus extra). */
+  /** On a carriageway our roads don't draw (the DriveAtBaku district's, often wider than OSM's streets)? */
+  road(x: number, z: number): boolean {
+    return this.carriageway?.(x, z) ?? false;
+  }
+
+  /** Within `extra` meters of a road's traffic (its drawn edge, plus extra), or on a carriageway our roads don't draw. */
   traffic(x: number, z: number, extra: number): boolean {
+    if (this.road(x, z)) return true;
     for (const id of this.roadGrid.query(x - extra, z - extra, x + extra, z + extra, this.ids)) {
       const o = id * 5;
       const r = this.roads[o + 4] + extra;
@@ -366,6 +373,7 @@ function sidewalkRuns(data: CityData, obstacles: Obstacles): Run[] {
         let found = 0;
         let qx = 0;
         let qz = 0;
+        let covered = false;
         for (const [m, o] of [
           [1, WIDE],
           [2, NARROW],
@@ -373,11 +381,22 @@ function sidewalkRuns(data: CityData, obstacles: Obstacles): Run[] {
           qx = x + rx * (half + o.offset);
           qz = z + rz * (half + o.offset);
           const edge = o.spread + 0.45;
-          if (m === 1 && obstacles.covered(qx, qz, dx, dz, 6.5)) break;
+          if (m === 1 && (covered = obstacles.covered(qx, qz, dx, dz, 6.5))) break;
           if (obstacles.wet(qx, qz) || obstacles.traffic(qx, qz, o.offset - 0.6)) continue;
           if (obstacles.building(qx, qz) || obstacles.building(qx + rx * edge, qz + rz * edge) || obstacles.building(qx - rx * edge, qz - rz * edge)) continue;
           found = m;
           break;
+        }
+        // Where the DriveAtBaku district's carriageway is wider than the mapped street, on his pavement beyond it.
+        if (!found && !covered && obstacles.road(x + rx * (half + WIDE.offset), z + rz * (half + WIDE.offset))) {
+          for (let off = half + WIDE.offset + 1; off <= half + WIDE.offset + 12; off++) {
+            const [px, pz] = [x + rx * off, z + rz * off];
+            if (obstacles.road(px, pz) || obstacles.road(px - rx * 1.2, pz - rz * 1.2)) continue;
+            if (!obstacles.wet(px, pz) && !obstacles.traffic(px, pz, 0.6) && !obstacles.building(px, pz) && !obstacles.building(px + rx * 0.9, pz + rz * 0.9)) {
+              [qx, qz, found] = [px, pz, 1];
+            }
+            break;
+          }
         }
         if (found !== mode) {
           flush();
@@ -501,14 +520,16 @@ function laneFrom(xs: number[], half: number, cls: number): Lane {
 }
 
 /** The share of a lane's length over water, and whether any of it runs through a building. */
-function laneCheck(lane: Lane, obstacles: Obstacles, onLand: (x: number, z: number) => boolean): { wet: number; blocked: boolean } {
+function laneCheck(lane: Lane, obstacles: Obstacles, onLand: (x: number, z: number) => boolean): { wet: number; road: number; blocked: boolean } {
   const p = lane.pts;
   let wet = 0;
+  let road = 0;
   let blocked = false;
   for (let i = 0; i + 3 < p.length; i += 2) {
     const [ax, az, bx, bz] = [p[i], p[i + 1], p[i + 2], p[i + 3]];
     const len = lane.cum[i / 2 + 1] - lane.cum[i / 2];
     if (!onLand((ax + bx) / 2, (az + bz) / 2)) wet += len;
+    if (obstacles.road((ax + bx) / 2, (az + bz) / 2)) road += len;
     // Every 2 m or so, ends included: a path that runs up to a wall would walk people into it.
     const n = Math.max(1, Math.ceil(len / 2));
     for (let k = 0; k <= n && !blocked; k++) {
@@ -516,7 +537,7 @@ function laneCheck(lane: Lane, obstacles: Obstacles, onLand: (x: number, z: numb
       blocked = obstacles.building(ax + (bx - ax) * t, az + (bz - az) * t);
     }
   }
-  return { wet: lane.length > 0 ? wet / lane.length : 0, blocked };
+  return { wet: lane.length > 0 ? wet / lane.length : 0, road: lane.length > 0 ? road / lane.length : 0, blocked };
 }
 
 /**
@@ -532,7 +553,9 @@ function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number,
   const wetShare = new Float32Array(lanes.length);
   lanes.forEach((lane, i) => {
     const c = laneCheck(lane, obstacles, onLand);
-    blocked[i] = c.blocked ? 1 : 0;
+    // A mapped sidewalk that the DriveAtBaku district's wider carriageway covers (a crossing is short).
+    const onRoad = c.road > 0.6 && lane.length > 20 && classOf[i] !== 'living_street';
+    blocked[i] = c.blocked || onRoad ? 1 : 0;
     wetShare[i] = c.wet;
   });
   for (const lane of lanes) lane.next = lane.next.filter((j) => !blocked[j]);
@@ -682,6 +705,8 @@ export interface PeopleSources {
   busStops?: BusStopsData | null;
   /** The city's walls as built, landmarks included: nobody walks or stands inside them. */
   collision?: CollisionWorld | null;
+  /** Carriageway our roads don't draw (the DriveAtBaku district's): nobody walks along it or stands on it. */
+  carriageway?: ((x: number, z: number) => boolean) | null;
 }
 
 const facing = (fx: number, fz: number) => Math.atan2(-fx, -fz);
@@ -870,7 +895,7 @@ export function buildPlaces(
   onLand: (x: number, z: number) => boolean,
   sources: PeopleSources,
 ): Places {
-  const obstacles = new Obstacles(data, terrain, sources.props ?? null, sources.landmarks ?? null, sources.collision ?? null);
+  const obstacles = new Obstacles(data, terrain, sources.props ?? null, sources.landmarks ?? null, sources.collision ?? null, sources.carriageway ?? null);
   const walkways = buildWalkways(data, obstacles, onLand);
   const spots = buildSpots(terrain, walkways, obstacles, sources);
   return { walkways, spots };

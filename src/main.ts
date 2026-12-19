@@ -31,7 +31,7 @@ import { ContextMenu } from './ui/contextMenu';
 import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
 import { createCity } from './world/city';
-import { DAB_ON, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
+import { DAB_ON, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
 import { updateLandmarks } from './world/landmarks';
 import { Terrain } from './world/terrain';
@@ -117,13 +117,26 @@ try {
   throw err;
 }
 prepareDriveAtBaku();
+// Our trees, lamps and benches step out of the district's carriageways.
+if (props) props = dabProps(props);
 const city = createCity(data, terrain, landmarks);
 scene.add(city.group);
-if (props) scene.add(createTrees(dabProps(props), terrain), createStreetFurniture(props, terrain));
+if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
 const traffic = new Traffic(data, terrain);
-const busStops = busStopsData ? new BusStops(busStopsData, terrain) : null;
-if (busStopsData) traffic.setStops(busStopsData);
-const pedestrians = new Pedestrians(data, terrain, { props, landmarks, busStops: busStopsData, collision: city.collision });
+// No cars down the odd street the district built over.
+const closed = dabClosed();
+if (closed) traffic.close(closed);
+// Bus stops step back out of the district's carriageways too; the buses still pull up at our lanes.
+const stops = busStopsData ? dabBusStops(busStopsData) : null;
+const busStops = stops ? new BusStops(stops.drawn, terrain) : null;
+if (stops) traffic.setStops(stops.served);
+const pedestrians = new Pedestrians(data, terrain, {
+  props,
+  landmarks,
+  busStops: stops?.drawn ?? null,
+  collision: city.collision,
+  carriageway: dabCarriageway(),
+});
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group);
 if (busStops) scene.add(busStops.group);

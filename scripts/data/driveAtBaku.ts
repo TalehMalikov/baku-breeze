@@ -1,8 +1,10 @@
 /**
  * The DriveAtBaku district (see CREDITS.md): cuts their converted BeamNG
  * level to a district, drops the Formula 1 dressing, fits it onto our map and
- * writes a compact GLB (meshopt-compressed geometry, WebP textures) plus the
- * height of their walkable ground, to public/data/dab/.
+ * writes a compact GLB (meshopt-compressed geometry, WebP textures, texture
+ * coordinates in 16 bits where that's sharp enough) plus the height of their
+ * walkable ground, to public/data/dab/. Their Government House, shown only
+ * with `?dab-gh=1`, goes in a file of its own (district-gh.glb).
  *
  *   npm run data:dab          (both variants: the circuit for desktops, then --low)
  *
@@ -29,8 +31,8 @@ import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Document, NodeIO, type Material, type Node, type Texture } from '@gltf-transform/core';
-import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization } from '@gltf-transform/extensions';
-import { quantize, reorder, weld } from '@gltf-transform/functions';
+import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization, KHRTextureTransform } from '@gltf-transform/extensions';
+import { cloneDocument, prune, quantize, reorder, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import { makeDabArea, type DabArea } from '../../src/world/driveAtBakuArea.ts';
@@ -584,7 +586,7 @@ function warpRaster<A extends Uint8Array | Int32Array>(src: A, warp: Warp): A {
   return out;
 }
 
-function outline(cls: Uint8Array, roofs: Int32Array, comps: Comp[]): number[][][] {
+function outline(cls: Uint8Array, roofs: Int32Array, comps: Comp[], osm: Uint8Array): number[][][] {
   const g = SURVEY;
   const { w, h } = g;
   const track = Uint8Array.from(cls, (c) => (c === CLS.track ? 1 : 0));
@@ -626,11 +628,16 @@ function outline(cls: Uint8Array, roofs: Int32Array, comps: Comp[]): number[][][
   const moreD = dilate(more, w, h, 3);
   for (let k = 0; k < g.size; k++) keepAll[k] = keepAll[k] || moreD[k] ? 1 : 0;
 
-  // The Boulevard: everything reached from the sea without crossing his carriageway or its curbs, near the sea.
+  // The Boulevard: everything reached from the sea without crossing his carriageway, near the sea. His
+  // carriageway here is the track with the lanes and curbs beside it (and OSM's), and a meter and a
+  // half round them, so the district takes in its whole width and its edge runs along it rather than
+  // through it.
   const sea = new Uint8Array(g.size);
   for (const [kind, polygon] of city.areas) if (kind === 0) for (const r of polygon.slice(0, 1)) fillRing(g, sea, r.map((v) => v * S));
   const dSea = distanceTo(sea, w, h);
-  const barrier = Uint8Array.from(cls, (c) => (c === CLS.track || c === CLS.kerb ? 1 : 0));
+  // OSM's carriageways beside his count too (our lanes, where his road is narrower, would show past his).
+  const carriage = Uint8Array.from(cls, (c, k) => (c === CLS.track || ((c === CLS.road || c === CLS.kerb || osm[k]) && dTrack[k] <= 12) ? 1 : 0));
+  const barrier = dilate(carriage, w, h, 1.5);
   const reached = new Uint8Array(g.size);
   const stack: number[] = [];
   for (let k = 0; k < g.size; k++) if (sea[k]) (reached[k] = 1), stack.push(k);
@@ -658,13 +665,34 @@ function outline(cls: Uint8Array, roofs: Int32Array, comps: Comp[]): number[][][
   mask = tidy(mask, w, h, 400, 300);
   // The Government House district stays whole.
   fillRing(g, mask, DAB_REGION);
-  writeDebug(mask, keepAll, cls, facingRoofs);
+  writeDebug(mask, keepAll, cls, facingRoofs, osm);
   console.log(`outline: ${facing.size} buildings face the circuit; district ${(mask.reduce((s, v) => s + v, 0) / 1e6).toFixed(3)} km2`);
-  return traceMask(g, mask, 0.75);
+  return traceMask(g, mask, 0.35, 1.5);
+}
+
+/** OSM's car roads at their mapped widths, or `half` meters either side of their middle (1 m raster on the survey grid). */
+function osmRoads(half?: number): Uint8Array {
+  const out = new Uint8Array(SURVEY.size);
+  for (const [c, wd, line, , shift] of city.roads) {
+    if (!CAR_ROADS.has(city.roadClasses[c])) continue;
+    const pts = line.map((v) => v * S);
+    const sh = (shift ?? 0) * S;
+    const moved: number[] = [];
+    for (let k = 0; k < pts.length; k += 2) {
+      const a = Math.max(0, k - 2);
+      const b = Math.min(pts.length - 2, k + 2);
+      const dx = pts[b] - pts[a];
+      const dz = pts[b + 1] - pts[a + 1];
+      const l = Math.hypot(dx, dz) || 1;
+      moved.push(pts[k] - (dz / l) * sh, pts[k + 1] + (dx / l) * sh);
+    }
+    strokeLine(SURVEY, out, moved, half ?? (wd * S) / 2);
+  }
+  return out;
 }
 
 /** A picture of the outline over his ground, for checking by eye (DAB_DEBUG=path.png). */
-function writeDebug(mask: Uint8Array, keep: Uint8Array, cls: Uint8Array, facing: Uint8Array): void {
+function writeDebug(mask: Uint8Array, keep: Uint8Array, cls: Uint8Array, facing: Uint8Array, osm: Uint8Array): void {
   const file = process.env.DAB_DEBUG;
   if (!file) return;
   const g = SURVEY;
@@ -685,11 +713,52 @@ function writeDebug(mask: Uint8Array, keep: Uint8Array, cls: Uint8Array, facing:
     rgb[k * 3] = m ? (c[0] + m[0]) / 2 : c[0];
     rgb[k * 3 + 1] = m ? (c[1] + m[1]) / 2 : c[1];
     rgb[k * 3 + 2] = m ? (c[2] + m[2]) / 2 : c[2];
+    // OSM's carriageways' edges in yellow.
+    if (osm[k] && !(osm[k - 1] && osm[k + 1] && osm[k - g.w] && osm[k + g.w])) rgb.set([255, 230, 0], k * 3);
   }
   void sharp(rgb, { raw: { width: g.w, height: g.h, channels: 3 } }).png().toFile(file);
 }
 
-function writeOutlineModule(polys: number[][][]): void {
+/**
+ * His carriageways in and round the district (the track and his other roads, gaps under a meter
+ * and a half closed, crumbs dropped), traced: our trees, lamps and benches that OSM puts in them
+ * step aside onto his pavements in the app.
+ */
+function carriageways(cls: Uint8Array, polygons: number[][][]): number[][][] {
+  const g = SURVEY;
+  const { w, h } = g;
+  const district = new Uint8Array(g.size);
+  for (const p of polygons) {
+    fillRing(g, district, p[0]);
+    for (const hole of p.slice(1)) fillRing(g, district, hole, 0);
+  }
+  const near = dilate(district, w, h, 3);
+  let road: Uint8Array = Uint8Array.from(cls, (c, k) => ((c === CLS.track || c === CLS.road) && near[k] ? 1 : 0));
+  road = erode(dilate(road, w, h, 1.5), w, h, 1.5);
+  road = tidy(road, w, h, 30, 12);
+  return traceMask(g, road, 0.3, 1);
+}
+
+/**
+ * Where his kept buildings stand on the middle of an OSM car road (a street he built over): the
+ * app's traffic keeps off those lanes. Roofs only (not trees, not his Government House, which
+ * ours replaces), a meter in from their edges.
+ */
+function closedRoads(roofs: Int32Array, comps: Comp[], prims: Prim[], keep: Set<number>): number[][][] {
+  const g = SURVEY;
+  const { w, h } = g;
+  const built = Uint8Array.from(roofs, (r) => {
+    if (!r) return 0;
+    const c = comps[r - 1];
+    return keep.has(c.cluster) && prims[c.prim].kind === 'building' ? 1 : 0;
+  });
+  const solid = erode(built, w, h, 1);
+  const middle = osmRoads(1);
+  const hit = Uint8Array.from(solid, (v, k) => (v && middle[k] ? 1 : 0));
+  return traceMask(g, dilate(hit, w, h, 2), 0.5);
+}
+
+function writeOutlineModule(polys: number[][][], roads: number[][][], closed: number[][][]): void {
   // Decimeters, each point as base-36 steps from the one before: compact in the bundle.
   const encode = (r: number[]) => {
     let px = 0;
@@ -706,6 +775,9 @@ function writeOutlineModule(polys: number[][][]): void {
   };
   const body = polys.map((p) => `  [${p.map(encode).join(', ')}],`).join('\n');
   const verts = polys.reduce((s, p) => s + p.reduce((t, r) => t + r.length / 2, 0), 0);
+  const roadBody = roads.map((p) => `  [${p.map(encode).join(', ')}],`).join('\n');
+  const roadVerts = roads.reduce((s, p) => s + p.reduce((t, r) => t + r.length / 2, 0), 0);
+  const closedBody = closed.map((p) => `  [${p.map(encode).join(', ')}],`).join('\n');
   writeFileSync(
     OUTLINE_FILE,
     `// Generated by \`npm run data:dab\` (scripts/data/driveAtBaku.ts). Do not edit by hand.\n\n` +
@@ -715,8 +787,14 @@ function writeOutlineModule(polys: number[][][]): void {
       `/**\n * The DriveAtBaku district on desktops: his circuit's carriageway, curbs and pavements and the\n` +
       ` * buildings facing them, less our landmarks, the Old City and the Boulevard. Polygons (outer ring,\n` +
       ` * then holes), world x/z in decimeters. ${polys.length} polygons, ${verts} points.\n */\n` +
-      `export const DAB_OUTLINE: number[][][] = [\n${body}\n].map((p) => p.map(ring));\n`,
+      `export const DAB_OUTLINE: number[][][] = [\n${body}\n].map((p) => p.map(ring));\n\n` +
+      `/**\n * His carriageways in and round the district, where our trees, lamps and benches don't stand.\n` +
+      ` * Polygons as above. ${roads.length} polygons, ${roadVerts} points.\n */\n` +
+      `export const DAB_ROADS: number[][][] = [\n${roadBody}\n].map((p) => p.map(ring));\n\n` +
+      `/** Where his buildings stand on our streets' middles, where our cars don't drive. Polygons as above. */\n` +
+      `export const DAB_CLOSED: number[][][] = [\n${closedBody}\n].map((p) => p.map(ring));\n`,
   );
+  console.log(`outline module: ${roads.length} carriageway polygons (${roadVerts} points), ${closed.length} closed to traffic`);
 }
 
 // ---------------------------------------------------------------------------
@@ -920,11 +998,14 @@ class Relief {
   readonly grid: Grid;
   readonly relief: Float32Array;
   readonly covered: Uint8Array;
+  /** The lowest of their ground per cell (its middle), for tucking the filler under it. */
+  readonly low: Float32Array;
   constructor(area: DabArea) {
     const b = area.box;
     this.grid = new Grid(Math.floor(b.x0) - 2, Math.floor(b.z0) - 2, Math.ceil(b.x1) + 2, Math.ceil(b.z1) + 2);
     this.relief = new Float32Array(this.grid.size).fill(-Infinity);
     this.covered = new Uint8Array(this.grid.size);
+    this.low = new Float32Array(this.grid.size).fill(Infinity);
   }
 
   rasterize(p: Piece): void {
@@ -974,7 +1055,10 @@ class Relief {
     const P = p.positions;
     for (let t = 0; t < p.indices.length; t += 3) {
       const [a, b, c] = [p.indices[t] * 3, p.indices[t + 1] * 3, p.indices[t + 2] * 3];
-      scanTriangle(this.grid, P[a], P[a + 2], P[b], P[b + 2], P[c], P[c + 2], (k) => (this.covered[k] = 1));
+      scanTriangle(this.grid, P[a], P[a + 2], P[b], P[b + 2], P[c], P[c + 2], (k, wa, wb) => {
+        this.covered[k] = 1;
+        this.low[k] = Math.min(this.low[k], wa * P[a + 1] + wb * P[b + 1] + (1 - wa - wb) * P[c + 1]);
+      });
     }
   }
 
@@ -982,8 +1066,9 @@ class Relief {
    * Flat filler a few centimeters under their ground wherever it has none (it
    * stood on the level's terrain, which isn't kept): runs of cells, grown by a
    * cell so they tuck under the neighbouring surfaces, cut to the district.
+   * Cells on one of OSM's carriageways (`onRoad`) get asphalt, the rest concrete.
    */
-  filler(area: DabArea, side: SideField): { positions: number[]; indices: number[] } {
+  filler(area: DabArea, side: SideField, onRoad: (x: number, z: number) => boolean): Record<'concrete' | 'asphalt', { positions: number[]; indices: number[] }> {
     const g = this.grid;
     const grow = new Uint8Array(g.size);
     for (let j = 0; j < g.h; j++) {
@@ -997,30 +1082,79 @@ class Relief {
         }
       }
     }
-    const positions: number[] = [];
-    const indices: number[] = [];
-    const y = T.y0 - 0.05;
+    const out = { concrete: { positions: [] as number[], indices: [] as number[] }, asphalt: { positions: [] as number[], indices: [] as number[] } };
+    // A few centimeters under the road level, or under the lowest of their ground within 3 m (gutters
+    // dip below it; no deeper than 25 cm), so it never shows through where it tucks under.
+    const lowNear = new Float32Array(g.size).fill(Infinity);
+    {
+      const R = 3;
+      const tmp = new Float32Array(g.size).fill(Infinity);
+      for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
+        let m = Infinity;
+        for (let d = -R; d <= R; d++) if (i + d >= 0 && i + d < g.w) m = Math.min(m, this.low[j * g.w + i + d]);
+        tmp[j * g.w + i] = m;
+      }
+      for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
+        let m = Infinity;
+        for (let d = -R; d <= R; d++) if (j + d >= 0 && j + d < g.h) m = Math.min(m, tmp[(j + d) * g.w + i]);
+        lowNear[j * g.w + i] = m;
+      }
+    }
+    const fillY = (x: number, z: number) => {
+      // The four cells round a corner (vertices sit on cell corners or on the district's edge).
+      let m = Infinity;
+      for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+        const k = g.at(x + dx, z + dz);
+        if (k >= 0) m = Math.min(m, lowNear[k]);
+      }
+      return Math.max(T.y0 - 0.25, Math.min(T.y0 - 0.05, m - 0.04));
+    };
     const MAX_RUN = 6; // cells: short quads follow the terrain closely once laid onto it
-    for (let j = 0; j < g.h; j++) {
-      for (let i = 0; i < g.w; ) {
+    const road = (i: number, j: number) => onRoad(g.x0 + i + 0.5, g.z0 + j + 0.5);
+    /** Rectangle of cells [i0, i1) x [j0, j1), whole when well inside the district, else cut to it. */
+    const emit = (i0: number, i1: number, j0: number, j1: number, asphalt: boolean, inside: boolean) => {
+      const [x0, x1, z0, z1] = [g.x0 + i0, g.x0 + i1, g.z0 + j0, g.z0 + j1];
+      const quad = [x0, z0, x0, z1, x1, z1, x1, z0];
+      const { positions, indices } = asphalt ? out.asphalt : out.concrete;
+      for (const poly of inside ? [quad] : area.inner(quad)) {
+        const base = positions.length / 3;
+        for (let k = 0; k < poly.length; k += 2) positions.push(poly[k], fillY(poly[k], poly[k + 1]), poly[k + 1]);
+        // Counterclockwise seen from above (x east, z south): faces up.
+        for (let k = 1; k + 1 < poly.length / 2; k++) indices.push(base, base + k, base + k + 1);
+      }
+    };
+    // Runs along each row; runs well inside the district stack into rectangles with the same run in
+    // the rows below (up to MAX_RUN rows).
+    const clear = (x0: number, x1: number, z0: number, z1: number) =>
+      Math.min(side.at(x0, z0), side.at(x0, z1), side.at(x1, z0), side.at(x1, z1), side.at((x0 + x1) / 2, (z0 + z1) / 2)) > 3.2;
+    let open = new Map<number, { i0: number; i1: number; j0: number; asphalt: boolean }>();
+    for (let j = 0; j <= g.h; j++) {
+      const next = new Map<number, { i0: number; i1: number; j0: number; asphalt: boolean }>();
+      for (let i = 0; j < g.h && i < g.w; ) {
         if (!grow[j * g.w + i]) {
           i++;
           continue;
         }
+        const asphalt = road(i, j);
         let e = i;
-        while (e + 1 < g.w && grow[j * g.w + e + 1] && e + 1 - i < MAX_RUN) e++;
-        const [x0, x1] = [g.x0 + i, g.x0 + e + 1];
-        const [z0, z1] = [g.z0 + j, g.z0 + j + 1];
-        for (const poly of area.inner([x0, z0, x0, z1, x1, z1, x1, z0])) {
-          const base = positions.length / 3;
-          for (let k = 0; k < poly.length; k += 2) positions.push(poly[k], y, poly[k + 1]);
-          // Counterclockwise seen from above (x east, z south): faces up.
-          for (let k = 1; k + 1 < poly.length / 2; k++) indices.push(base, base + k, base + k + 1);
+        while (e + 1 < g.w && grow[j * g.w + e + 1] && e + 1 - i < MAX_RUN && road(e + 1, j) === asphalt) e++;
+        const key = (i * 8192 + e) * 2 + (asphalt ? 1 : 0);
+        const r = open.get(key);
+        if (r && j - r.j0 < MAX_RUN && clear(g.x0 + i, g.x0 + e + 1, g.z0 + r.j0, g.z0 + j + 1)) {
+          open.delete(key);
+          next.set(key, r);
+        } else if (clear(g.x0 + i, g.x0 + e + 1, g.z0 + j, g.z0 + j + 1)) {
+          next.set(key, { i0: i, i1: e + 1, j0: j, asphalt });
+        } else {
+          emit(i, e + 1, j, j + 1, asphalt, false);
         }
         i = e + 1;
       }
+      // Rectangles that stop at this row.
+      for (const r of open.values()) emit(r.i0, r.i1, r.j0, j, r.asphalt, true);
+      open = next;
     }
-    return { positions, indices };
+    return out;
   }
 }
 
@@ -1044,8 +1178,8 @@ interface Made {
   opaque: boolean;
 }
 
-/** The surface the filler copies: plain concrete. */
-const FILL_LIKE = 'BAK_CONCRETE_A';
+/** The surfaces the filler copies: plain concrete, and asphalt on OSM's carriageways. */
+const FILL_LIKE = { concrete: 'BAK_CONCRETE_A', asphalt: 'ROAD_OFFTRACK_A' } as const;
 
 /** How fast a piece's texture coordinates run per meter, on average. */
 function uvPerMeter(p: Piece): number {
@@ -1057,6 +1191,56 @@ function uvPerMeter(p: Piece): number {
     dm += Math.hypot(p.positions[a * 3] - p.positions[b * 3], p.positions[a * 3 + 2] - p.positions[b * 3 + 2]);
   }
   return dm > 0 ? duv / dm : 0.25;
+}
+
+/** Welds, orders and quantizes a document's geometry, compresses it and writes it as a GLB; returns its size in bytes. */
+async function writeGlb(doc: Document, file: string): Promise<number> {
+  await doc.transform(
+    weld(),
+    reorder({ encoder: MeshoptEncoder, target: 'size' }),
+    // Texture coordinates are packed by packUVs (roads' repeat hundreds of times and stay floats).
+    quantize({ pattern: /^(POSITION|NORMAL)$/, quantizePosition: 16, quantizeNormal: 8 }),
+  );
+  doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
+  doc.createExtension(KHRMeshQuantization).setRequired(true);
+  doc.createExtension(EXTTextureWebP).setRequired(true);
+  const io = new NodeIO()
+    .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, EXTTextureWebP, KHRTextureTransform])
+    .registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
+  const bytes = await io.writeBinary(doc);
+  writeFileSync(file, bytes);
+  return bytes.byteLength;
+}
+
+/** Offset and size of a piece's texture coordinates (u0, v0, su, sv; sizes never zero). */
+function uvRange(uv: readonly number[]): [number, number, number, number] {
+  let [u0, v0, u1, v1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < uv.length; k += 2) {
+    u0 = Math.min(u0, uv[k]);
+    u1 = Math.max(u1, uv[k]);
+    v0 = Math.min(v0, uv[k + 1]);
+    v1 = Math.max(v1, uv[k + 1]);
+  }
+  return [u0, v0, u1 - u0 || 1, v1 - v0 || 1];
+}
+
+/** Largest error (texels) allowed when texture coordinates go into 16 bits. */
+const UV_TEXEL_ERROR = 0.1;
+
+/**
+ * A piece's texture coordinates in 16 bits across their range where that keeps
+ * them within a tenth of a texel (buildings: atlases and short repeats), as
+ * floats where it doesn't (roads, whose textures repeat hundreds of times).
+ */
+function packUVs(uv: readonly number[], w: number, h: number): Float32Array<ArrayBuffer> | Uint16Array<ArrayBuffer> {
+  const [u0, v0, su, sv] = uvRange(uv);
+  if ((su * w) / 65535 / 2 > UV_TEXEL_ERROR || (sv * h) / 65535 / 2 > UV_TEXEL_ERROR) return new Float32Array(uv);
+  const out = new Uint16Array(uv.length);
+  for (let k = 0; k < uv.length; k += 2) {
+    out[k] = Math.round(((uv[k] - u0) / su) * 65535);
+    out[k + 1] = Math.round(((uv[k + 1] - v0) / sv) * 65535);
+  }
+  return out;
 }
 
 async function makeTexture(doc: Document, png: Buffer, size: number, kind: Kind, name: string, cutoff: number | null, cache: Map<string, Made>): Promise<Made> {
@@ -1117,6 +1301,7 @@ async function main(): Promise<void> {
   const cp = circuit();
   const warp = fitAlignment(cls, cp);
   const base = baseHeights(roadY);
+  const osm = osmRoads();
 
   // Pass 1: buildings in pieces, then whole buildings.
   const comps: Comp[] = [];
@@ -1128,11 +1313,12 @@ async function main(): Promise<void> {
 
   // The district.
   let polygons: number[][][];
-  if (LOW) {
+  const ours = LOW ? null : warpRaster(cls, warp);
+  const oursRoofs = LOW ? null : warpRaster(roofs, warp);
+  if (!ours || !oursRoofs) {
     polygons = [[[...DAB_REGION]]];
   } else {
-    polygons = outline(warpRaster(cls, warp), warpRaster(roofs, warp), comps);
-    writeOutlineModule(polygons);
+    polygons = outline(ours, oursRoofs, comps, osm);
   }
   const area = makeDabArea(polygons);
   const side = new SideField(area);
@@ -1155,6 +1341,7 @@ async function main(): Promise<void> {
     if (area.inside(x - d[0], z - d[1])) keepCluster.add(c);
   }
   console.log(`buildings: ${comps.length} pieces in ${sums.size} groups, ${keepCluster.size} kept`);
+  if (ours && oursRoofs) writeOutlineModule(polygons, carriageways(ours, polygons), closedRoads(oursRoofs, comps, prims, keepCluster));
 
   // Pass 2: write what's kept.
   const doc = new Document();
@@ -1171,7 +1358,7 @@ async function main(): Promise<void> {
   };
   for (const g of Object.values(groups)) root.addChild(g);
   const relief = new Relief(area);
-  let fillLike: { material: Material; perMeter: number } | null = null;
+  const fillLike: Partial<Record<keyof typeof FILL_LIKE, { material: Material; perMeter: number }>> = {};
   const stats: Record<string, { tris: number; verts: number }> = {};
 
   interface Kept {
@@ -1265,6 +1452,8 @@ async function main(): Promise<void> {
   const sizeOf = (glb: Glb, image: number, cutoff: number | null) => images.get(imageKey.get(`${glb === glbs[0][1] ? 'b' : 'u'}:${image}:${cutoff}`) ?? '')?.size ?? 512;
 
   const textures = new Map<string, Made>();
+  const transforms = doc.createExtension(KHRTextureTransform);
+  let uvQuantized = 0;
   for (const { name, kind, piece, mat, glb } of kept) {
     const pbr = mat.pbrMetallicRoughness ?? {};
     const material: Material = doc
@@ -1276,12 +1465,20 @@ async function main(): Promise<void> {
     if (pbr.baseColorFactor) material.setBaseColorFactor(pbr.baseColorFactor as [number, number, number, number]);
     const cutout = mat.alphaMode === 'MASK' || mat.alphaMode === 'BLEND' ? (mat.alphaCutoff ?? 0.5) : null;
     let opaque = cutout === null;
+    let uvs: Float32Array<ArrayBuffer> | Uint16Array<ArrayBuffer> | null = null;
     if (pbr.baseColorTexture) {
       const image = glb.json.textures[pbr.baseColorTexture.index].source;
       const made = await makeTexture(doc, glb.view(glb.json.images[image].bufferView), sizeOf(glb, image, cutout), kind, name, cutout, textures);
       material.setBaseColorTexture(made.texture);
       opaque = made.opaque;
-      if (name === FILL_LIKE) fillLike = { material, perMeter: uvPerMeter(piece) };
+      uvs = packUVs(piece.uvs, made.w, made.h);
+      if (uvs instanceof Uint16Array) {
+        // 16 bits across the piece's range, scaled back by the texture transform.
+        const [u0, v0, su, sv] = uvRange(piece.uvs);
+        material.getBaseColorTextureInfo()?.setExtension(KHRTextureTransform.EXTENSION_NAME, transforms.createTransform().setOffset([u0, v0]).setScale([su, sv]));
+        uvQuantized++;
+      }
+      for (const surface of ['concrete', 'asphalt'] as const) if (name === FILL_LIKE[surface] && !fillLike[surface]) fillLike[surface] = { material, perMeter: uvPerMeter(piece) };
     }
     // Cutouts, not blending (which sorts badly and skips the depth buffer).
     if (!opaque) material.setAlphaMode('MASK').setAlphaCutoff(cutout ?? 0.5);
@@ -1290,8 +1487,9 @@ async function main(): Promise<void> {
       .setMaterial(material)
       .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(piece.positions)).setBuffer(buffer))
       .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(new Float32Array(piece.normals)).setBuffer(buffer))
-      .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(piece.uvs)).setBuffer(buffer))
       .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(piece.indices)).setBuffer(buffer));
+    // Untextured pieces need no texture coordinates.
+    if (uvs) prim.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(uvs).setNormalized(uvs instanceof Uint16Array).setBuffer(buffer));
     groups[kind].addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
     const st = (stats[`${kind}:${name}`] ??= { tris: 0, verts: 0 });
     st.tris += piece.indices.length / 3;
@@ -1300,47 +1498,50 @@ async function main(): Promise<void> {
   for (const [, glb] of glbs) glb.close();
 
   // Their ground has gaps where the level's own terrain showed (courtyards, under the dropped race buildings).
-  const fill = relief.filler(area, side);
-  if (fill.indices.length && fillLike) {
-    const k = fillLike.perMeter;
-    const material = fillLike.material.clone().setName('DAB_FILL');
+  const fills = relief.filler(area, side, (x, z) => osm[SURVEY.at(x, z)] === 1);
+  for (const surface of ['concrete', 'asphalt'] as const) {
+    const fill = fills[surface];
+    const like = fillLike[surface] ?? fillLike.concrete;
+    if (!fill.indices.length || !like) continue;
+    const k = like.perMeter;
+    const name = surface === 'concrete' ? 'DAB_FILL' : 'DAB_FILL_ROAD';
+    // Its texture coordinates run with the world (x, z times uvPerMeter): the app works them out.
+    const material = like.material.clone().setName(name).setExtras({ kind: 'ground', uvPerMeter: k });
+    material.getBaseColorTextureInfo()?.setExtension(KHRTextureTransform.EXTENSION_NAME, null);
     const n = fill.positions.length / 3;
     const normals = new Float32Array(n * 3);
-    const uvs = new Float32Array(n * 2);
-    for (let v = 0; v < n; v++) {
-      normals[v * 3 + 1] = 1;
-      uvs[v * 2] = fill.positions[v * 3] * k;
-      uvs[v * 2 + 1] = fill.positions[v * 3 + 2] * k;
-    }
+    for (let v = 0; v < n; v++) normals[v * 3 + 1] = 1;
     const prim = doc
       .createPrimitive()
       .setMaterial(material)
       .setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(fill.positions)).setBuffer(buffer))
       .setAttribute('NORMAL', doc.createAccessor().setType('VEC3').setArray(normals).setBuffer(buffer))
-      .setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(uvs).setBuffer(buffer))
       .setIndices(doc.createAccessor().setType('SCALAR').setArray(new Uint32Array(fill.indices)).setBuffer(buffer));
-    groups.ground.addChild(doc.createNode('DAB_FILL').setMesh(doc.createMesh('DAB_FILL').addPrimitive(prim)));
-    stats['ground:DAB_FILL'] = { tris: fill.indices.length / 3, verts: n };
+    groups.ground.addChild(doc.createNode(name).setMesh(doc.createMesh(name).addPrimitive(prim)));
+    stats[`ground:${name}`] = { tris: fill.indices.length / 3, verts: n };
   }
 
   const gpuTexels = texels();
 
-  await doc.transform(
-    weld(),
-    reorder({ encoder: MeshoptEncoder, target: 'size' }),
-    // UVs repeat over hundreds of tiles on the roads: they stay floats.
-    quantize({ pattern: /^(POSITION|NORMAL)$/, quantizePosition: 16, quantizeNormal: 8 }),
-  );
-  doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.FILTER });
-  doc.createExtension(KHRMeshQuantization).setRequired(true);
-  doc.createExtension(EXTTextureWebP).setRequired(true);
-  const io = new NodeIO()
-    .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, EXTTextureWebP])
-    .registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
+  if (!uvQuantized) transforms.dispose();
+  // Their Government House goes in a file of its own, fetched only when asked for (`?dab-gh=1`).
+  const dropTree = (n: Node) => {
+    for (const c of n.listChildren()) dropTree(c);
+    n.getMesh()?.dispose();
+    n.dispose();
+  };
+  if (!LOW && groups.gh.listChildren().length) {
+    const ghDoc = cloneDocument(doc);
+    for (const n of ghDoc.getRoot().listNodes()) if (n.getName() === 'dab') for (const c of n.listChildren()) if (c.getName() !== 'governmentHouse') dropTree(c);
+    await ghDoc.transform(prune());
+    const ghBytes = await writeGlb(ghDoc, join(OUT, 'district-gh.glb'));
+    console.log(`${join(OUT, 'district-gh.glb')}: ${(ghBytes / 1e6).toFixed(1)} MB`);
+  }
+  dropTree(groups.gh);
+  await doc.transform(prune());
   const suffix = LOW ? '-low' : '';
   const file = join(OUT, `district${suffix}.glb`);
-  const bytes = await io.writeBinary(doc);
-  writeFileSync(file, bytes);
+  const bytes = { byteLength: await writeGlb(doc, file) };
 
   // The walkable ground's height above their road level, 5 cm steps around 128, as a gray PNG
   // (grid points at whole meters from x0, z0).
@@ -1355,6 +1556,7 @@ async function main(): Promise<void> {
   for (const [k, v] of Object.entries(stats)) byKind[k.split(':')[0]] = (byKind[k.split(':')[0]] ?? 0) + v.tris;
   console.log(`${file}: ${(bytes.byteLength / 1e6).toFixed(1)} MB, ${Object.keys(stats).length} meshes, ${total.tris} triangles, ${total.verts} vertices`);
   console.log('triangles by kind', byKind);
+  console.log(`texture coordinates in 16 bits for ${uvQuantized} of ${kept.length} pieces`);
   console.log(`${textures.size} textures; drawn by default ${(gpuTexels / 1e6).toFixed(1)} Mtexels (about ${((gpuTexels * 4 * 1.33) / 1e6).toFixed(0)} MB on the GPU with mipmaps)`);
   if (process.env.DAB_VERBOSE) {
     for (const [k, v] of Object.entries(stats).sort((a, b) => b[1].tris - a[1].tris)) console.log(k, v.tris);

@@ -1,5 +1,6 @@
 import { BoxGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { AZADLIQ, AZADLIQ_HEADING, azadliqWorld, insideAzadliq } from './azadliqLayout';
+import { QUALITY } from '../render/quality';
 import { DAB_ON } from './driveAtBaku';
 import { at, merge, part } from './propKit';
 import { landmarkLampLight, propMaterial } from './streetFurniture';
@@ -58,12 +59,15 @@ function mast(): BufferGeometry {
 
 /**
  * The masts, and their light added to the lamp map (before the street
- * furniture bakes it). Null where the square isn't ours.
+ * furniture bakes it). Null where the square isn't ours; on phones only the
+ * light, which costs nothing to draw (the masts would be a draw call more).
  */
 export function createAzadliqMasts(terrain: Terrain): InstancedMesh | null {
   if (!DAB_ON) return null;
   // The floodlights face the square, across the avenue from the Boulevard.
   const heading = AZADLIQ_HEADING - Math.PI / 2;
+  addLight(heading);
+  if (QUALITY.low) return null;
   const mesh = new InstancedMesh(mast(), propMaterial(), MASTS_ALONG.length);
   mesh.name = 'azadliq-masts';
   const m = new Matrix4();
@@ -76,7 +80,10 @@ export function createAzadliqMasts(terrain: Terrain): InstancedMesh | null {
   mesh.computeBoundingSphere();
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  return mesh;
+}
 
+function addLight(heading: number): void {
   // A wash of light as pools of the lamp map's LED kinds in staggered rows: brightest over the
   // avenue (about the city's lit streets' brightest), dimming across the square toward the building.
   const deg = (heading * 180) / Math.PI;
@@ -94,5 +101,4 @@ export function createAzadliqMasts(terrain: Terrain): InstancedMesh | null {
       landmarkLampLight.push({ x, z, kind, heading: deg });
     }
   });
-  return mesh;
 }

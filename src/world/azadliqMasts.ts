@@ -86,24 +86,24 @@ export function createAzadliqMasts(terrain: Terrain): InstancedMesh | null {
 
 function addLight(heading: number): void {
   // An even wash of the lamp map's floodlight kind (4: high, broad and dim) in staggered rows,
-  // about as bright over the avenue as the city's lit streets, dimming across the square toward
-  // the building; the lamps along the building's foot (kind 3) light the forecourt warmer.
+  // with no pools: over the avenue a little dimmer than the city's streets lit from both sides,
+  // dimming across the square, and a touch brighter again on the forecourt before the building,
+  // lit up as in the night photos.
   const deg = (heading * 180) / Math.PI;
-  const rows: [across: number, step: number, kind: number][] = [
-    [-10, 20, 4],
-    [8, 20, 4],
-    [28, 26, 4],
-    [50, 26, 4],
-    [63, 24, 3],
-    // The forecourt, lit up before the building as in the night photos.
-    [84, 18, 3],
+  const rows: [across: number, step: number][] = [
+    [-10, 20],
+    [8, 20],
+    [28, 26],
+    [50, 26],
+    [80, 26],
+    [94, 26],
   ];
   const lamps: { x: number; z: number; kind: number; heading: number }[] = [];
-  rows.forEach(([c, step, kind], i) => {
+  rows.forEach(([c, step], i) => {
     for (let a = -8 + (i % 2) * step * 0.5; a <= 342; a += step) {
       const [x, z] = azadliqWorld(a, c);
       if (c > AZADLIQ.avenueEdge && !insideAzadliq(x, z)) continue;
-      lamps.push({ x, z, kind, heading: deg });
+      lamps.push({ x, z, kind: 4, heading: deg });
     }
   });
   addLandmarkLamps(lamps);

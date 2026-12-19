@@ -187,7 +187,8 @@ interface Chunk {
 export class RooftopClutter {
   private readonly buckets = new Map<string, Item[]>();
 
-  add(rings: Float64Array[], roofY: number, above: number, style: FacadeStyle, id: number): void {
+  /** Clutter on a flat roof; `keepOut` circles ([x, z, radius]) hold things already standing there (a dome). */
+  add(rings: Float64Array[], roofY: number, above: number, style: FacadeStyle, id: number, keepOut: [number, number, number][] = []): void {
     const outer = rings[0];
     let area = ringArea(outer);
     for (const h of rings.slice(1)) area -= ringArea(h);
@@ -205,7 +206,7 @@ export class RooftopClutter {
     const random = rng(id);
     // Things on a roof tend to line up with the building's first wall.
     const mainYaw = -Math.atan2(outer[3] - outer[1], outer[2] - outer[0]);
-    const placed: [number, number, number][] = [];
+    const placed: [number, number, number][] = [...keepOut];
     const tryPlace = (radius: number, margin: number): [number, number] | null => {
       for (let attempt = 0; attempt < 14; attempt++) {
         const x = minX + random() * (maxX - minX);
@@ -249,7 +250,7 @@ export class RooftopClutter {
       [KIND.dish, count(dishes)],
       [KIND.vent, count(vents)],
     ];
-    let total = placed.length;
+    let total = placed.length - keepOut.length;
     for (const [kind, n] of plan) {
       for (let k = 0; k < n && total < MAX_ITEMS; k++) {
         const radius = kind === KIND.tank ? 0.62 : kind === KIND.ac ? 0.48 : kind === KIND.dish ? 0.45 : 0.3;

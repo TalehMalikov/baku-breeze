@@ -93,6 +93,8 @@ function addLight(heading: number): void {
     [25, 26, 2],
     [47, 26, 2],
     [63, 24, 3],
+    // The forecourt, lit up before the building as in the night photos.
+    [84, 18, 3],
   ];
   rows.forEach(([c, step, kind], i) => {
     for (let a = -8 + (i % 2) * step * 0.5; a <= 342; a += step) {

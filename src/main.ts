@@ -32,7 +32,7 @@ import { ContextMenu } from './ui/contextMenu';
 import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
 import { createAzadliqMasts } from './world/azadliqMasts';
-import { azadliqBusStops, azadliqProps, azadliqTraffic, createAzadliqGround, joinAzadliqGround } from './world/azadliqSquare';
+import { azadliqBusStops, azadliqProps, createAzadliqGround, joinAzadliqGround } from './world/azadliqSquare';
 import { createCity } from './world/city';
 import { DAB_ON, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
@@ -131,8 +131,7 @@ scene.add(city.group);
 const masts = createAzadliqMasts(terrain);
 if (masts) scene.add(masts);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
-// The traffic drives the avenue's nine lanes before the square (OSM maps four).
-const traffic = new Traffic(azadliqTraffic(data), terrain);
+const traffic = new Traffic(data, terrain);
 // No cars down the odd street the district built over.
 const closed = dabClosed();
 if (closed) traffic.close(closed);

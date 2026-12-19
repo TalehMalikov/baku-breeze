@@ -1,7 +1,6 @@
 import { BufferGeometry, Color, ShapeUtils, Vector2, type Material, type Mesh, type Object3D } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { BusStopsData } from '../data/busStopsData';
-import type { CityData } from '../data/cityData';
 import type { PropsData } from '../data/propsData';
 import { patchMaterial } from '../render/patches';
 import { AZADLIQ, AZADLIQ_HEADING, AZADLIQ_OUTLINE, azadliqFrame, azadliqWorld, insideAzadliq } from './azadliqLayout';
@@ -21,8 +20,9 @@ import type { Terrain } from './terrain';
  *   shade of their own, with faint joints between.
  * - The avenue, one way east here: nine lanes with long white dashes, short
  *   dashes beside the curb lane, a yellow line along the Boulevard's curb and
- *   a solid white line where the square begins. Our traffic drives the same
- *   nine lanes (azadliqTraffic).
+ *   a solid white line where the square begins. Our traffic keeps OSM's four
+ *   lanes, which fall in the middle four of the nine (a wider road for it
+ *   narrows again past the square, where the cars jam).
  * - Along the forecourt a lane marked off by a solid and a dashed line.
  * - The forecourt: gray granite slabs in courses, a darker curb course, and a
  *   row of long octagonal cartouches inlaid in dark red granite, centered on
@@ -218,7 +218,11 @@ export function azadliqProps(props: PropsData): PropsData {
   return { ...props, trees: trees.flat, treeBeds: beds, lamps: sift(props.lamps, 4).flat, benches: sift(props.benches, 3).flat };
 }
 
-/** Bus stops on the avenue move to the Boulevard's curb, where the buses pull up in the curb lane. */
+/**
+ * Bus stops on the avenue move to the Boulevard's curb, onto the sidewalk.
+ * (Our buses, in the middle four lanes, pass them by rather than pull up in
+ * the middle of the avenue, ten meters from the shelter.)
+ */
 export function azadliqBusStops(data: BusStopsData): BusStopsData {
   if (!DAB_ON) return data;
   const k = data.precision;
@@ -233,29 +237,4 @@ export function azadliqBusStops(data: BusStopsData): BusStopsData {
     stops[i + 1] = Math.round(z * k);
   }
   return { ...data, stops };
-}
-
-/**
- * The city data for our traffic: OSM's middle of the avenue between the two
- * junctions (four lanes) widened to the nine the square's paint shows, curb to
- * square. Only the traffic gets it; the roads and the walkers keep OSM's.
- */
-export function azadliqTraffic(data: CityData): CityData {
-  if (!DAB_ON) return data;
-  const s = 1 / data.precision;
-  const middle = (AZADLIQ.curb + AZADLIQ.avenueEdge) / 2;
-  const width = AZADLIQ.avenueEdge - AZADLIQ.curb;
-  const roads = data.roads.map((road) => {
-    const [cls, , line, oneway] = road;
-    if (!oneway) return road;
-    const n = line.length / 2;
-    for (let i = 0; i < n; i++) {
-      const [a, c] = azadliqFrame(line[i * 2] * s, line[i * 2 + 1] * s);
-      if (Math.abs(c) > 1 || a < -1 || a > 335) return road;
-    }
-    // Shift: meters right of the line as stored (the side away from the square, when it runs east).
-    const east = azadliqFrame(line[n * 2 - 2] * s, line[n * 2 - 1] * s)[0] > azadliqFrame(line[0] * s, line[1] * s)[0];
-    return [cls, Math.round(width * data.precision), line, oneway, Math.round((east ? -middle : middle) * data.precision)] as typeof road;
-  });
-  return { ...data, roads };
 }

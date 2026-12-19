@@ -788,9 +788,9 @@ function addBuilding(
           const x = r[i * 2] + ux * sc;
           const z = r[i * 2 + 1] + uz * sc;
           const frame = { x, z, ground, ux, uz, sx: unit / spec.bay, ky: layout[1] / spec.floor, kg: layout[0] / spec.ground };
-          // Up to where a building next door covers this wall.
+          // Up to where a building next door covers this wall. Courtyards (holes) get no shops.
           const clear = covered(x + uz * 0.6, z - ux * 0.6, id) - ground;
-          props.bay(key, style, frame, layout, floors, (fl) => storeyKind(style, seed, fl, col, bays), groundVariant(style, seed, col), seed + col * 0.013, clear);
+          props.bay(key, style, frame, layout, floors, (fl) => storeyKind(style, seed, fl, col, bays), ri === 0 ? groundVariant(style, seed, col) : -1, seed + col * 0.013, clear);
         }
       }
     }

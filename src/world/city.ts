@@ -12,6 +12,7 @@ import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
 import { HIGHLAND_REPLACED } from './landmarks/highlandSite';
 import { createMosques } from './mosques';
 import { createPiers } from './piers';
+import type { DrapeBuilder } from './drape';
 import { createRoads } from './roads';
 import { createSurfaces } from './surfaces';
 import type { Terrain } from './terrain';
@@ -21,6 +22,8 @@ export function createCity(
   data: CityData,
   terrain: Terrain,
   landmarks: LandmarkData | null,
+  /** Drawn over the roads, in their mesh: the junctions' markings. */
+  decorateRoads: ((builder: DrapeBuilder) => void) | null = null,
 ): { group: Group; collision: CollisionWorld } {
   const group = new Group();
   group.name = 'city';
@@ -38,7 +41,7 @@ export function createCity(
   group.add(
     ...land,
     ...createSurfaces(data, terrain),
-    createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround),
+    createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround, decorateRoads),
     buildings,
     createMosques(data, terrain, skip, landmarks?.oldCity ?? null),
   );

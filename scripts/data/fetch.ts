@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CITY_AREAS } from '../../src/data/geo.ts';
-import { coastlineQuery, CONTEXT, featuresQuery, landmarksQuery, OLD_CITY, OVERPASS_URL, propsQuery, RAW_DIR } from './config.ts';
+import { coastlineQuery, CONTEXT, featuresQuery, junctionsQuery, landmarksQuery, OLD_CITY, OVERPASS_URL, propsQuery, RAW_DIR } from './config.ts';
 import { processAll } from './process.ts';
 import { fetchTerrainTiles } from './terrain.ts';
 
@@ -57,5 +57,6 @@ await download('area-a.json', featuresQuery(CITY_AREAS));
 await download('context-coastline.json', coastlineQuery(CONTEXT));
 await download('landmarks.json', landmarksQuery(OLD_CITY));
 await download('props-a.json', propsQuery(CITY_AREAS));
+await download('junctions-a.json', junctionsQuery(CITY_AREAS));
 await fetchTerrainTiles(force);
 await processAll();

@@ -13,6 +13,7 @@ import {
 } from 'three';
 import { loadBusStopsData, type BusStopsData } from './data/busStopsData';
 import { loadCityData } from './data/cityData';
+import { loadJunctionsData, type JunctionsData } from './data/junctionsData';
 import { loadLandmarkData, type LandmarkData } from './data/landmarkData';
 import { loadPropsData, type PropsData } from './data/propsData';
 import { loadTerrainData } from './data/terrainData';
@@ -35,7 +36,8 @@ import { createAzadliqMasts } from './world/azadliqMasts';
 import { azadliqBusStops, azadliqProps, createAzadliqGround, joinAzadliqGround } from './world/azadliqSquare';
 import { createCity } from './world/city';
 import { highlandProps } from './world/landmarks/highlandSite';
-import { DAB_ON, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
+import { Crossroads } from './world/crossroads';
+import { DAB_ON, dabArea, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
 import { updateLandmarks } from './world/landmarks';
 import { Terrain } from './world/terrain';
@@ -92,9 +94,10 @@ let terrain;
 let landmarks: LandmarkData | null = null;
 let props: PropsData | null = null;
 let busStopsData: BusStopsData | null = null;
+let junctionInfo: JunctionsData | null = null;
 try {
   const base = `${import.meta.env.BASE_URL}data/`;
-  const [cityData, terrainData, landmarkData, propsData, stopsData] = await Promise.all([
+  const [cityData, terrainData, landmarkData, propsData, stopsData, junctionsData] = await Promise.all([
     loadCityData(`${base}area-a.json`),
     loadTerrainData(`${base}terrain-a.bin`),
     // The city still works without the landmarks; they fall back to plain boxes.
@@ -110,7 +113,12 @@ try {
       console.warn('Bus stops unavailable:', err);
       return null;
     }),
+    loadJunctionsData(`${base}junctions.json`).catch((err: unknown) => {
+      console.warn('Junction details unavailable:', err);
+      return null;
+    }),
   ]);
+  junctionInfo = junctionsData;
   props = propsData;
   busStopsData = stopsData;
   data = cityData;
@@ -125,7 +133,9 @@ const azadliq = createAzadliqGround(terrain);
 prepareDriveAtBaku();
 // Our trees, lamps and benches step out of the district's carriageways, and off the square.
 if (props) props = azadliqProps(dabProps(props));
-const city = createCity(data, terrain, landmarks);
+// The junctions: painted onto the roads, with their lights and signs (the district has its own).
+const crossroads = new Crossroads(data, junctionInfo, terrain, landmarks?.oldCity ?? null, DAB_ON ? (x, z) => dabArea().inside(x, z) : () => false);
+const city = createCity(data, terrain, landmarks, (builder) => crossroads.paint(builder));
 joinAzadliqGround(city.group, azadliq);
 scene.add(city.group);
 // Nor do they stand in Highland Park's stairs or the funicular's cutting.
@@ -142,6 +152,7 @@ if (closed) traffic.close(closed);
 const stops = busStopsData ? dabBusStops(azadliqBusStops(busStopsData)) : null;
 const busStops = stops ? new BusStops(stops.drawn, terrain) : null;
 if (stops) traffic.setStops(stops.served);
+crossroads.connect(traffic);
 const pedestrians = new Pedestrians(data, terrain, {
   props,
   landmarks,
@@ -150,7 +161,7 @@ const pedestrians = new Pedestrians(data, terrain, {
   carriageway: dabCarriageway(),
 });
 pedestrians.setTime(startTime.hours);
-scene.add(traffic.group, pedestrians.group);
+scene.add(traffic.group, pedestrians.group, crossroads.group);
 if (busStops) scene.add(busStops.group);
 
 const input = new Input(renderer.domElement);
@@ -226,7 +237,7 @@ new ContextMenu(renderer.domElement, {
 new Credits();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -258,6 +269,7 @@ renderer.setAnimationLoop((timestamp) => {
   farShadow.update(sun.direction, sun.light.intensity > 0, camera);
   updateLandmarks(timer.getElapsed());
   updateTrees(camera, altitude);
+  crossroads.update(dt, camera);
   traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);
   busStops?.update(camera, altitude);
   pedestrians.update(dt, camera);

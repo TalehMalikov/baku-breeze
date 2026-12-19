@@ -16,8 +16,30 @@ export function setDrapeHole(h: DrapeHole | null): void {
   hole = h;
 }
 
-function nearHole(poly: ArrayLike<number>, n: number): boolean {
-  if (!hole) return false;
+/**
+ * Ground a landmark digs into (a cutting below the terrain, such as the
+ * funicular's): drapes leave these convex polygons bare, and the landmark
+ * draws its own floor and walls there.
+ */
+const cuts: { poly: number[]; x0: number; z0: number; x1: number; z1: number }[] = [];
+
+/** Leaves a convex polygon (flat x, z, either winding) out of every drape built from now on. */
+export function addDrapeCut(poly: readonly number[]): void {
+  const n = poly.length / 2;
+  let area = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) area += poly[j * 2] * poly[i * 2 + 1] - poly[i * 2] * poly[j * 2 + 1];
+  // Counterclockwise, so each edge has the cut on its left.
+  const ccw: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const i = area < 0 ? n - 1 - k : k;
+    ccw.push(poly[i * 2], poly[i * 2 + 1]);
+  }
+  const xs = ccw.filter((_, i) => i % 2 === 0);
+  const zs = ccw.filter((_, i) => i % 2 === 1);
+  cuts.push({ poly: ccw, x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs), z1: Math.max(...zs) });
+}
+
+function bounds(poly: ArrayLike<number>, n: number): [number, number, number, number] {
   let x0 = Infinity;
   let z0 = Infinity;
   let x1 = -Infinity;
@@ -28,7 +50,62 @@ function nearHole(poly: ArrayLike<number>, n: number): boolean {
     z0 = Math.min(z0, poly[k * 2 + 1]);
     z1 = Math.max(z1, poly[k * 2 + 1]);
   }
+  return [x0, z0, x1, z1];
+}
+
+function nearCut(poly: ArrayLike<number>, n: number): boolean {
+  if (!cuts.length) return false;
+  const [x0, z0, x1, z1] = bounds(poly, n);
+  return cuts.some((c) => x1 > c.x0 && x0 < c.x1 && z1 > c.z0 && z0 < c.z1);
+}
+
+function nearDistrict(poly: ArrayLike<number>, n: number): boolean {
+  if (!hole) return false;
+  const [x0, z0, x1, z1] = bounds(poly, n);
   return x1 > hole.box.x0 && x0 < hole.box.x1 && z1 > hole.box.z0 && z0 < hole.box.z1;
+}
+
+function nearHole(poly: ArrayLike<number>, n: number): boolean {
+  return nearDistrict(poly, n) || nearCut(poly, n);
+}
+
+/** The parts of a convex polygon outside every cut, as convex polygons of the same winding. */
+function outsideCuts(poly: number[]): number[][] {
+  let pieces = [poly];
+  for (const c of cuts) {
+    const next: number[][] = [];
+    for (const piece of pieces) {
+      const [x0, z0, x1, z1] = bounds(piece, piece.length / 2);
+      if (!(x1 > c.x0 && x0 < c.x1 && z1 > c.z0 && z0 < c.z1)) {
+        next.push(piece);
+        continue;
+      }
+      // Outside the first edge, or inside it and outside the second, and so on; what is inside them all goes.
+      let rest = piece;
+      const n = c.poly.length / 2;
+      for (let k = 0; k < n && rest.length >= 6; k++) {
+        const ax = c.poly[k * 2];
+        const az = c.poly[k * 2 + 1];
+        const q = (k + 1) % n;
+        const ex = c.poly[q * 2] - ax;
+        const ez = c.poly[q * 2 + 1] - az;
+        // Inside (on the left): ex * (z - az) - ez * (x - ax) >= 0.
+        const out = clipArray(rest, ez, -ex, ex * az - ez * ax);
+        if (out.length >= 6) next.push(out);
+        rest = clipArray(rest, -ez, ex, ez * ax - ex * az);
+      }
+    }
+    pieces = next;
+  }
+  return pieces;
+}
+
+function clipArray(poly: number[], a: number, b: number, c: number): number[] {
+  const n = poly.length / 2;
+  const src = Float64Array.from(poly);
+  const dst = new Float64Array((n + 2) * 2);
+  const m = clip(src, n, a, b, c, dst);
+  return Array.from(dst.subarray(0, m * 2));
 }
 
 /**
@@ -166,9 +243,12 @@ export class DrapeBuilder {
 
   /** A convex polygon (facing up) inside cell (i, j): split along the diagonal, then emitted. */
   private cellPolygon(i: number, j: number, poly: Float64Array, n: number): void {
-    if (hole && nearHole(poly, n)) {
-      for (const piece of hole.outside(Array.from(poly.subarray(0, n * 2)))) {
-        if (piece.length >= 6 && piece.length <= MAX_POINTS * 2) this.cellPiece(i, j, Float64Array.from(piece), piece.length / 2);
+    if (nearHole(poly, n)) {
+      const flat = Array.from(poly.subarray(0, n * 2));
+      for (const part of hole && nearDistrict(poly, n) ? hole.outside(flat) : [flat]) {
+        for (const piece of cuts.length ? outsideCuts(part) : [part]) {
+          if (piece.length >= 6 && piece.length <= MAX_POINTS * 2) this.cellPiece(i, j, Float64Array.from(piece), piece.length / 2);
+        }
       }
       return;
     }

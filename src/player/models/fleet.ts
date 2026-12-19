@@ -698,7 +698,18 @@ function farShape(p: Parts, type: VehicleType): void {
   const ws = b.windshield;
   const glassEnd = b.backlight[1] > b.backlight[0] ? b.backlight[1] : b.windows[b.windows.length - 1][1];
   const roofEnd = b.backlight[1] > b.backlight[0] ? b.backlight[0] : glassEnd;
-  const zs = [...new Set([...b.roofline.map(([z]) => z), ws[0], ws[1], roofEnd, glassEnd])].sort((a, c) => a - c);
+  const all = [...new Set([...b.roofline.map(([z]) => z), ws[0], ws[1], roofEnd, glassEnd])].sort((a, c) => a - c);
+  // Points closer than 15 cm don't show from 300 m away: keep the ends and where the glass starts and stops.
+  const keys = new Set([all[0], all[all.length - 1], ws[0], ws[1], roofEnd, glassEnd]);
+  const zs: number[] = [];
+  for (const z of all) {
+    const last = zs[zs.length - 1];
+    if (last === undefined || z - last >= 0.15) zs.push(z);
+    else if (keys.has(z)) {
+      if (keys.has(last)) zs.push(z);
+      else zs[zs.length - 1] = z;
+    }
+  }
   const floor = (b.floor ?? 0.22) + b.lift + 0.1;
   const body: [number, number][] = zs.map((z) => [z, z > ws[0] + 0.01 && z < glassEnd - 0.01 ? beltY(z) : topY(z)]);
   p.add(VM.PAINT, prism([...body, [b.zr, floor], [b.zf, floor]], b.w * 1.94));

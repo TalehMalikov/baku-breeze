@@ -19,6 +19,20 @@ function holdsLight(root: Object3D): boolean {
 
 /** A tiny HDR target like the one the scene is drawn into, so shaders compile for it rather than for the screen. */
 let target: WebGLRenderTarget | null = null;
+const hdrTarget = (): WebGLRenderTarget => (target ??= new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true }));
+
+/**
+ * Compiles the shaders `root` needs, in parallel where the browser can, for the
+ * HDR target the scene is drawn into (compiled for the screen, they come out
+ * tone-mapped and would be compiled again when first drawn).
+ */
+export function compileFor(renderer: WebGLRenderer, root: Object3D, camera: Camera, scene: Scene): Promise<unknown> {
+  const previous = renderer.getRenderTarget();
+  renderer.setRenderTarget(hdrTarget());
+  const compiling = renderer.compileAsync(root, camera, scene);
+  renderer.setRenderTarget(previous);
+  return compiling;
+}
 
 /**
  * Compiles every shader `root` needs (in parallel where the browser can), then
@@ -27,14 +41,8 @@ let target: WebGLRenderTarget | null = null;
  * the root comes into view (e.g. behind the loading screen).
  */
 export async function warmUp(renderer: WebGLRenderer, scene: Scene, camera: Camera, root: Object3D = scene): Promise<void> {
-  target ??= new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: true });
-
   // Compile first. This changes nothing in the scene, so frames can go on being drawn meanwhile.
-  let previous = renderer.getRenderTarget();
-  renderer.setRenderTarget(target);
-  const compiling = renderer.compileAsync(root, camera, scene);
-  renderer.setRenderTarget(previous);
-  await compiling;
+  await compileFor(renderer, root, camera, scene);
 
   // Then one draw, all in this task: everything visible under the root, regardless of the
   // view. Hidden objects (like the buildings' close-up detail, 170 MB of it) only got their
@@ -44,8 +52,10 @@ export async function warmUp(renderer: WebGLRenderer, scene: Scene, camera: Came
     culled.push([o, o.frustumCulled]);
     o.frustumCulled = false;
   });
-  // The root's ancestors have to be visible, and (when warming a part of the scene) what isn't under it hidden.
-  const shown: [Object3D, boolean][] = [];
+  // The root itself (it may be waiting hidden to be shown) and its ancestors have to be visible,
+  // and (when warming a part of the scene) what isn't under it hidden.
+  const shown: [Object3D, boolean][] = [[root, root.visible]];
+  root.visible = true;
   for (let o: Object3D = root; o.parent; o = o.parent) {
     shown.push([o.parent, o.parent.visible]);
     o.parent.visible = true;
@@ -56,9 +66,9 @@ export async function warmUp(renderer: WebGLRenderer, scene: Scene, camera: Came
       }
     }
   }
-  previous = renderer.getRenderTarget();
+  const previous = renderer.getRenderTarget();
   try {
-    renderer.setRenderTarget(target);
+    renderer.setRenderTarget(hdrTarget());
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
   } finally {

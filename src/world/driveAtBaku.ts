@@ -20,6 +20,7 @@ import { addFarShadow, type FarShadow } from '../render/farShadow';
 import { addLampLight } from '../render/lampLight';
 import { addBounce, addHaze, cityLightUniforms, patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
+import { compileFor } from '../render/warmUp';
 import { setDrapeHole } from './drape';
 import { makeDabArea, type DabArea } from './driveAtBakuArea';
 import { DAB_CLOSED, DAB_OUTLINE, DAB_ROADS } from './driveAtBakuOutline';
@@ -277,7 +278,9 @@ if ( cityLights > 0.0 && vDabAbove > 2.4 ) {
 	// Dark, not brown (wooden doors, stone recesses), or clearly blue curtain glass.
 	float dark = smoothstep( 0.07, 0.02, lum ) * step( c.r, c.b + 0.02 );
 	float blue = smoothstep( 0.04, 0.12, c.b - c.r ) * smoothstep( 0.02, 0.08, c.b );
-	float glass = max( dark, blue * 0.45 );
+	// Only on walls: their blue-grey slate and dark tar roofs would light up in squares.
+	float wall = 1.0 - smoothstep( 0.3, 0.5, abs( inverseTransformDirection( normal, viewMatrix ).y ) );
+	float glass = max( dark, blue * 0.45 ) * wall;
 	vec3 cell = floor( vec3( vDabWorld.x / 3.4, vDabAbove / 3.3, vDabWorld.z / 3.4 ) );
 	float h = fract( sin( dot( cell, vec3( 12.9898, 78.233, 37.719 ) ) ) * 43758.5453 );
 	float h2 = fract( h * 13.37 + 0.17 );
@@ -402,7 +405,7 @@ export class DriveAtBaku {
     if (renderer && camera) {
       const staging = new Group();
       for (const mesh of meshes) staging.add(mesh);
-      await renderer.compileAsync(staging, camera, scene);
+      await compileFor(renderer, staging, camera, scene);
       // Textures go up a few at a time.
       const textures = new Set<Texture>();
       for (const mesh of meshes) {

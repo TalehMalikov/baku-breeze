@@ -174,7 +174,10 @@ const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 // The district from DriveAtBaku's map (his circuit; the Government House district on phones) arrives in the background.
 const district = DAB_ON ? new DriveAtBaku() : null;
-district?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow, renderer, camera).catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
+// Readied hidden, like the rest of the city, so it doesn't stall when it first comes into view.
+district
+  ?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow, renderer, camera, (root) => warmUp(renderer, scene, camera, root))
+  .catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
 
 // Prepare every shader, texture and buffer now, behind the loading message, so
 // nothing stalls the first time it comes into view (on phones, for up to seconds).

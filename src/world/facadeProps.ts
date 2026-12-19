@@ -28,7 +28,7 @@ import { cityLightUniforms, patchMaterial } from '../render/patches';
  */
 
 const TILE = 250; // meters: the buildings' tiles
-const RANGE = 230; // meters from the camera to a tile's edge
+const RANGE = 160; // meters from the camera to a tile's edge (signs and boxes are a few pixels beyond)
 
 /** Kinds, in the order of the shapes. */
 const KIND = { box: 0, dish: 1, awning: 2 } as const;

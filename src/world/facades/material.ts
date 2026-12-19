@@ -218,18 +218,10 @@ float fPitched = vFacade.y < -1.5 ? 1.0 : 0.0;
 float fRibTilt = 0.0;
 float fMetalRough = 0.55;
 float fMetal = 0.0;
-// Which way u runs across the surface, in view space (from how u changes across the screen;
-// derivatives outside any branch): the ribs lean the normal along it.
-vec3 fTu;
-{
-	vec3 P = - vViewPosition;
-	vec3 dPx = dFdx( P );
-	vec3 dPy = dFdy( P );
-	vec3 Ng = normalize( vNormal );
-	vec3 c2 = cross( dPy, Ng );
-	vec3 c1 = cross( Ng, dPx );
-	fTu = normalize( ( c2 * fdU.x + c1 * fdU.y ) * sign( dot( dPx, c2 ) ) + 1e-9 );
-}
+// How the view position changes across the screen (derivatives outside any branch): on the
+// hipped roofs, this gives which way u runs, and the ribs lean the normal along it.
+vec3 fdPx = dFdx( - vViewPosition );
+vec3 fdPy = dFdy( - vViewPosition );
 float fCol = floor( vFacade.x );
 float fFloor = -3.0;
 float fZone = 1.0;
@@ -423,8 +415,13 @@ metalnessFactor = fPitched > 0.5 ? fMetal : fGlass * ( 1.0 - fCurtain ) * ( fCur
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
-if ( fPitched > 0.5 ) normal = normalize( normal + fTu * fRibTilt );
-else {
+if ( fPitched > 0.5 ) {
+	vec3 Ng = normalize( vNormal );
+	vec3 c2 = cross( fdPy, Ng );
+	vec3 c1 = cross( Ng, fdPx );
+	vec3 fTu = normalize( ( c2 * fdU.x + c1 * fdU.y ) * sign( dot( fdPx, c2 ) ) + 1e-9 );
+	normal = normalize( normal + fTu * fRibTilt );
+} else {
 	vec2 nxy = fDet.rg * 2.0 - 1.0;
 	vec3 tsn = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
 	normal = normalize( normalize( vFT ) * tsn.x + normalize( vFB ) * tsn.y + normal * tsn.z );

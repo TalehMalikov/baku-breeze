@@ -2,6 +2,7 @@ import { CanvasTexture, NoColorSpace, RepeatWrapping, Vector4, type Material } f
 import { LANE_WIDTH } from '../data/cityData';
 import { bboxToWorld, CITY_AREAS } from '../data/geo';
 import { patchMaterial } from '../render/patches';
+import { arrowAtlas, JUNCTION_GLSL, JUNCTION_GLSL_TOP, JUNCTIONS_ON } from './junctionPaint';
 
 /** The city's boxes in world x/z (minX, minZ, maxX, maxZ): paving inside them, soil far outside. */
 const cityRects = {
@@ -90,6 +91,7 @@ export function addGroundDetail(material: Material): void {
   patchMaterial(material, 'ground-detail', (shader) => {
     shader.uniforms.cityRects = cityRects;
     shader.uniforms.grassMap = { value: grassTexture() };
+    if (JUNCTIONS_ON) shader.uniforms.junctionArrows = { value: arrowAtlas() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 surface;\nvarying vec4 vSurface;\nvarying vec2 vGroundXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;\nvGroundXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
@@ -101,6 +103,7 @@ varying vec4 vSurface;
 varying vec2 vGroundXZ;
 uniform vec4 cityRects[ ${CITY_AREAS.length} ];
 uniform sampler2D grassMap;
+${JUNCTIONS_ON ? 'uniform sampler2D junctionArrows;' : ''}
 // Distance to the nearest of the city's boxes (0 inside one).
 float cityDistance( vec2 p ) {
 	float d = 1e9;
@@ -151,21 +154,25 @@ bool gOneway = vSurface.x - gKind > 0.1; // one-way roads carry kind + 0.25
 vec2 gp = vGroundXZ;
 vec2 gw = fwidth( gp );
 vec2 gRoad = vec2( vSurface.y, vSurface.z * vSurface.w ); // meters along, meters across (left +)
-vec2 grw = fwidth( gRoad );
+vec2 grw = fwidth( gRoad );${JUNCTION_GLSL_TOP}
 float gBig = gNoise( gp * 0.013 + 3.1 );
 float gMid = gNoiseAA( gp * 0.11, gw * 0.11 );
 float gFine = gNoiseAA( gp * 1.9, gw * 1.9 );
 float gRough = 0.92;
 float gBump = 0.0; // height for the bump below (grass blades)
 vec3 gc;
-if ( gKind == 1.0 || gKind == 6.0 ) {
+if ( gKind == 1.0 || gKind == 6.0 || gKind > 8.5 ) {
 	// Asphalt: fine grain, darker patches, lighter repairs; curbs and markings on main roads.
 	float half_ = vSurface.w;
 	// Worn, sun-bleached asphalt: Baku's streets are a mid gray, not fresh black (photos of its
-	// avenues in sun read 105-120 on screen, about the albedo of aged asphalt).
-	vec3 asphalt = gKind == 1.0 ? vec3( 0.13, 0.13, 0.13 ) : vec3( 0.15, 0.147, 0.142 );
+	// avenues in sun read 105-120 on screen, about the albedo of aged asphalt). Service roads a
+	// touch lighter; the junctions' kinds take the main roads' asphalt.
+	vec3 asphalt = gKind == 6.0 ? vec3( 0.15, 0.147, 0.142 ) : vec3( 0.13, 0.13, 0.13 );
 	gc = asphalt * ( 0.82 + 0.3 * gFine + 0.25 * gMid );
 	gc = mix( gc, gc * 1.45, smoothstep( 0.68, 0.72, gNoise( gp * 0.07 + 9.0 ) ) * 0.6 );
+	// Road paint and kerb stones (the junctions' markings use them too, junctionPaint.ts).
+	vec3 gPaint = vec3( 0.55, 0.55, 0.52 ) * ( 0.8 + 0.2 * gFine );
+	vec3 gKerb = vec3( 0.36, 0.35, 0.33 ) * ( 0.85 + 0.2 * gFine );
 	float across = abs( gRoad.y );
 	if ( gKind == 1.0 && half_ >= 3.0 ) {
 		float paint = 0.0;
@@ -191,13 +198,14 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 		if ( k > 0.5 && k < lanes - 0.5 ) paint = max( paint, gLine( pos - k * laneW, 0.05, grw.y ) * dash6 );
 		// Edge lines.
 		paint = max( paint, gLine( across - ( half_ - 0.45 ), 0.05, grw.y ) );
-		gc = mix( gc, vec3( 0.55, 0.55, 0.52 ) * ( 0.8 + 0.2 * gFine ), paint * 0.85 );
+		gc = mix( gc, gPaint, paint * 0.85 );
 	}
 	// Curb stones along both edges.
 	if ( gKind == 1.0 ) {
 		float curb = smoothstep( half_ - 0.22 - grw.y, half_ - 0.22 + grw.y, across );
-		gc = mix( gc, vec3( 0.36, 0.35, 0.33 ) * ( 0.85 + 0.2 * gFine ), curb );
+		gc = mix( gc, gKerb, curb );
 	}
+	${JUNCTION_GLSL}
 	gRough = 0.88;
 } else if ( gKind == 2.0 ) {
 	// Stone slabs laid along the path.

@@ -9,8 +9,10 @@ import { dabBuildings } from './driveAtBaku';
 import { createLand } from './land';
 import { createLandmarks } from './landmarks';
 import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
+import { HIGHLAND_REPLACED } from './landmarks/highlandSite';
 import { createMosques } from './mosques';
 import { createPiers } from './piers';
+import type { DrapeBuilder } from './drape';
 import { createRoads } from './roads';
 import { createSurfaces } from './surfaces';
 import type { Terrain } from './terrain';
@@ -20,13 +22,15 @@ export function createCity(
   data: CityData,
   terrain: Terrain,
   landmarks: LandmarkData | null,
+  /** Drawn over the roads, in their mesh: the junctions' markings. */
+  decorateRoads: ((builder: DrapeBuilder) => void) | null = null,
 ): { group: Group; collision: CollisionWorld } {
   const group = new Group();
   group.name = 'city';
   const s = 1 / data.precision;
   // The Government House district is drawn from DriveAtBaku's map instead (see driveAtBaku.ts).
   const district = dabBuildings(data);
-  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? GOVERNMENT_SQUARE_CLEARED : []), ...district]);
+  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED] : []), ...district]);
   const { group: buildings, footprints } = createBuildings(data, terrain, skip);
   // Their buildings stand on OSM's outlines (within a meter or two): those still block walking.
   for (const [id, , mh, , polygon] of data.buildings) if (district.has(id) && mh * s < 2) footprints.push(footprintFromPolygon(polygon, s));
@@ -37,7 +41,7 @@ export function createCity(
   group.add(
     ...land,
     ...createSurfaces(data, terrain),
-    createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround),
+    createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround, decorateRoads),
     buildings,
     createMosques(data, terrain, skip, landmarks?.oldCity ?? null),
   );

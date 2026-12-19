@@ -11,8 +11,11 @@ import { createFlagSquare } from './flagSquare';
 import { createFlameTowers, ledUniforms } from './flameTowers';
 import { createGovernmentHouse } from './governmentHouse';
 import { createHighlandPark, flameUniforms } from './highlandPark';
+import { updateFunicular } from './funicular';
+import { createHighlandSite, standOn } from './highlandSite';
 import { createMaidenTower } from './maidenTower';
 import { createMarriott } from './marriott';
+import { createMetroPyramid } from './metroPyramid';
 import { createShirvanshahsPalace } from './shirvanshahs';
 import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
@@ -55,11 +58,18 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createHighlandPark(data, terrain),
     createGovernmentHouse(data.governmentHouse, terrain),
     createMarriott(data.marriott, terrain),
+    createMetroPyramid(terrain, limestone),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
   ]) {
     group.add(built.group);
     footprints.push(...built.footprints);
   }
+
+  // Last, since its stairs and terraces become ground the others would otherwise stand on.
+  const highland = createHighlandSite(terrain, limestone);
+  group.add(highland.group);
+  footprints.push(...highland.footprints);
+  standOn(terrain, highland.surfaces);
 
   return { group, footprints };
 }
@@ -70,5 +80,6 @@ export function updateLandmarks(seconds: number): void {
   crystalUniforms.crystalTime.value = seconds;
   updateFlag(seconds);
   flameUniforms.flameTime.value = seconds;
+  updateFunicular(seconds);
   siteUniforms.siteTime.value = seconds;
 }

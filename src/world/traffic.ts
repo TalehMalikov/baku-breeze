@@ -628,6 +628,23 @@ export class Traffic {
     return true;
   }
 
+  /** Whether the stretch past the junction ahead has room for the car at its start in some lane. */
+  private exitFree(car: Car): boolean {
+    const next = car.next;
+    if (next < 0) return true;
+    const subs = this.offsets[next].length;
+    const need = car.len + MIN_GAP + 1.5;
+    let blocked = 0;
+    for (let j = this.head[next]; j >= 0; j = this.chain[j]) {
+      const o = this.cars[j];
+      if (o.lane !== next || o.v > 2 || o.s - o.len / 2 > need) continue;
+      blocked |= 1 << Math.min(o.sub, 30);
+      if (o.fromSub >= 0) blocked |= 1 << Math.min(o.fromSub, 30);
+    }
+    for (let k = 0; k < subs; k++) if (!(blocked & (1 << Math.min(k, 30)))) return true;
+    return false;
+  }
+
   /** Whether car `self` turning into lane `lane`, sub-lane `sub`, at s would have room there. */
   private roomAt(lane: number, sub: number, s: number, self: number): boolean {
     const len = this.cars[self].len;
@@ -934,11 +951,17 @@ export class Traffic {
       // The head of a jam that won't clear (the car ahead, if any, has stood there no longer and isn't
       // already squeezing through) gets going again.
       if (car.unstick <= 0 && car.stuck > STUCK) {
+        const seen = Math.hypot(car.x - cx, car.z - cz) < UNSTICK_SEEN;
         const o = car.lead >= 0 ? this.cars[car.lead] : null;
-        if (!o || (o.unstick <= 0 && o.v < 0.5 && o.stuck <= car.stuck)) {
+        if (!seen) {
+          // Out of sight, any car stuck that long starts over elsewhere, draining the jam.
           car.stuck = 0;
           car.lead = -1;
-          if (Math.hypot(car.x - cx, car.z - cz) < UNSTICK_SEEN || !this.place(car)) car.unstick = UNSTICK;
+          if (!this.place(car)) car.unstick = UNSTICK;
+        } else if (!o || (o.unstick <= 0 && o.v < 0.5 && o.stuck <= car.stuck)) {
+          car.stuck = 0;
+          car.lead = -1;
+          car.unstick = UNSTICK;
         }
       }
 
@@ -981,9 +1004,14 @@ export class Traffic {
       const stopBack = Math.min(Math.max(this.radius[lane.to] + 1, 2.5), lane.length * 0.5);
       if (!held && car.unstick <= 0 && toEnd < JUNCTION_ZONE + stopBack && this.crossing[lane.to] && !atStop) {
         if (car.claimed >= 0 && car.claimed !== lane.to && car.lane !== car.claimLane) this.release(car);
-        if (!this.claim(car, lane.to)) {
-          car.wait += dt;
-          const stop = toEnd - stopBack - (car.len - CAR_LENGTH) / 2;
+        // Don't block the box: still short of the line, wait there until the road past the junction
+        // has room for it (otherwise it stops in the junction and holds up the cross traffic: gridlock).
+        const line = toEnd - stopBack - (car.len - CAR_LENGTH) / 2;
+        const exitOk = line < 0.5 || this.exitFree(car);
+        if (!exitOk && car.claimed === lane.to) this.release(car);
+        if (!exitOk || !this.claim(car, lane.to)) {
+          if (exitOk) car.wait += dt;
+          const stop = line;
           if (stop < gap) {
             gap = Math.max(stop, 0.1);
             leadSpeed = 0;

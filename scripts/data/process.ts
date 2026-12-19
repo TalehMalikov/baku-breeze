@@ -25,7 +25,7 @@ import { landmarkKeepOut } from './trees.ts';
 import { processBusStops } from './busStops.ts';
 import { processCrescent } from './crescent.ts';
 import { processDenizMall } from './denizMall.ts';
-import { processVictoryPark, underMuseum, victoryKeepOut } from './victoryPark.ts';
+import { processVictoryPark, thinVictoryTrees, underMuseum, victoryKeepOut } from './victoryPark.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
 
@@ -344,6 +344,7 @@ export async function processAll(): Promise<void> {
     const extraProps = (JSON.parse(await readFile(propsRaw, 'utf8')) as OverpassResult).elements;
     const keepOut = [...(landmarks ? landmarkKeepOut(landmarks) : []), ...(victory ? victoryKeepOut(victory) : [])];
     const props = processProps(features.elements, extraProps, raw, land, oldCity, roads, roadClasses, keepOut);
+    if (victory) console.log(`  Victory Park: ${thinVictoryTrees(features, extraProps, props)} generic trees left out of the young park`);
     const propsFile = join(OUT_DIR, 'props-a.json');
     const propsJson = JSON.stringify(props);
     await writeFile(propsFile, propsJson);

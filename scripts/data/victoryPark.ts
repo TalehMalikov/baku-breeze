@@ -9,6 +9,7 @@
  * or plants trees under it): see {@link underMuseum}.
  */
 import { project } from '../../src/data/geo.ts';
+import type { PropsData } from '../../src/data/propsData.ts';
 import type { VictoryParkData } from '../../src/data/victoryParkData.ts';
 import type { Pt } from './geometry.ts';
 import type { OsmElement, OverpassResult } from './osm.ts';
@@ -174,4 +175,76 @@ export function victoryKeepOut(park: VictoryParkData): KeepOut[] {
     // The arch's forecourt, between its pylons and the museum's entrance.
     { line: [[park.arch[0], -park.arch[1]], [park.museum.center[0] - park.axis[0] * park.museum.radius, -(park.museum.center[1] - park.axis[1] * park.museum.radius)]], margin: 16 },
   ];
+}
+
+/**
+ * The park was planted in 2024: young trees in rows, mapped one by one in OSM, on open lawns.
+ * The generic groves and lawn trees would make it a mature wood, so inside the park only the
+ * mapped trees and tree rows stay, at a young tree's size. Trees and beds are filtered together.
+ */
+export function thinVictoryTrees(features: OverpassResult, extra: OsmElement[], props: PropsData): number {
+  const parkPts = way(features, IDS.park);
+  const trees = props.trees;
+  const beds = props.treeBeds;
+  const STRIDE = 4; // x, z, species, scale percent
+  if (!parkPts || trees.length % STRIDE || (beds !== undefined && beds.length !== trees.length / STRIDE)) {
+    console.warn('- Victory Park trees left as placed (unexpected props layout)');
+    return 0;
+  }
+  const park = ring(parkPts);
+  const inPark = (x: number, z: number) => {
+    let hit = false;
+    for (let i = 0, j = park.length - 1; i < park.length; j = i++) {
+      const [xi, zi] = park[i];
+      const [xj, zj] = park[j];
+      if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit;
+    }
+    return hit;
+  };
+  const xs = park.map((p) => p[0]);
+  const zs = park.map((p) => p[1]);
+  const [x0, x1, z0, z1] = [Math.min(...xs) - 5, Math.max(...xs) + 5, Math.min(...zs) - 5, Math.max(...zs) + 5];
+  const mapped: XZ[] = [];
+  const rows: XZ[][] = [];
+  for (const el of extra) {
+    if (el.type === 'node' && el.tags?.natural === 'tree') {
+      const n = el as unknown as { lat: number; lon: number };
+      const { x, z } = project(n.lat, n.lon);
+      if (x > x0 && x < x1 && z > z0 && z < z1) mapped.push([x, z]);
+    } else if (el.type === 'way' && el.tags?.natural === 'tree_row' && el.geometry) {
+      rows.push(el.geometry.map((g) => {
+        const { x, z } = project(g.lat, g.lon);
+        return [x, z] as XZ;
+      }));
+    }
+  }
+  const nearRow = (x: number, z: number) =>
+    rows.some((line) => line.some((a, i) => {
+      const b = line[i + 1];
+      if (!b) return false;
+      const dx = b[0] - a[0];
+      const dz = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < 2;
+    }));
+  const keepTrees: number[] = [];
+  let keepBeds = '';
+  let removed = 0;
+  for (let i = 0; i < trees.length; i += STRIDE) {
+    const x = trees[i] / 10;
+    const z = trees[i + 1] / 10;
+    if (x > x0 && x < x1 && z > z0 && z < z1 && inPark(x, z)) {
+      if (!mapped.some(([mx, mz]) => Math.hypot(mx - x, mz - z) < 3) && !nearRow(x, z)) {
+        removed++;
+        continue;
+      }
+      keepTrees.push(trees[i], trees[i + 1], trees[i + 2], Math.min(trees[i + 3], 42));
+    } else {
+      keepTrees.push(trees[i], trees[i + 1], trees[i + 2], trees[i + 3]);
+    }
+    if (beds !== undefined) keepBeds += beds[i / STRIDE];
+  }
+  props.trees = keepTrees;
+  if (beds !== undefined) props.treeBeds = keepBeds;
+  return removed;
 }

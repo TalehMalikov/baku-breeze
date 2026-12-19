@@ -195,8 +195,8 @@ function stripNormal(f: Frame, a: V2, b: V2, toward: V2): V3 {
 function pylon(b: MeshBuilder, f: Frame, s: number): void {
   const inner = (u: number): V2 => [u, s * halfAt(u)];
   const outer = (u: number): V2 => [u, s * (halfAt(u) + WALL)];
-  const flutes = QUALITY.low ? 24 : 40;
-  // The outer wall's face: shallow vertical flutes, unlit at night (the uplights are inside).
+  const flutes = COLUMNS;
+  // The outer wall's face: a flute for each column, unlit at night (the uplights are inside).
   b.floodlit = false;
   for (let j = 0; j < flutes; j++) {
     const ua = WEST + ((EAST - WEST) * j) / flutes;
@@ -204,7 +204,7 @@ function pylon(b: MeshBuilder, f: Frame, s: number): void {
     const um = (ua + ub) / 2;
     const pa = outer(ua);
     const pb = outer(ub);
-    const pm: V2 = [um, s * (halfAt(um) + WALL - 0.14)];
+    const pm: V2 = [um, s * (halfAt(um) + WALL - 0.32)];
     for (const [a, c] of [[pa, pm], [pm, pb]] as [V2, V2][]) {
       b.face(
         [f.at(a[0], a[1], 0), f.at(c[0], c[1], 0), f.at(c[0], c[1], topAt(c[0])), f.at(a[0], a[1], topAt(a[0]))],

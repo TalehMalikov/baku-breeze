@@ -126,9 +126,9 @@ export interface LampLightOptions {
   strength?: number;
 }
 
-/** Light colors (linear): the lanterns are warmer than the LED street lights. */
-const CLASSIC = 'vec3( 1.0, 0.66, 0.36 )';
-const MODERN = 'vec3( 1.0, 0.8, 0.58 )';
+/** Light colors (linear): the lanterns are an amber like old sodium lamps, the LED street lights a warm white. */
+const CLASSIC = 'vec3( 1.0, 0.6, 0.28 )';
+const MODERN = 'vec3( 1.0, 0.78, 0.54 )';
 // Light falling on a white surface under a lamp, before exposure (cityLights is 0.7 at full night).
 const LAMP_RADIANCE = 0.75;
 

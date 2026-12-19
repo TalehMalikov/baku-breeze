@@ -127,7 +127,7 @@ export function addFloodlight(material: Material, strength = 0.42, falloff = 9):
       /* glsl */ `if ( cityLights > 0.0 && vGlow >= 0.0 ) {
 	float flood = exp( - vGlow / ${falloff.toFixed(2)} ) * 0.7 + 0.3;
 	flood *= 1.0 - 0.75 * max( vGlowUp, 0.0 );
-	totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.8, 0.56 ) * ( ${strength.toFixed(3)} * flood * cityLights );
+	totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.72, 0.42 ) * ( ${strength.toFixed(3)} * flood * cityLights );
 }`,
     );
   });

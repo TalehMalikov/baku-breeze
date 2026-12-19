@@ -24,16 +24,18 @@ const NIGHT_ZENITH = new Color(0.0007, 0.0015, 0.0052);
 const CITY_GLOW = new Color(0.0058, 0.0034, 0.0018);
 const WINDOW_BRIGHTNESS = 0.7;
 
-// Exposure in stops above daytime, by sun elevation: eyes adjusting as it gets dark.
+// Exposure in stops above daytime, by sun elevation: eyes adjusting as it gets dark. The tone
+// curve (post.ts) has a gentle toe, so night needs less lift than it did under ACES to keep the
+// sky and the sea as dark as night photos of Baku show them (a deep navy, not a gray-blue).
 const EXPOSURE_DAY = 0.5;
 const EXPOSURE_STOPS: [number, number][] = [
   [20, 0],
   [8, 0.6],
-  [3, 1.3],
-  [0, 1.7],
-  [-4, 2.2],
-  [-8, 2.5],
-  [-14, 2.6],
+  [3, 1.25],
+  [0, 1.55],
+  [-4, 1.75],
+  [-8, 1.8],
+  [-14, 1.85],
 ];
 // Extra skylight at night, so unlit streets aren't pitch black. Kept small: at night most of
 // what you see should be lit by the city's own lamps and windows, not by a gray glow.

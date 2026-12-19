@@ -19,23 +19,26 @@ const MOON_INTENSITY = 0.35; // full moon, before exposure
 const MOON_COLOR = new Color(0.62, 0.72, 1.0);
 const SKYGLOW_INTENSITY = 0.04; // no moon: a faint light from overhead so shapes still read
 
-// Night sky (linear, before exposure): deep blue overhead, and the city's own glow on the horizon.
-const NIGHT_ZENITH = new Color(0.0007, 0.0015, 0.0052);
+// Night sky (linear, before exposure): a dark navy overhead, and the city's own glow on the
+// horizon. Night photos of Baku show the sky over the city near black and only faintly blue
+// (about 10, 15, 30), so it is less saturated than a clear moonless sky far from towns.
+const NIGHT_ZENITH = new Color(0.0009, 0.0015, 0.004);
 const CITY_GLOW = new Color(0.0058, 0.0034, 0.0018);
 const WINDOW_BRIGHTNESS = 0.7;
 
 // Exposure in stops above daytime, by sun elevation: eyes adjusting as it gets dark. The tone
 // curve (post.ts) has a gentle toe, so night needs less lift than it did under ACES to keep the
-// sky and the sea as dark as night photos of Baku show them (a deep navy, not a gray-blue).
+// sky, the sea and unlit streets as dark as night photos of Baku show them, while floodlit
+// stone stays as bright as it photographs (about 125, 95, 60).
 const EXPOSURE_DAY = 0.5;
 const EXPOSURE_STOPS: [number, number][] = [
   [20, 0],
   [8, 0.6],
   [3, 1.25],
   [0, 1.55],
-  [-4, 1.75],
-  [-8, 1.8],
-  [-14, 1.85],
+  [-4, 1.7],
+  [-8, 1.6],
+  [-14, 1.6],
 ];
 // Extra skylight at night, so unlit streets aren't pitch black. Kept small: at night most of
 // what you see should be lit by the city's own lamps and windows, not by a gray glow.

@@ -19,6 +19,7 @@ import { createMetroPyramid } from './metroPyramid';
 import { createShirvanshahsPalace } from './shirvanshahs';
 import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
+import { createVictoryPark } from './victoryPark';
 
 /**
  * Hand-built landmarks, modeled in code from their OSM footprints and
@@ -60,6 +61,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createMarriott(data.marriott, terrain),
     createMetroPyramid(terrain, limestone),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
+    ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),
   ]) {
     group.add(built.group);
     footprints.push(...built.footprints);

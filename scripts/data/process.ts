@@ -3,8 +3,8 @@
  * data), public/data/props-a.json (trees and street furniture),
  * public/data/busStops.json (bus stops), public/data/landmarks-a.json
  * (landmark footprints), public/data/crescent.json (the Crescent Development),
- * public/data/deniz-mall.json (Deniz Mall's outline) and
- * public/data/terrain-a.bin (heightfield).
+ * public/data/deniz-mall.json (Deniz Mall's outline),
+ * public/data/victory-park.json (Victory Park) and public/data/terrain-a.bin (heightfield).
  * Run on its own with `npm run data:process`.
  */
 import { existsSync } from 'node:fs';
@@ -26,6 +26,7 @@ import { processBusStops } from './busStops.ts';
 import { processCrescent } from './crescent.ts';
 import { processDenizMall } from './denizMall.ts';
 import { writeJunctions } from './junctions.ts';
+import { processVictoryPark, thinVictoryTrees, underMuseum, victoryKeepOut } from './victoryPark.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
 
@@ -259,6 +260,22 @@ export async function processAll(): Promise<void> {
   const { areas, land } = processAreas(features.elements, coast.elements);
   const landmarks = extra ? processLandmarks(features, extra) : null;
 
+  // Victory Park's museum roof is raised by the landmark: the paths and lawns mapped on it go.
+  let victory: ReturnType<typeof processVictoryPark> | null = null;
+  try {
+    victory = processVictoryPark(features);
+  } catch (err) {
+    console.warn(`- Victory Park skipped: ${(err as Error).message}`);
+  }
+  if (victory) {
+    const park = victory;
+    const onRoof = (dm: number[]) => underMuseum(park, dm.map((v) => v / PRECISION));
+    const before = [roads.length, areas.length];
+    roads.splice(0, roads.length, ...roads.filter(([, , line]) => !onRoof(line)));
+    areas.splice(0, areas.length, ...areas.filter(([, poly]) => !onRoof(poly[0])));
+    console.log(`  Victory Park: ${before[0] - roads.length} paths and ${before[1] - areas.length} areas under the museum's roof left out`);
+  }
+
   // Fill the Old City's unmapped gaps with houses (see infill.ts).
   let infillCount = 0;
   if (oldCity) {
@@ -326,7 +343,9 @@ export async function processAll(): Promise<void> {
   const propsRaw = join(RAW_DIR, 'props-a.json');
   if (existsSync(propsRaw)) {
     const extraProps = (JSON.parse(await readFile(propsRaw, 'utf8')) as OverpassResult).elements;
-    const props = processProps(features.elements, extraProps, raw, land, oldCity, roads, roadClasses, landmarks ? landmarkKeepOut(landmarks) : []);
+    const keepOut = [...(landmarks ? landmarkKeepOut(landmarks) : []), ...(victory ? victoryKeepOut(victory) : [])];
+    const props = processProps(features.elements, extraProps, raw, land, oldCity, roads, roadClasses, keepOut);
+    if (victory) console.log(`  Victory Park: ${thinVictoryTrees(features, extraProps, props)} generic trees left out of the young park`);
     const propsFile = join(OUT_DIR, 'props-a.json');
     const propsJson = JSON.stringify(props);
     await writeFile(propsFile, propsJson);
@@ -369,6 +388,12 @@ export async function processAll(): Promise<void> {
   const denizJson = JSON.stringify(processDenizMall(features));
   await writeFile(denizFile, denizJson);
   console.log(`- wrote ${denizFile} (${(denizJson.length / 1024).toFixed(1)} KB)`);
+  if (victory) {
+    const victoryFile = join(OUT_DIR, 'victory-park.json');
+    const victoryJson = JSON.stringify(victory);
+    await writeFile(victoryFile, victoryJson);
+    console.log(`- wrote ${victoryFile} (${(victoryJson.length / 1024).toFixed(1)} KB): ${victory.plazas.length} plazas, ${victory.terraces.length} terraces`);
+  }
 
   if (!existsSync(join(RAW_DIR, 'terrain'))) {
     console.warn('- no terrain tiles in data/raw/terrain; run npm run data:fetch to build the terrain');

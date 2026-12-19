@@ -158,9 +158,10 @@ function roofTexture(data: VictoryParkData, f: Frame, half: number, size: number
 
 /**
  * The silver Victory Monument at the middle of the roof lawn: a ribbon looping
- * up in a tall figure of eight (a stylised xarıbülbül flower), on a dark base.
+ * up in a tall figure of eight (a stylised xarıbülbül flower), on a stone base
+ * (built into `plinth`, the park's white stone, to save a draw call).
  */
-function monument(f: Frame, base: number, chrome: MeshStandardMaterial, granite: MeshStandardMaterial): Mesh[] {
+function monument(f: Frame, base: number, chrome: MeshStandardMaterial, plinth: MeshBuilder): Mesh {
   const H = 7.6;
   const w = 1.7;
   const pts: Vector3[] = [];
@@ -173,7 +174,6 @@ function monument(f: Frame, base: number, chrome: MeshStandardMaterial, granite:
   }
   const ribbon = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts, true), QUALITY.low ? 64 : 128, 0.26, QUALITY.low ? 5 : 8, true), chrome);
   ribbon.name = 'victory-monument';
-  const plinth = new MeshBuilder();
   plinth.floodlit = false;
   const oct: V2[] = Array.from({ length: 8 }, (_, k) => f.xz(Math.cos(((k + 0.5) / 8) * Math.PI * 2) * 2.3, Math.sin(((k + 0.5) / 8) * Math.PI * 2) * 2.3));
   if (ringArea(oct) < 0) oct.reverse();
@@ -182,13 +182,9 @@ function monument(f: Frame, base: number, chrome: MeshStandardMaterial, granite:
   const top: V2[] = oct.map(([x, z]) => [f.origin[0] + (x - f.origin[0]) * 0.55, f.origin[1] + (z - f.origin[1]) * 0.55]);
   plinth.prism(top, f.base + base + 1.6, f.base + base + 1.95);
   plinth.cap(top, f.base + base + 1.95, true);
-  const stone = new Mesh(plinth.build(), granite);
-  stone.name = 'victory-monument-base';
-  for (const m of [ribbon, stone]) {
-    m.castShadow = true;
-    m.receiveShadow = true;
-  }
-  return [ribbon, stone];
+  ribbon.castShadow = !QUALITY.low;
+  ribbon.receiveShadow = true;
+  return ribbon;
 }
 
 /** A solid strip along an open polyline (world x/z): `width` across, from y0 to y1, with a top. */
@@ -211,7 +207,10 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   const archFrame = new Frame(data.arch, axis, 0);
   const archGround: number[] = [];
   for (const [u, v] of [[-12, -12], [-12, 12], [12, -7], [12, 7], [0, 0]]) archGround.push(...archFrame.xz(u, v));
-  const arch = createVictoryArch(data.arch, axis, terrain.minHeightUnder(archGround) - 0.15);
+  // Small lamps (the arch's and the park's) share one mesh.
+  const lights = new MeshBuilder();
+  lights.floodlit = false;
+  const arch = createVictoryArch(data.arch, axis, terrain.minHeightUnder(archGround) - 0.15, lights);
   group.add(arch.group);
   footprints.push(...arch.footprints);
 
@@ -231,7 +230,6 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   const lamps = lampMaterial();
   const water = new MeshStandardMaterial({ color: 0x4d8796, roughness: 0.06, metalness: 0.3 });
   const chrome = material(0xdfe2e5, 0.16, { metalness: 1 });
-  const granite = material(0x2c2a29, 0.45);
 
   // Roof lawn and walkway: one tilted disc.
   const roof = new MeshBuilder();
@@ -300,10 +298,6 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     const [x, z] = f.xz(u, v);
     band.box(x, z, f.base + groundAt(u, v) - 0.3, f.base + bottomAt(u, v), 0.45, 0.45, Math.atan2(axis[1], axis[0]) + t);
   }
-  const bandMesh = new Mesh(band.build(), white);
-  bandMesh.name = 'victory-museum-ring';
-  bandMesh.castShadow = true;
-  bandMesh.receiveShadow = true;
 
   // The museum's glass front under the ring, and the round skylight in the lawn beside it.
   const glazing = new MeshBuilder();
@@ -332,7 +326,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   footprints.push(footprintFromRing(drum));
 
   // White stone in the park: the skylight's rim, the pools' curbs, the terraces' seats, the plazas' sculptures.
-  const stone = new MeshBuilder();
+  const stone = band; // one mesh for all the white stone, ring included
   stone.floodlit = false;
   const rim = offsetRing(drum, 0.35);
   stone.prism(rim, skyBase - 0.2, skyBase + 0.35);
@@ -418,6 +412,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   stone.floodlit = false;
   stone.prism(plinth, flagY - 0.3, flagY + 1.2);
   stone.cap(plinth, flagY + 1.2, true);
+  const ribbon = monument(f, roofAt(0), chrome, stone);
   const stoneMesh = new Mesh(stone.build(), white);
   stoneMesh.name = 'victory-park-stone';
   stoneMesh.castShadow = true;
@@ -425,8 +420,6 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
 
   // Lights: a line along the fascia's lower edge where the museum's front is glazed, and
   // low lamps along the walkway round the lawn.
-  const lights = new MeshBuilder();
-  lights.floodlit = false;
   for (let k = 0; k < ribs; k += QUALITY.low ? 4 : 2) {
     const t = (k / ribs) * Math.PI * 2;
     const [u, v] = [Math.cos(t) * (rOut - 0.25), Math.sin(t) * (rOut - 0.25)];
@@ -443,7 +436,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   const lightMesh = new Mesh(lights.build(), lamps);
   lightMesh.name = 'victory-park-lights';
 
-  group.add(roofMesh, bandMesh, glassMesh, stoneMesh, poolMesh, lightMesh, ...monument(f, roofAt(0), chrome, granite));
+  group.add(roofMesh, glassMesh, stoneMesh, poolMesh, lightMesh, ribbon);
 
   // The roof can't be walked onto from the park (it stands above the ground on most sides).
   const disc: V2[] = Array.from({ length: 48 }, (_, k) => f.xz(Math.cos((k / 48) * Math.PI * 2) * rOut, Math.sin((k / 48) * Math.PI * 2) * rOut));
@@ -452,7 +445,10 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
 
   // The flag, flying southeast on Baku's north wind.
   const heading: V2 = [0.75, 0.66];
-  group.add(createGovernmentFlag(data.flag, flagY + 1.2, [-heading[0] / 0.92, -heading[1] / 0.92], [0, 0]));
+  const flag = createGovernmentFlag(data.flag, flagY + 1.2, [-heading[0] / 0.92, -heading[1] / 0.92], [0, 0]);
+  // Phones skip the slim pole's and cloth's shadows (two draw calls).
+  if (QUALITY.low) flag.traverse((o) => (o.castShadow = false));
+  group.add(flag);
   return { group, footprints };
 }
 

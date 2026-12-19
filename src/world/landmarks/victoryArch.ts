@@ -1,5 +1,5 @@
 import { CanvasTexture, DoubleSide, Group, Mesh, MeshStandardMaterial, SRGBColorSpace } from 'three';
-import { addFloodlight, cityLightUniforms, patchMaterial } from '../../render/patches';
+import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
@@ -39,10 +39,11 @@ export class Frame {
  * The Victory Arch (Zəfər Tağı, 2024; Simmetrico): 44 m tall and 22 m wide at
  * the park's entrance, two pylons of 44 columns (one for each day of the 2020
  * war) under a pierced lattice canopy carved like a spreading tree. Each pylon
- * is a flat fluted outer wall and a row of tall twisted blades along its inner
- * side; the pylons draw together and step down from 44 m at the entrance (west)
- * to 30 m at the far end, so the passage narrows and its canopy slopes down.
- * After dark warm uplights wash the blades and the canopy glows gold.
+ * is a finned outer wall (a fin for each column) and a row of tall twisted
+ * blades along its inner side; the pylons draw together and step down from 44 m
+ * at the entrance (west) to 30 m at the far end, so the passage narrows and its
+ * canopy slopes down.
+ * After dark the blades and inner walls glow amber and the canopy gold.
  * Measurements: Wikipedia "Victory Park (Baku)" (44 m, 22 m, 44 columns);
  * the depth and taper from OSM's outline and photos.
  */
@@ -62,9 +63,29 @@ const along = (u: number) => (u - WEST) / (EAST - WEST);
 const halfAt = (u: number) => HALF_WEST + (HALF_EAST - HALF_WEST) * along(u);
 const topAt = (u: number) => TOP_WEST + (TOP_EAST - TOP_WEST) * along(u);
 
+/**
+ * White stone. After dark the blades and inner walls (glow = height above the
+ * ground, -1 where unlit) turn amber as in night photos: brightest at the foot
+ * by the uplights and again near the top under the canopy's lamp strings.
+ */
 function whiteMaterial(): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xeeebe4, roughness: 0.5, metalness: 0 });
-  addFloodlight(m, 0.95, 24);
+  patchMaterial(m, 'victory-arch-glow', (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying float vGlow;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        /* glsl */ `#include <emissivemap_fragment>
+if ( cityLights > 0.0 && vGlow >= 0.0 ) {
+	float flood = 0.3 + 0.6 * exp( - vGlow / 7.0 ) + 0.5 * smoothstep( 18.0, 34.0, vGlow );
+	totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.52, 0.2 ) * ( 0.75 * flood * cityLights );
+}`,
+      );
+  });
   return m;
 }
 
@@ -166,7 +187,7 @@ function latticeMaterial(): MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nuniform float cityLights;')
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.72, 0.4 ) * 0.75 * cityLights;',
+        '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.55, 0.2 ) * 0.8 * cityLights;',
       );
   });
   return m;
@@ -201,10 +222,12 @@ function pylon(b: MeshBuilder, f: Frame, s: number): void {
   for (let j = 0; j < flutes; j++) {
     const ua = WEST + ((EAST - WEST) * j) / flutes;
     const ub = WEST + ((EAST - WEST) * (j + 1)) / flutes;
-    const um = (ua + ub) / 2;
+    // A sawtooth: a long face swinging in by 0.55 m, then a short return, so the
+    // columns read as fins in side light as they do on the real arch.
+    const um = ub - 0.18;
     const pa = outer(ua);
     const pb = outer(ub);
-    const pm: V2 = [um, s * (halfAt(um) + WALL - 0.32)];
+    const pm: V2 = [um, s * (halfAt(um) + WALL - 0.55)];
     for (const [a, c] of [[pa, pm], [pm, pb]] as [V2, V2][]) {
       b.face(
         [f.at(a[0], a[1], 0), f.at(c[0], c[1], 0), f.at(c[0], c[1], topAt(c[0])), f.at(a[0], a[1], topAt(a[0]))],
@@ -278,7 +301,8 @@ function pylon(b: MeshBuilder, f: Frame, s: number): void {
   }
 }
 
-export function createVictoryArch(origin: V2, axis: V2, base: number): { group: Group; footprints: Footprint[] } {
+/** The arch at origin facing along axis; its small lamps go into `lamps` (lampMaterial) if given, else a mesh of their own. */
+export function createVictoryArch(origin: V2, axis: V2, base: number, lamps?: MeshBuilder): { group: Group; footprints: Footprint[] } {
   const f = new Frame(origin, axis, base);
   const group = new Group();
   group.name = 'victory-arch';
@@ -319,25 +343,30 @@ export function createVictoryArch(origin: V2, axis: V2, base: number): { group: 
   latticeMesh.name = 'victory-arch-lattice';
 
   // Lamps: one in each top corner of the entrance, and a string under each top edge of the canopy.
-  const lamps = new MeshBuilder();
-  lamps.floodlit = false;
+  const own = !lamps;
+  const lb = lamps ?? new MeshBuilder();
+  lb.floodlit = false;
   for (const s of [1, -1]) {
     const v = s * (halfAt(WEST) - 0.3);
-    box(lamps, f, WEST + 0.45, WEST + 0.95, v - 0.25, v + 0.25, TOP_WEST - 1.9, TOP_WEST - 1.4);
+    box(lb, f, WEST + 0.45, WEST + 0.95, v - 0.25, v + 0.25, TOP_WEST - 1.9, TOP_WEST - 1.4);
     for (let u = WEST + 2; u < EAST - 1; u += 1.6) {
       const vv = s * (halfAt(u) - 0.12);
       const y = topAt(u) - 0.75;
-      box(lamps, f, u - 0.09, u + 0.09, vv - 0.09, vv + 0.09, y - 0.09, y + 0.09);
+      box(lb, f, u - 0.09, u + 0.09, vv - 0.09, vv + 0.09, y - 0.09, y + 0.09);
     }
   }
-  const lampMesh = new Mesh(lamps.build(), lampMaterial());
-  lampMesh.name = 'victory-arch-lamps';
-
   for (const m of [whiteMesh, latticeMesh]) {
     m.castShadow = true;
     m.receiveShadow = true;
   }
-  group.add(whiteMesh, latticeMesh, lampMesh);
+  // Phones skip the alpha-tested canopy's shadow (a draw call); the walls' shadow stays.
+  latticeMesh.castShadow = !QUALITY.low;
+  group.add(whiteMesh, latticeMesh);
+  if (own) {
+    const lampMesh = new Mesh(lb.build(), lampMaterial());
+    lampMesh.name = 'victory-arch-lamps';
+    group.add(lampMesh);
+  }
 
   const footprints: Footprint[] = [];
   for (const s of [1, -1]) {

@@ -58,6 +58,13 @@ const COLUMNS = 22; // blades per pylon
 const BLADE = 1.9; // blade width
 const BLADE_T = 0.3;
 
+/** The passage between the pylons, in the arch's frame: from u = west to east, ±halfAt(u) across. */
+export const ARCH_PASSAGE = {
+  west: WEST,
+  east: EAST,
+  halfAt: (u: number) => halfAt(Math.min(Math.max(u, WEST), EAST)),
+};
+
 const along = (u: number) => (u - WEST) / (EAST - WEST);
 /** Half span between the walls' inner faces at u, and the height of the walls' tops there. */
 const halfAt = (u: number) => HALF_WEST + (HALF_EAST - HALF_WEST) * along(u);
@@ -105,9 +112,14 @@ export function lampMaterial(): MeshStandardMaterial {
 }
 
 /**
- * The canopy's lattice: a white plate pierced by leaf-shaped openings, with solid branches
- * spreading from a trunk at the far end out to the entrance. x runs from the entrance (0)
- * to the far end (1), y across. Alpha 0 in the openings (drawn with alphaTest).
+ * The canopy's lattice, after the owner's photos from below (3 and 8): a
+ * white plate carved as a tree whose trunk rises from the far end and forks
+ * four times on its way to the entrance, the branches solid, and between
+ * them close-packed leaf-shaped openings angled off the branches like the
+ * veins of a feather, small near the trunk and larger toward the entrance.
+ * x runs from the entrance (0) to the far end (1), y across. Alpha 0 in the
+ * openings (drawn with alphaTest). Laid out in meters on the canopy's
+ * trapezoid, so the leaves keep their shape where the walls draw together.
  */
 function latticeTexture(size: number): CanvasTexture {
   const c = document.createElement('canvas');
@@ -117,54 +129,93 @@ function latticeTexture(size: number): CanvasTexture {
   const r = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   g.fillStyle = '#f2efe8';
   g.fillRect(0, 0, size, size);
-  // Branches: from the trunk at the far end (x = 1), forking toward the entrance.
-  const branches: [number, number, number, number][] = [];
-  const grow = (x: number, y: number, ang: number, len: number, depth: number) => {
-    const x1 = x - Math.cos(ang) * len;
-    const y1 = y + Math.sin(ang) * len;
-    branches.push([x, y, x1, y1]);
-    if (depth >= 4 || x1 < 0.04) return;
-    const spread = 0.38 + r() * 0.2;
-    grow(x1, y1, ang - spread, len * (0.78 + r() * 0.1), depth + 1);
-    grow(x1, y1, ang + spread, len * (0.78 + r() * 0.1), depth + 1);
+  const u0 = WEST + 0.45;
+  const L = EAST - 0.4 - u0;
+  const half = (a: number) => halfAt(u0 + Math.min(Math.max(a, 0), L));
+  // Branches in meters: a along from the entrance, b across from the middle, w wide.
+  const branches: { a0: number; b0: number; a1: number; b1: number; w: number }[] = [];
+  const grow = (a: number, b: number, ang: number, len: number, w: number, depth: number) => {
+    const a1 = a - Math.cos(ang) * len;
+    const lim = half(a1) - 0.9;
+    const b1 = Math.max(-lim, Math.min(lim, b + Math.sin(ang) * len));
+    branches.push({ a0: a, b0: b, a1, b1, w });
+    if (depth >= 4 || a1 < 1.6) return;
+    const spread = 0.3 + r() * 0.16;
+    grow(a1, b1, ang - spread, len * (0.72 + r() * 0.1), w * 0.66, depth + 1);
+    grow(a1, b1, ang + spread, len * (0.72 + r() * 0.1), w * 0.66, depth + 1);
   };
-  grow(1.02, 0.5, 0, 0.22, 0);
-  const branchDist = (px: number, py: number) => {
-    let d = Infinity;
-    for (const [ax, ay, bx, by] of branches) {
-      const dx = bx - ax;
-      const dy = by - ay;
-      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-      d = Math.min(d, Math.hypot(px - ax - dx * t, py - ay - dy * t));
+  grow(L + 0.5, 0, 0, 7.2, 1.5, 0);
+  /** Distance from (a, b) to the nearest branch's edge, that branch's direction toward the entrance, and which side of it (a, b) is on. */
+  const nearest = (a: number, b: number): [number, number, number, number] => {
+    let best = Infinity;
+    let da = -1;
+    let db = 0;
+    let side = 1;
+    for (const br of branches) {
+      const ea = br.a1 - br.a0;
+      const eb = br.b1 - br.b0;
+      const l2 = ea * ea + eb * eb;
+      const t = Math.max(0, Math.min(1, ((a - br.a0) * ea + (b - br.b0) * eb) / l2));
+      const [oa, ob] = [a - br.a0 - ea * t, b - br.b0 - eb * t];
+      const d = Math.hypot(oa, ob) - br.w / 2;
+      if (d < best) {
+        best = d;
+        const l = Math.sqrt(l2);
+        da = ea / l;
+        db = eb / l;
+        side = da * ob - db * oa >= 0 ? 1 : -1;
+      }
     }
-    return d;
+    return [best, da, db, side];
   };
   g.globalCompositeOperation = 'destination-out';
   g.fillStyle = '#000';
-  const cells = 30;
-  for (let j = 0; j < cells; j++) {
-    for (let i = 0; i < cells; i++) {
-      const x = (i + 0.2 + r() * 0.6) / cells;
-      const y = (j + 0.2 + r() * 0.6) / cells;
-      if (x < 0.035 || x > 0.965 || y < 0.035 || y > 0.965) continue;
-      const d = branchDist(x, y);
-      // Openings shrink toward the trunk and close up along the branches.
-      const room = Math.min(d - 0.012, 0.75 / cells) * (0.55 + 0.45 * (1 - x));
-      if (room < 0.2 / cells) continue;
-      const ang = r() * Math.PI;
-      const len = room * (1.1 + r() * 0.5);
-      const wid = room * (0.42 + r() * 0.2);
-      // A leaf: two arcs meeting in points at either end.
-      g.save();
-      g.translate(x * size, y * size);
-      g.rotate(ang);
-      g.beginPath();
-      g.moveTo(-len * size, 0);
-      g.quadraticCurveTo(0, -wid * size * 2, len * size, 0);
-      g.quadraticCurveTo(0, wid * size * 2, -len * size, 0);
-      g.fill();
-      g.restore();
+  const leaf = (a: number, b: number, ang: number, len: number, wid: number) => {
+    g.save();
+    g.translate((a / L) * size, (0.5 + b / (2 * half(a))) * size);
+    g.scale(size / L, size / (2 * half(a))); // meters from here on
+    g.rotate(ang);
+    // A leaf, a little lopsided: fuller toward its stalk end, one side rounder than the other.
+    const [w1, w2] = [wid * (0.65 + r() * 0.25), wid * (0.65 + r() * 0.25)];
+    g.beginPath();
+    g.moveTo(-len / 2, 0);
+    g.bezierCurveTo(-len / 3, -w1, len / 5, -w1 * 0.9, len / 2, 0);
+    g.bezierCurveTo(len / 5, w2 * 0.9, -len / 3, w2, -len / 2, 0);
+    g.fill();
+    g.restore();
+  };
+  const RIM = 0.4; // a solid border round the plate
+  // Leaves packed by dart throwing: each keeps its neighbors at least its spacing away,
+  // the spacing growing from the trunk to the entrance.
+  const spacing = (a: number) => 0.55 + 0.75 * (1 - a / L);
+  const cell = 0.5;
+  const grid = new Map<number, [number, number][]>();
+  const key = (i: number, j: number) => i * 1000 + j;
+  const free = (a: number, b: number, sp: number) => {
+    const [i0, j0] = [Math.floor(a / cell), Math.floor((b + 20) / cell)];
+    const n = Math.ceil(sp / cell);
+    for (let i = i0 - n; i <= i0 + n; i++) {
+      for (let j = j0 - n; j <= j0 + n; j++) {
+        for (const [qa, qb] of grid.get(key(i, j)) ?? []) if (Math.hypot(qa - a, qb - b) < sp) return false;
+      }
     }
+    return true;
+  };
+  for (let k = 0; k < 16000; k++) {
+    const a = RIM + 0.3 + r() * (L - 2 * RIM - 0.5);
+    const h = half(a) - RIM - 0.3;
+    const b = (r() * 2 - 1) * h;
+    const sp = spacing(a);
+    const [d, da, db, side] = nearest(a, b);
+    if (d < 0.06 || !free(a, b, sp * 0.86)) continue;
+    const len = Math.min(sp * 1.3, d * 2.4 + 0.3);
+    if (len < 0.28) continue;
+    const cellKey = key(Math.floor(a / cell), Math.floor((b + 20) / cell));
+    if (!grid.has(cellKey)) grid.set(cellKey, []);
+    grid.get(cellKey)!.push([a, b]);
+    // Along the branch, angled out to the side the leaf is on.
+    const ang = Math.atan2(db, da) + side * (0.35 + r() * 0.4);
+    leaf(a, b, ang, len, len * (0.46 + r() * 0.16));
   }
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
@@ -302,7 +353,7 @@ function pylon(b: MeshBuilder, f: Frame, s: number): void {
 }
 
 /** The arch at origin facing along axis; its small lamps go into `lamps` (lampMaterial) if given, else a mesh of their own. */
-export function createVictoryArch(origin: V2, axis: V2, base: number, lamps?: MeshBuilder): { group: Group; footprints: Footprint[] } {
+export function createVictoryArch(origin: V2, axis: V2, base: number, lamps?: MeshBuilder): { group: Group; footprints: Footprint[]; uplights: V2[] } {
   const f = new Frame(origin, axis, base);
   const group = new Group();
   group.name = 'victory-arch';
@@ -379,5 +430,8 @@ export function createVictoryArch(origin: V2, axis: V2, base: number, lamps?: Me
     if (ringArea(ring) < 0) ring.reverse();
     footprints.push(footprintFromRing(ring));
   }
-  return { group, footprints };
+  // Where the uplights at the blades' feet light the passage floor (x, z), for the baked lamp map.
+  const uplights: V2[] = [];
+  for (const u of [-7, 1, 8]) for (const s of [1, -1]) uplights.push(f.xz(u, s * (halfAt(u) - 2.2)));
+  return { group, footprints, uplights };
 }

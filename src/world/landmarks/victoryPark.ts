@@ -1,5 +1,6 @@
 import { CanvasTexture, CatmullRomCurve3, Group, Mesh, MeshStandardMaterial, SRGBColorSpace, TubeGeometry, Vector3 } from 'three';
 import type { VictoryParkData } from '../../data/victoryParkData';
+import { addLampLight, addLandmarkLamps } from '../../render/lampLight';
 import { addFloodlight, cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
@@ -7,7 +8,7 @@ import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
 import { createGovernmentFlag } from './governmentFlag';
 import { MeshBuilder, offsetRing, ringArea, toV2, type V2, type V3 } from './meshBuilder';
-import { createVictoryArch, Frame, lampMaterial } from './victoryArch';
+import { ARCH_PASSAGE, createVictoryArch, Frame, lampMaterial } from './victoryArch';
 
 /**
  * Victory Park (Zəfər Parkı, opened 8 November 2024; Simmetrico), on the
@@ -30,10 +31,32 @@ const PARAPET = 1.1;
 /** How far the white ring's fascia reaches down where the roof is high; the museum's glass stands below. */
 const FASCIA = 3.2;
 const GLASS_SET = 3; // how far the glass stands back from the fascia's face
+const BOLLARDS = 28; // low lamps round the walkway
 
 function material(color: number, roughness: number, opts: { metalness?: number; flood?: [number, number] } = {}): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color, roughness, metalness: opts.metalness ?? 0 });
   if (opts.flood) addFloodlight(m, opts.flood[0], opts.flood[1]);
+  return m;
+}
+
+/** Tints for the park's stone (MeshBuilder tags: linear r, g, b and 2 to apply). */
+const GRANITE: [number, number, number, number] = [0.035, 0.036, 0.04, 2];
+
+/**
+ * The park's white stone. Vertices tagged with a color (w = 2) take it
+ * instead: the monument's dark granite, the memorial garden's tiles, the
+ * building site's fence, so they share one draw call.
+ */
+function stoneMaterial(): MeshStandardMaterial {
+  const m = material(0xefece5, 0.55, { flood: [0.5, 10] });
+  patchMaterial(m, 'victory-tint', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 tag;\nvarying vec4 vTint;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tag;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vTint;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif ( vTint.w > 1.5 ) diffuseColor.rgb = vTint.rgb;');
+  });
   return m;
 }
 
@@ -50,6 +73,119 @@ function glassMaterial(): MeshStandardMaterial {
       );
   });
   return m;
+}
+
+/**
+ * The Karabakh carpet motif in the roof lawn, after the owner's photos (from
+ * above the arch, photo 6): a white-bordered lawn diamond round the monument
+ * in a field of pale paving that breaks into stepped fingers, fourteen arms
+ * of dark planting running out from it to white rosettes ("loops") with dark
+ * beds, three to each quarter and one at either end of the cross axis with a
+ * white spike beyond, and the white axis path across the whole lawn.
+ * Drawn at k px per meter round (cx, cy), the axis along canvas x; R is the lawn's radius.
+ */
+function drawMotif(g: CanvasRenderingContext2D, k: number, cx: number, cy: number, R: number, rnd: () => number): void {
+  const PAVE = '#d3cdc1';
+  const WHITE = '#ece8df';
+  const LAWN = '#5d8238';
+  const DARK = ['#3a2c24', '#40302a', '#33382a'];
+  // Arms: canvas angle, the rosette's distance, where the paved finger ends, and whether it ends the cross axis.
+  const arms: { a: number; r: number; end: number; tip: boolean }[] = [];
+  for (const su of [1, -1]) {
+    for (const sv of [1, -1]) {
+      for (const [deg, rr, end] of [[30, 0.62, 0.5], [51, 0.66, 0.54], [71, 0.645, 0.51]]) {
+        const t = (deg * Math.PI) / 180;
+        arms.push({ a: Math.atan2(sv * Math.cos(t), su * Math.sin(t)), r: rr * R, end: end * R, tip: false });
+      }
+    }
+  }
+  for (const sv of [1, -1]) arms.push({ a: (sv * Math.PI) / 2, r: 0.585 * R, end: 0.48 * R, tip: true });
+  const inArm = (a: number, draw: () => void) => {
+    g.save();
+    g.translate(cx, cy);
+    g.rotate(a);
+    g.scale(k, k); // meters from here on: x out along the arm, y across it
+    draw();
+    g.restore();
+  };
+  const ellipse = (x: number, y: number, rx: number, ry: number, fill: string) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  const diamond = (d: number, fill: string) => {
+    g.fillStyle = fill;
+    g.beginPath();
+    g.moveTo(cx - d * k, cy);
+    g.lineTo(cx, cy - d * k);
+    g.lineTo(cx + d * k, cy);
+    g.lineTo(cx, cy + d * k);
+    g.closePath();
+    g.fill();
+  };
+  const D = 0.33 * R; // the diamond's outer half diagonal
+  // The paved field: a broad finger along every arm, stepped where they part, joined
+  // within each quarter and round the diamond.
+  g.fillStyle = PAVE;
+  for (const arm of arms) {
+    inArm(arm.a, () => {
+      g.fillRect(0, -3.8, arm.end, 7.6);
+      g.fillRect(arm.end - 4, -2.6, 4, 5.2); // a step in
+      g.fillRect(arm.end - 0.2, -1.4, arm.r - arm.end, 2.8); // a neck out to the rosette
+    });
+  }
+  for (let q = 0; q < 4; q++) {
+    const quarter = arms.slice(q * 3, q * 3 + 3);
+    g.beginPath();
+    g.moveTo(cx, cy);
+    for (const arm of quarter) g.lineTo(cx + Math.cos(arm.a) * 0.4 * R * k, cy + Math.sin(arm.a) * 0.4 * R * k);
+    g.closePath();
+    g.fill();
+  }
+  diamond(D + 4.5, PAVE);
+  // The diamond: a white border round a lawn.
+  diamond(D, WHITE);
+  diamond(D - 1.4, LAWN);
+  // The arms: a dark planted line from an oval bed near the diamond out to the rosette.
+  for (const arm of arms) {
+    inArm(arm.a, () => {
+      g.fillStyle = DARK[2];
+      g.fillRect(D + 2.2, -0.32, arm.r - D - 4, 0.64);
+      ellipse(D + 3.2, 0, 1.1, 0.55, DARK[0]);
+      if (!arm.tip) ellipse(D + 8.6, 0, 0.9, 0.45, DARK[1]);
+      else {
+        ellipse(arm.end - 2.2, -1.5, 1.2, 0.7, DARK[0]);
+        ellipse(arm.end - 2.2, 1.5, 1.2, 0.7, DARK[0]);
+        // The spike out past the rosette.
+        g.fillStyle = WHITE;
+        g.beginPath();
+        g.moveTo(arm.r + 2, -0.35);
+        g.lineTo(0.74 * R, 0);
+        g.lineTo(arm.r + 2, 0.35);
+        g.closePath();
+        g.fill();
+      }
+      // The rosette: a white eight-lobed frame round a dark bed.
+      g.fillStyle = WHITE;
+      for (let l = 0; l < 8; l++) {
+        const t = (l / 8) * Math.PI * 2 + Math.PI / 8;
+        g.beginPath();
+        g.arc(arm.r + Math.cos(t) * 1.9, Math.sin(t) * 1.9, 1.1, 0, Math.PI * 2);
+        g.fill();
+      }
+      ellipse(arm.r, 0, 2.4, 2.4, WHITE);
+      ellipse(arm.r, 0, 1.3, 1.3, DARK[rnd() < 0.5 ? 0 : 1]);
+      // Clipped shrubs in the bed.
+      for (let s = 0; s < 6; s++) {
+        const t = (s / 6) * Math.PI * 2;
+        ellipse(arm.r + Math.cos(t) * 0.75, Math.sin(t) * 0.75, 0.3, 0.3, 'rgba(120, 70, 55, 0.6)');
+      }
+    });
+  }
+  // The axis path, white, straight across the lawn and through the diamond.
+  g.fillStyle = WHITE;
+  g.fillRect(cx - R * k, cy - 1.1 * k, 2 * R * k, 2.2 * k);
 }
 
 /**
@@ -93,47 +229,17 @@ function roofTexture(data: VictoryParkData, f: Frame, half: number, size: number
     g.arc(x, y, size * (0.004 + r() * 0.012), 0, Math.PI * 2);
     g.fill();
   }
-  // The motif, in pale limestone paving.
-  const poly = (flat: number[], fill: string) => {
-    g.fillStyle = fill;
-    g.beginPath();
-    for (let i = 0; i < flat.length; i += 2) {
-      const [x, y] = toCanvas(flat[i], flat[i + 1]);
-      if (i === 0) g.moveTo(x, y);
-      else g.lineTo(x, y);
-    }
-    g.closePath();
-    g.fill();
-  };
-  poly(data.ornament, '#ddd7ca');
-  // Dark planting in the lobes at the ends of the motif's arms: the points farthest out.
-  const [cx, cz] = data.museum.center;
-  const pts = toV2(data.ornament);
-  const rad = pts.map(([x, z]) => Math.hypot(x - cx, z - cz));
-  const n = pts.length;
-  for (let i = 0; i < n; i++) {
-    const a = rad[(i - 2 + n) % n];
-    const b = rad[(i + 2) % n];
-    if (rad[i] < a || rad[i] < b || rad[i] < 14) continue;
-    const k = (rad[i] - 2.6) / rad[i];
-    const [x, y] = toCanvas(cx + (pts[i][0] - cx) * k, cz + (pts[i][1] - cz) * k);
-    g.fillStyle = r() < 0.5 ? '#3f3a2a' : '#4a2f2c';
-    g.beginPath();
-    g.arc(x, y, (1.5 / (2 * half)) * size, 0, Math.PI * 2);
-    g.fill();
-  }
-  // A lawn diamond around the monument's base, as in the photos.
-  const [hx, hy] = toCanvas(cx, cz);
-  const dd = (7 / (2 * half)) * size;
-  g.fillStyle = '#5f8439';
+  drawMotif(g, size / (2 * half), size / 2, size / 2, R, r);
+  // The monument's white platform.
+  g.fillStyle = '#ebe7de';
   g.beginPath();
-  g.moveTo(hx - dd, hy);
-  g.lineTo(hx, hy - dd);
-  g.lineTo(hx + dd, hy);
-  g.lineTo(hx, hy + dd);
+  for (let i = 0; i < data.hub.length; i += 2) {
+    const [x, y] = toCanvas(data.hub[i], data.hub[i + 1]);
+    if (i === 0) g.moveTo(x, y);
+    else g.lineTo(x, y);
+  }
   g.closePath();
   g.fill();
-  poly(data.hub, '#cfc8ba');
   g.restore();
   // The walkway's joints, and a thin bright curb along the lawn.
   g.strokeStyle = 'rgba(120, 112, 100, 0.35)';
@@ -175,13 +281,27 @@ function monument(f: Frame, base: number, chrome: MeshStandardMaterial, plinth: 
   const ribbon = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts, true), QUALITY.low ? 64 : 128, 0.26, QUALITY.low ? 5 : 8, true), chrome);
   ribbon.name = 'victory-monument';
   plinth.floodlit = false;
-  const oct: V2[] = Array.from({ length: 8 }, (_, k) => f.xz(Math.cos(((k + 0.5) / 8) * Math.PI * 2) * 2.3, Math.sin(((k + 0.5) / 8) * Math.PI * 2) * 2.3));
-  if (ringArea(oct) < 0) oct.reverse();
-  plinth.prism(oct, f.base + base - 0.5, f.base + base + 1.6);
-  plinth.cap(oct, f.base + base + 1.6, true);
-  const top: V2[] = oct.map(([x, z]) => [f.origin[0] + (x - f.origin[0]) * 0.55, f.origin[1] + (z - f.origin[1]) * 0.55]);
-  plinth.prism(top, f.base + base + 1.6, f.base + base + 1.95);
+  const octagon = (rad: number): V2[] => {
+    const o: V2[] = Array.from({ length: 8 }, (_, k) => f.xz(Math.cos(((k + 0.5) / 8) * Math.PI * 2) * rad, Math.sin(((k + 0.5) / 8) * Math.PI * 2) * rad));
+    return ringArea(o) < 0 ? o.reverse() : o;
+  };
+  // A low white platform, then the base of polished dark granite, tapering to the ribbon's foot (photos 4 and 6).
+  const pad = octagon(3.3);
+  plinth.prism(pad, f.base + base - 0.3, f.base + base + 0.2);
+  plinth.cap(pad, f.base + base + 0.2, true);
+  plinth.tag = GRANITE;
+  const oct = octagon(2.3);
+  const top = octagon(1.5);
+  plinth.prism(oct, f.base + base + 0.2, f.base + base + 1.1);
+  for (let k = 0; k < 8; k++) {
+    const [a, b] = [oct[k], oct[(k + 1) % 8]];
+    const [c, d] = [top[(k + 1) % 8], top[k]];
+    const mid = f.xz(0, 0);
+    const out: V3 = [(a[0] + b[0]) / 2 - mid[0], 0.8, (a[1] + b[1]) / 2 - mid[1]];
+    plinth.face([[a[0], f.base + base + 1.1, a[1]], [b[0], f.base + base + 1.1, b[1]], [c[0], f.base + base + 1.95, c[1]], [d[0], f.base + base + 1.95, d[1]]], out, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  }
   plinth.cap(top, f.base + base + 1.95, true);
+  plinth.tag = null;
   ribbon.castShadow = !QUALITY.low;
   ribbon.receiveShadow = true;
   return ribbon;
@@ -224,8 +344,10 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     return terrain.heightAt(x, z) - g0;
   };
 
-  const white = material(0xefece5, 0.55, { flood: [0.5, 10] });
+  const white = stoneMaterial();
   const lawnMat = new MeshStandardMaterial({ map: roofTexture(data, f, R + WALK, QUALITY.low ? 512 : 1024), roughness: 0.92, metalness: 0 });
+  // The walkway's lamps light the roof after dark (they're in the baked lamp map, see below).
+  addLampLight(lawnMat);
   const glass = glassMaterial();
   const lamps = lampMaterial();
   const water = new MeshStandardMaterial({ color: 0x4d8796, roughness: 0.06, metalness: 0.3 });
@@ -242,6 +364,21 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     const [u0, v0] = ring(outerR, k);
     const [u1, v1] = ring(outerR, k + 1);
     roof.triangle(f.at(0, 0, roofAt(0)), f.at(u0, v0, roofAt(u0)), f.at(u1, v1, roofAt(u1)), [0, 1, 0], [0, 1, 0], [0, 1, 0], roofUV(0, 0), roofUV(u0, v0), roofUV(u1, v1), [0, 1, 0]);
+  }
+  // The arch's passage is paved (OSM maps lawn under it): a floor in the texture's paving
+  // corner, on the roof's lamp-lit material, so the uplights' pool shows on it after dark.
+  const PAVING: V2 = [0.012, 0.012];
+  const [pw, pe] = [ARCH_PASSAGE.west - 0.8, ARCH_PASSAGE.east + 0.5];
+  for (let i = 0; i < 12; i++) {
+    const [ua, ub] = [pw + ((pe - pw) * i) / 12, pw + ((pe - pw) * (i + 1)) / 12];
+    const [ha, hb] = [ARCH_PASSAGE.halfAt(ua) + 0.3, ARCH_PASSAGE.halfAt(ub) + 0.3];
+    for (let j = 0; j < 4; j++) {
+      const p = (u: number, h: number, t: number): V3 => {
+        const [x, z] = archFrame.xz(u, -h + 2 * h * t);
+        return [x, terrain.heightAt(x, z) + 0.06, z];
+      };
+      roof.face([p(ua, ha, j / 4), p(ub, hb, j / 4), p(ub, hb, (j + 1) / 4), p(ua, ha, (j + 1) / 4)], [0, 1, 0], [PAVING, PAVING, PAVING, PAVING]);
+    }
   }
   const roofMesh = new Mesh(roof.build(), lawnMat);
   roofMesh.name = 'victory-museum-roof';
@@ -427,12 +564,19 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
       const [x, z] = f.xz(u, v);
       lights.box(x, z, f.base + bottomAt(u, v) - 0.08, f.base + bottomAt(u, v) - 0.02, 0.6, 0.12, Math.atan2(axis[1], axis[0]) + t + Math.PI / 2, true);
     }
-    if (k % 8 === 0) {
-      const [lu, lv] = [Math.cos(t) * (rIn - 0.3), Math.sin(t) * (rIn - 0.3)];
-      const [x, z] = f.xz(lu, lv);
-      lights.box(x, z, f.base + roofAt(lu), f.base + roofAt(lu) + 0.35, 0.14, 0.14);
-    }
   }
+  // The walkway's bollards: their light joins the baked lamp map (the roof's lawn and
+  // walkway read it), with the arch's uplights, which pool warm light through the passage.
+  const baked: { x: number; z: number; kind: number; heading: number }[] = [];
+  for (let k = 0; k < BOLLARDS; k++) {
+    const t = ((k + 0.5) / BOLLARDS) * Math.PI * 2;
+    const [lu, lv] = [Math.cos(t) * (rIn - 0.3), Math.sin(t) * (rIn - 0.3)];
+    const [x, z] = f.xz(lu, lv);
+    lights.box(x, z, f.base + roofAt(lu), f.base + roofAt(lu) + 0.35, 0.14, 0.14);
+    baked.push({ x, z, kind: 0, heading: 0 });
+  }
+  for (const [x, z] of arch.uplights) baked.push({ x, z, kind: 3, heading: 0 });
+  addLandmarkLamps(baked);
   const lightMesh = new Mesh(lights.build(), lamps);
   lightMesh.name = 'victory-park-lights';
 

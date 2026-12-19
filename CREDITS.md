@@ -53,11 +53,11 @@ All three are modeled in code (`src/world/landmarks/maidenTower*.ts`, `shirvansh
 
 - https://commons.wikimedia.org/wiki/File:Jungfrauenbastei.png (User:Don-kun, CC BY 3.0)
 
-## Government House district from DriveAtBaku (2026-12-18)
+## DriveAtBaku district along the Baku City Circuit (2026-12-18)
 
-- Government House district roads and buildings: from DriveAtBaku (https://www.driveatbaku.games/, https://github.com/fuad-ismayil/DriveAtBaku) by Fuad Ismayil, used with his permission. His map is a converted BeamNG level ported from an Assetto Corsa Baku City Circuit track; the original track's authors and reuse terms are unknown, and the source repository has no license. Used by the owner's decision (2026-12-18) for this non-commercial hobby project, with the owner taking responsibility; remove on request from the rights holders.
+- Roads, pavements and buildings along the Baku City Circuit (Neftchilar Avenue from the Old City to Government House, the blocks round Government House and Azadliq Square, the streets north of the Boulevard, and round the Old City's walls): from DriveAtBaku (https://www.driveatbaku.games/, https://github.com/fuad-ismayil/DriveAtBaku) by Fuad Ismayil, used with his permission. His map is a converted BeamNG level ported from an Assetto Corsa Baku City Circuit track; the original track's authors and reuse terms are unknown, and the source repository has no license. Used by the owner's decision (2026-12-18) for this non-commercial hobby project, with the owner taking responsibility; remove on request from the rights holders.
 
-`npm run data:dab` cuts the map to the district outline in `src/world/driveAtBakuRegion.ts`, drops the Formula 1 dressing, and writes `public/data/dab/` (geometry compressed with meshopt, textures re-encoded as WebP). `?dab=0` turns the district off.
+`npm run data:dab` fits the map onto ours, cuts it to the district (on desktops a corridor along his circuit, worked out from his map and written to `src/world/driveAtBakuOutline.ts`, leaving out our landmarks, the Old City and the Boulevard; on phones the Government House district in `src/world/driveAtBakuRegion.ts`), drops the Formula 1 dressing, and writes `public/data/dab/` (geometry compressed with meshopt, textures re-encoded as WebP). His Government House is a separate file, loaded only with `?dab-gh=1`. `?dab=0` turns the district off.
 
 ## City detail (M5)
 

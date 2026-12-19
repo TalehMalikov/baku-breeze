@@ -378,6 +378,28 @@ export class Traffic {
   }
 
   /**
+   * Keeps the cars off every lane that runs through a closed spot (sampled every 2 m; `box` bounds
+   * them all): nobody turns into one or starts on one.
+   */
+  close(closed: { box: { x0: number; z0: number; x1: number; z1: number }; inside(x: number, z: number): boolean }): void {
+    const { box } = closed;
+    const sample = { x: 0, z: 0, dx: 0, dz: 0 };
+    const shut = this.lanes.map((l) => {
+      // Every point of a lane lies within its length of its middle.
+      if (l.mx + l.length < box.x0 || l.mx - l.length > box.x1 || l.mz + l.length < box.z0 || l.mz - l.length > box.z1) return false;
+      for (let s = 0, seg = 0; s <= l.length; s += 2) {
+        seg = sampleLane(l, s, 0, seg, sample);
+        if (closed.inside(sample.x, sample.z)) return true;
+      }
+      return false;
+    });
+    this.lanes.forEach((l, i) => {
+      l.next = l.next.filter((j) => !shut[j]);
+      if (shut[i]) this.weights[i] = 0;
+    });
+  }
+
+  /**
    * Puts the bus stops on the lanes: each on the bus road whose curb runs past it the same way,
    * where a bus pulling up with its front door at the stop's pole has its middle.
    */
@@ -429,7 +451,7 @@ export class Traffic {
     let total = 0;
     this.lanes.forEach((lane, i) => {
       const d = Math.hypot(lane.mx - cx, lane.mz - cz);
-      if (d < min || d > max || lane.length < 8) return;
+      if (d < min || d > max || lane.length < 8 || !this.weights[i]) return;
       total += this.weights[i] * lane.length;
       this.spawnLanes.push(i);
       this.spawnCum.push(total);

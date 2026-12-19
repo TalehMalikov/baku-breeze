@@ -74,10 +74,16 @@ const recesses = FACADE_STYLES.map((s) => STYLE_SPECS[s].recess.toFixed(2)).join
  * which variant covers each point, samples it from the arrays with explicit
  * gradients (so tile edges don't show mipmap seams), and lights windows at night.
  */
-export function createFacadeMaterial(): MeshStandardMaterial {
-  const { map, detail } = buildAtlas();
+let atlas: ReturnType<typeof buildAtlas> | null = null;
+
+/**
+ * The facade material; `rail` makes the iron railings' variant, which cuts the railing out of
+ * its tile. Only that one discards, so the walls keep the GPU's early depth test.
+ */
+export function createFacadeMaterial(rail = false): MeshStandardMaterial {
+  const { map, detail } = (atlas ??= buildAtlas());
   const material = new MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
-  patchMaterial(material, 'facades', (shader) => {
+  patchMaterial(material, rail ? 'facades-rail' : 'facades', (shader) => {
     shader.uniforms.facadeMap = { value: map };
     shader.uniforms.facadeDetail = { value: detail };
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -114,6 +120,7 @@ vTint = tint;
         '#include <common>',
         /* glsl */ `#include <common>
 ${FACADE_EXTRA ? '#define FACADE_EXTRA' : ''}
+${rail ? '#define FACADE_RAIL' : ''}
 uniform highp sampler2DArray facadeMap;
 uniform highp sampler2DArray facadeDetail;
 uniform float cityLights;
@@ -271,10 +278,12 @@ vec4 fAlb = textureGrad( facadeMap, vec3( fUV, fLayer ), fGx, fGy );
 vec4 fDet = textureGrad( facadeDetail, vec3( fUV, fLayer ), fGx, fGy );
 // The railing is cut out of its tile where there's no iron (the tile's "empty" takes the wall's
 // tint); far off, where bars blend into the background, a screen-space dither keeps its share.
-if ( fRail > 0.5 ) {
+#ifdef FACADE_RAIL
+{
 	float dither = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
 	if ( fDet.b > 0.02 + 0.96 * dither ) discard;
 }
+#endif
 // Windows sit back in the wall. Through the opening (the glass at the wall face) the view ray
 // carries on to the glass, set back by the style's recess, and meets the reveal where it
 // leaves the opening first; the sun, followed back out from there, is blocked by the head

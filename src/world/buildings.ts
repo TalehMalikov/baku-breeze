@@ -936,6 +936,7 @@ export function createBuildings(
   });
 
   const material = createFacadeMaterial();
+  let railMaterial: ReturnType<typeof createFacadeMaterial> | undefined;
   const group = new Group();
   group.name = 'buildings';
   for (const [key, { main, detail, rail }] of tiles) {
@@ -955,7 +956,7 @@ export function createBuildings(
     detailTiles.push({ mesh: near, cx: (gx + 0.5) * TILE, cz: (gz + 0.5) * TILE });
     if (!rail.positions.length) continue;
     // The iron railings: cut out in the shader, so they cast no (solid) shadow.
-    const railing = new Mesh(rail.build(), material);
+    const railing = new Mesh(rail.build(), (railMaterial ??= createFacadeMaterial(true)));
     railing.name = `buildings-rail-${key}`;
     railing.receiveShadow = true;
     railing.renderOrder = -1;

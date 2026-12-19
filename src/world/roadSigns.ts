@@ -34,20 +34,20 @@ const RENEW = 30;
 
 const ATLAS_W = 2048;
 const ATLAS_H = 1024;
-/** Plates: 8 across, 16 down, in the top 768 px. */
+/** Plates: 8 across, 13 down, from the top. */
 const PLATE_W = 256;
-const PLATE_H = 48;
+const PLATE_H = 64;
 const PLATE_COLS = 8;
-const PLATE_ROWS = 16;
-/** Signs: 128 px cells along the bottom 256 px. */
+const PLATE_ROWS = 13;
+/** Signs: 128 px cells along the bottom. */
 const SIGN = 128;
-const SIGN_TOP = ATLAS_H - 2 * SIGN;
+const SIGN_TOP = ATLAS_H - SIGN;
 const Face = { CrossingRight: 0, CrossingLeft: 1, NoEntry: 2, OneWay: 3, SquareBack: 4, RoundBack: 5 } as const;
 type Face = (typeof Face)[keyof typeof Face];
 
 const SIGN_SIZE = 0.6; // meters
 const SIGN_Y = 2.3; // a sign's middle above the pavement
-const PLATE_SIZE = [0.68, 0.17] as const;
+const PLATE_SIZE = [0.72, 0.18] as const;
 const PLATE_Y = 3.1;
 const SETBACK = 0.5; // meters behind the kerb a sign pole stands
 
@@ -116,13 +116,13 @@ function atlas(names: readonly string[]): CanvasTexture {
     g.stroke();
     const [main, kind] = splitName(name);
     g.fillStyle = '#f2f3f4';
-    let size = kind ? 19 : 22;
+    let size = kind ? 28 : 32;
     g.font = `bold ${size}px "Times New Roman", Georgia, serif`;
-    while (g.measureText(main).width > PLATE_W - 22 && size > 10) g.font = `bold ${--size}px "Times New Roman", Georgia, serif`;
-    g.fillText(main, x + PLATE_W / 2, y + (kind ? 19 : PLATE_H / 2 + 1));
+    while (g.measureText(main).width > PLATE_W - 20 && size > 12) g.font = `bold ${--size}px "Times New Roman", Georgia, serif`;
+    g.fillText(main, x + PLATE_W / 2, y + (kind ? 25 : PLATE_H / 2 + 1));
     if (kind) {
-      g.font = 'italic 12px "Times New Roman", Georgia, serif';
-      g.fillText(kind, x + PLATE_W / 2, y + 36);
+      g.font = 'italic 15px "Times New Roman", Georgia, serif';
+      g.fillText(kind, x + PLATE_W / 2, y + 49);
     }
   });
 
@@ -295,7 +295,7 @@ export class RoadSigns {
         const x = px - dz * u;
         const z = pz + dx * u;
         if (arm.flow === -1) sign(x, z, -dx, -dz, Face.NoEntry, Face.RoundBack);
-        else sign(x, z, -dx, -dz, Face.OneWay, Face.SquareBack);
+        else if (arm.length > 40) sign(x, z, -dx, -dz, Face.OneWay, Face.SquareBack);
       }
     }
 

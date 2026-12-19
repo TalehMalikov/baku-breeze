@@ -215,7 +215,7 @@ function turns(arm: Arm): { straight: boolean; left: boolean; right: boolean } {
 function approach(builder: DrapeBuilder, arm: Arm): void {
   const s = on(arm, arm.stop);
   // The lanes coming in: the right half of a two-way road (seen coming in), all of a one-way one.
-  const lo = arm.flow === -1 ? arm.center - arm.half : arm.center - arm.half;
+  const lo = arm.center - arm.half;
   const hi = arm.flow === -1 ? arm.center + arm.half : arm.center;
   builder.setSurface(JUNCTION_KIND.stop);
   // Seen in the arm's own direction (away from the junction): u right of it.

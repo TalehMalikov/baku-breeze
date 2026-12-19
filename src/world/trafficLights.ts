@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   CircleGeometry,
   CylinderGeometry,
+  DoubleSide,
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedMesh,
@@ -96,7 +97,7 @@ function vehicleHead(): BufferGeometry {
     parts.push(lensPart(new CircleGeometry(0.105, 14).translate(0, y, 0.102), lens));
     // Visor: half a tube over the top of the lens.
     const visor = new CylinderGeometry(0.125, 0.125, 0.2, 10, 1, true, -Math.PI / 2, Math.PI);
-    visor.rotateX(Math.PI / 2);
+    visor.rotateX(-Math.PI / 2);
     visor.translate(0, y, 0.2);
     parts.push(lensPart(visor, 0));
   });
@@ -127,17 +128,16 @@ float sgSeg( vec2 p, vec2 a, vec2 b ) {
 	vec2 pa = p - a;
 	vec2 ba = b - a;
 	float h = clamp( dot( pa, ba ) / dot( ba, ba ), 0.0, 1.0 );
-	return 1.0 - smoothstep( 0.07, 0.1, length( pa - ba * h ) );
+	return 1.0 - smoothstep( 0.08, 0.11, length( pa - ba * h ) );
 }
 // A seven-segment digit in a 0..1 box.
 float sgDigit( vec2 p, float d ) {
 	if ( p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 ) return 0.0;
-	p = vec2( p.x * 0.8 + 0.1, p.y );
 	// Segments a..g lit for d: bits of a mask per digit.
 	float masks[ 10 ] = float[ 10 ]( 63.0, 6.0, 91.0, 79.0, 102.0, 109.0, 125.0, 7.0, 127.0, 111.0 );
 	float m = masks[ int( clamp( d, 0.0, 9.0 ) ) ];
 	float o = 0.0;
-	vec2 tl = vec2( 0.2, 0.88 ), tr = vec2( 0.8, 0.88 ), ml = vec2( 0.2, 0.5 ), mr = vec2( 0.8, 0.5 ), bl = vec2( 0.2, 0.12 ), br = vec2( 0.8, 0.12 );
+	vec2 tl = vec2( 0.22, 0.9 ), tr = vec2( 0.78, 0.9 ), ml = vec2( 0.22, 0.5 ), mr = vec2( 0.78, 0.5 ), bl = vec2( 0.22, 0.1 ), br = vec2( 0.78, 0.1 );
 	if ( mod( m, 2.0 ) >= 1.0 ) o = max( o, sgSeg( p, tl, tr ) );
 	if ( mod( floor( m / 2.0 ), 2.0 ) >= 1.0 ) o = max( o, sgSeg( p, tr, mr ) );
 	if ( mod( floor( m / 4.0 ), 2.0 ) >= 1.0 ) o = max( o, sgSeg( p, mr, br ) );
@@ -177,7 +177,8 @@ float sgFigure( vec2 p, bool walking ) {
  * from the shared clock: `signal` per instance is its cluster's offset and phase.
  */
 function signalMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: '#17181a', roughness: 0.55, metalness: 0.3 });
+  // Both sides: the visors are open half tubes.
+  const material = new MeshStandardMaterial({ color: '#17181a', roughness: 0.55, metalness: 0.3, side: DoubleSide });
   patchMaterial(material, 'traffic-signal', (shader) => {
     shader.uniforms.signalTime = signalUniforms.signalTime;
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -207,20 +208,21 @@ if ( vLens > 0.5 ) {
 	sgGlass = 1.0;
 	if ( vLens < 1.5 ) {
 		sgGlow = cRed * red;
-		diffuseColor.rgb = cRed * 0.05;
+		diffuseColor.rgb = cRed * 0.035;
 	} else if ( vLens < 2.5 ) {
 		sgGlow = cAmber * amber;
-		diffuseColor.rgb = cAmber * 0.05;
+		diffuseColor.rgb = cAmber * 0.03;
 	} else if ( vLens < 3.5 ) {
 		sgGlow = cGreen * green;
-		diffuseColor.rgb = cGreen * 0.04;
+		diffuseColor.rgb = cGreen * 0.03;
 	} else if ( vLens < 4.5 ) {
 		// Seconds left: of green (green digits), or until green (red digits); dark on amber.
 		float left = green > 0.5 ? ${GREEN.toFixed(1)} - k : ${CYCLE.toFixed(1)} - k;
 		float n = clamp( ceil( left ), 0.0, 99.0 );
 		vec2 p = vLensUv;
-		float lit = sgDigit( vec2( p.x * 2.0 - 0.05, p.y * 1.1 - 0.05 ), floor( n / 10.0 ) ) * step( 10.0, n )
-			+ sgDigit( vec2( p.x * 2.0 - 0.95, p.y * 1.1 - 0.05 ), mod( n, 10.0 ) );
+		// Two digits side by side, a gap between them.
+		float lit = sgDigit( vec2( ( p.x - 0.1 ) / 0.38, ( p.y - 0.12 ) / 0.76 ), floor( n / 10.0 ) ) * step( 10.0, n )
+			+ sgDigit( vec2( ( p.x - 0.52 ) / 0.38, ( p.y - 0.12 ) / 0.76 ), mod( n, 10.0 ) );
 		sgGlow = ( green > 0.5 ? cGreen : cRed ) * min( lit, 1.0 ) * ( 1.0 - amber ) * 0.8;
 		diffuseColor.rgb = vec3( 0.01 );
 	} else {

@@ -277,16 +277,22 @@ export function azadliqProps(props: PropsData): PropsData {
   return { ...props, trees: trees.flat, treeBeds: beds, lamps: sift(props.lamps, 4).flat, benches: sift(props.benches, 3).flat };
 }
 
+/** Along the avenue, the pole of the bus stop on the Boulevard's curb (with a shelter set back this far). */
+const BUS_STOP_ALONG = 112;
+const BUS_STOP_SETBACK = 1.2;
+
 /**
- * Bus stops on the avenue move to the Boulevard's curb, onto the sidewalk.
- * (Our buses, in the middle four lanes, pass them by rather than pull up in
- * the middle of the avenue, ten meters from the shelter.)
+ * Bus stops on the avenue move to the Boulevard's curb, onto the sidewalk,
+ * where our buses pull up in the curb lane; with none mapped there, one stands
+ * on the Boulevard's curb before the square's middle (so a bus pulling out has
+ * room to move over before the curb lanes end past the square).
  */
 export function azadliqBusStops(data: BusStopsData): BusStopsData {
   if (!DAB_ON) return data;
   const k = data.precision;
   const stops = data.stops.slice();
   const heading = (AZADLIQ_HEADING * 180) / Math.PI;
+  let onAvenue = false;
   for (let i = 0; i < stops.length; i += 5) {
     const [a, c] = azadliqFrame(stops[i] / k, stops[i + 1] / k);
     const turn = Math.abs((((stops[i + 2] - heading) % 360) + 540) % 360 - 180);
@@ -294,6 +300,11 @@ export function azadliqBusStops(data: BusStopsData): BusStopsData {
     const [x, z] = azadliqWorld(a, AZADLIQ.curb);
     stops[i] = Math.round(x * k);
     stops[i + 1] = Math.round(z * k);
+    onAvenue = true;
+  }
+  if (!onAvenue) {
+    const [x, z] = azadliqWorld(BUS_STOP_ALONG, AZADLIQ.curb);
+    stops.push(Math.round(x * k), Math.round(z * k), Math.round(heading), 1, Math.round(BUS_STOP_SETBACK * k));
   }
   return { ...data, stops };
 }

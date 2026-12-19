@@ -34,6 +34,7 @@ import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
 import { createAzadliqMasts } from './world/azadliqMasts';
 import { azadliqBusStops, azadliqProps, createAzadliqGround, joinAzadliqGround } from './world/azadliqSquare';
+import { azadliqTraffic } from './world/azadliqTraffic';
 import { createCity } from './world/city';
 import { highlandProps } from './world/landmarks/highlandSite';
 import { Crossroads } from './world/crossroads';
@@ -144,7 +145,8 @@ if (props) props = highlandProps(props);
 const masts = createAzadliqMasts(terrain);
 if (masts) scene.add(masts);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
-const traffic = new Traffic(data, terrain);
+// The traffic drives the avenue's nine lanes before Government House (OSM maps four).
+const traffic = new Traffic(azadliqTraffic(data), terrain);
 // No cars down the odd street the district built over.
 const closed = dabClosed();
 if (closed) traffic.close(closed);

@@ -56,6 +56,21 @@ const GIVE_UP = 7; // seconds a car waits at a junction before going anyway
 const STUCK = 20;
 const UNSTICK = 4;
 const UNSTICK_SEEN = 250; // meters from the camera within which it squeezes through rather than starting over
+// Lanes across a junction where the road runs straight on (within 20 degrees) line up by position:
+// a lane further across is steered over to, this many meters along per meter across.
+const STRAIGHT_COS = Math.cos((20 * Math.PI) / 180);
+const DRIFT = 10;
+// Where the road narrows straight on, the lanes nearest its sides end before the junction, each
+// one further out this much sooner (a long taper), and their cars move over to the lanes running on:
+// within ZONE meters of their lane's end they look for a gap, and within ASK meters the cars in the
+// lane they're moving into let them in, one by one (zipping); with no gap yet they wait at the end.
+const END_GAP = 2;
+const STAGGER = 45;
+const ZONE = 60;
+const ASK = 40;
+// Changing lanes of its own accord (into a lane that moves better), no closer than this to the junction.
+const CHANGE_END = 45;
+const CHANGE_GAIN = 0.5; // m/s² the car must gain by it
 
 /** A stop line at traffic lights: meters along the lane, and which light (crossroads.ts) it obeys. */
 export interface SignalStop {
@@ -113,10 +128,20 @@ interface Car {
   dwellAll: number;
   pull: number;
   curbShift: number;
-  // Moving over to the next lane along a stretch: the sideways offset still to make up (meters,
-  // right of the new lane) and the lane being left (-1 once clear of it).
+  // Moving over to the next lane along a stretch (or across a junction to a lane that lies further
+  // across): the sideways offset still to make up (meters, right of the new lane), the lane being
+  // left (-1 once clear of it), and the move as an S-curve along the road: the offset it started
+  // from, meters driven since and meters it takes.
   lat: number;
   fromSub: number;
+  latFrom: number;
+  latGo: number;
+  latLen: number;
+  // The lane it is moving over to because its own ends ahead (-1 none), the one it asks the cars
+  // there to let it into (near the end: -1 none), and seconds until it next weighs a lane change.
+  mergeTo: number;
+  ask: number;
+  think: number;
   // The car it is following (-1 none), whether it is waiting for a reason (a red light, its bus stop,
   // the player, or a car ahead doing so), seconds it has stood still without one, and seconds left
   // squeezing through a jam that wouldn't clear.
@@ -138,6 +163,33 @@ interface Car {
   y: number;
   heading: number;
   pitch: number;
+}
+
+/**
+ * How the lanes of a stretch run on into those of the next where the road goes straight on: lined
+ * up by position across, so a road that widens, narrows or shifts sideways keeps its cars in order.
+ */
+interface StraightMap {
+  /** Per lane: the one it runs on into (the nearest, for a lane that ends). */
+  to: Int8Array;
+  /** Per lane: 0 if it runs on; else the way its cars move over before it ends (+1 right, -1 left)... */
+  dir: Int8Array;
+  /** ...and how many lanes that is. */
+  rank: Int8Array;
+  /** Whether the next stretch has more lanes. */
+  widens: boolean;
+}
+
+/** IDM acceleration at speed v (desired v0) behind a car `gap` meters ahead going vl. */
+function idm(v: number, v0: number, gap: number, vl: number): number {
+  const sStar = MIN_GAP + v * HEADWAY + (v * (v - vl)) / (2 * Math.sqrt(ACCEL * BRAKE));
+  const interact = gap === Infinity ? 0 : (Math.max(sStar, 0) / Math.max(gap, 0.1)) ** 2;
+  return ACCEL * (1 - (v / v0) ** 4 - interact);
+}
+
+/** Meters along per meter across a lane change takes at speed v: about 3.5 s at speed, tighter when crawling. */
+function changePerMeter(v: number): number {
+  return Math.min(Math.max(0.9 * v + 2, 3.5), 14);
 }
 
 /** Where the lanes run, meters right of the lane's line: as many as the markings show. */
@@ -273,6 +325,8 @@ export class Traffic {
   private busCap = Infinity;
   /** Whether two sub-lanes' paths touch near the node they share (see `touching`), worked out once per pair. */
   private readonly touchCache = new Map<number, boolean>();
+  /** How one lane's sub-lanes run on into the next's straight on (see `straightMap`), worked out once per pair. */
+  private readonly straightCache = new Map<number, StraightMap | null>();
   private signalStops: SignalStop[][] = [];
   private signalState: Uint8Array | null = null;
 
@@ -487,6 +541,8 @@ export class Traffic {
       car.pull = 0;
       car.lat = 0;
       car.fromSub = -1;
+      car.mergeTo = -1;
+      car.ask = -1;
       car.prevLane = -1;
       car.seg = sampleLane(l, s, this.offsets[lane][sub], 0, this.sample);
       car.x = this.sample.x;
@@ -519,9 +575,144 @@ export class Traffic {
     this.head[to] = i;
   }
 
-  /** The lane a car takes in lane `next` when it turns in: the closest one (a bus keeps to the curb). */
+  /**
+   * How sub-lanes of lane `a` run on into those of lane `b` if b carries straight on from it: lined
+   * up so they lie as close across as can be; where b has fewer, those left over at the sides end
+   * (the curb side's first, if it could be either). Null where b turns off.
+   */
+  private straightMap(a: number, b: number): StraightMap | null {
+    const key = a * this.lanes.length + b;
+    const hit = this.straightCache.get(key);
+    if (hit !== undefined) return hit;
+    let map: StraightMap | null = null;
+    const d = this.dirs;
+    if (d[a * 4 + 2] * d[b * 4] + d[a * 4 + 3] * d[b * 4 + 1] > STRAIGHT_COS) {
+      const p = this.offsets[a];
+      const q = this.offsets[b];
+      const n = p.length;
+      const m = q.length;
+      const both = Math.min(n, m);
+      let best = 0;
+      let bestCost = Infinity;
+      for (let k = 0; k <= Math.abs(n - m); k++) {
+        let cost = 0;
+        for (let j = 0; j < both; j++) cost += Math.abs(n <= m ? p[j] - q[j + k] : p[j + k] - q[j]);
+        if (cost < bestCost - 1e-3) {
+          bestCost = cost;
+          best = k;
+        }
+      }
+      // Lanes that don't line up at all (a mapping quirk): leave them to the turn rules.
+      if (bestCost / both < 12) {
+        const to = new Int8Array(n);
+        const dir = new Int8Array(n);
+        const rank = new Int8Array(n);
+        for (let j = 0; j < n; j++) {
+          if (n <= m) {
+            to[j] = j + best;
+            continue;
+          }
+          const t = j - best;
+          to[j] = Math.min(Math.max(t, 0), m - 1);
+          if (t < 0) {
+            dir[j] = 1;
+            rank[j] = -t;
+          } else if (t > m - 1) {
+            dir[j] = -1;
+            rank[j] = t - m + 1;
+          }
+        }
+        map = { to, dir, rank, widens: m > n };
+      }
+    }
+    this.straightCache.set(key, map);
+    return map;
+  }
+
+  /** Where a sub-lane `rank` lanes from those running on ends, meters along `lane` (the outer ones first). */
+  private laneEnd(lane: Lane, rank: number): number {
+    return lane.length - END_GAP - (rank - 1) * Math.min(STAGGER, lane.length * 0.25);
+  }
+
+  /** Starts moving `total` meters across (right of its lane, to be made up) along `perMeter` meters per meter. */
+  private steer(car: Car, total: number, perMeter: number): void {
+    car.lat = car.latFrom = total;
+    car.latGo = 0;
+    car.latLen = Math.max(Math.abs(total) * perMeter, 6);
+  }
+
+  /**
+   * Moves the car over to sub-lane `to` of its stretch if the gaps there are big enough: `urgency`
+   * from 1 (just started looking) to 0 (its lane ends here) for a car that must, 2 for one that
+   * merely would like to, -1 for one squeezing through a stuck jam (only not into another car).
+   */
+  private moveTo(i: number, car: Car, to: number, urgency: number): boolean {
+    const offs = this.offsets[car.lane];
+    if (to < 0 || to >= offs.length || to === car.sub) return false;
+    const u = urgency;
+    for (let j = this.head[car.lane]; j >= 0; j = this.chain[j]) {
+      if (j === i) continue;
+      const o = this.cars[j];
+      if (o.sub !== to && o.fromSub !== to) continue;
+      const g = Math.abs(o.s - car.s) - (o.len + car.len) / 2;
+      const ahead = o.s > car.s;
+      let need: number;
+      if (u < 0) need = ahead ? 0.3 : 0.2;
+      else if (u > 1) need = ahead ? MIN_GAP + car.v * 0.6 + Math.max(car.v - o.v, 0) : MIN_GAP + 1 + o.v * 1.1 + Math.max(o.v - car.v, 0);
+      else if (ahead) need = 0.8 + car.v * (0.3 + 0.4 * u) + Math.max(car.v - o.v, 0) * 0.5;
+      else need = 0.6 + o.v * (0.3 + 0.7 * u) + Math.max(o.v - car.v, 0) * 0.6;
+      if (g < need) return false;
+    }
+    this.steer(car, car.lat + offs[car.sub] - offs[to], changePerMeter(car.v));
+    car.fromSub = car.sub;
+    car.sub = to;
+    return true;
+  }
+
+  /**
+   * Weighs moving over to a lane either side that moves better (MOBIL, briefly): it does if it
+   * could speed up there by CHANGE_GAIN, with room ahead and behind, and the lane doesn't end soon.
+   */
+  private considerChange(i: number, car: Car, gap: number, leadSpeed: number, map: StraightMap | null): void {
+    const offs = this.offsets[car.lane];
+    const lane = this.lanes[car.lane];
+    const v0 = Math.max(this.speeds[car.lane] * car.factor, 0.5);
+    const now = idm(car.v, v0, gap, leadSpeed);
+    let best = -1;
+    let bestGain = CHANGE_GAIN;
+    for (const to of [car.sub - 1, car.sub + 1]) {
+      if (to < 0 || to >= offs.length) continue;
+      if (map && map.dir[to] !== 0 && car.s > this.laneEnd(lane, map.rank[to]) - ZONE - 30) continue;
+      let ahead = Infinity;
+      let speed = 0;
+      for (let j = this.head[car.lane]; j >= 0; j = this.chain[j]) {
+        if (j === i) continue;
+        const o = this.cars[j];
+        if ((o.sub !== to && o.fromSub !== to) || o.s < car.s) continue;
+        const g = o.s - car.s - (o.len + car.len) / 2;
+        if (g < ahead) {
+          ahead = g;
+          speed = o.v;
+        }
+      }
+      const gain = idm(car.v, v0, ahead, speed) - now;
+      if (gain > bestGain) {
+        bestGain = gain;
+        best = to;
+      }
+    }
+    if (best >= 0) this.moveTo(i, car, best, 2);
+  }
+
+  /** The lane a car takes in lane `next` when it turns in: the closest one (a bus keeps to the curb); straight on, the one its own runs on into. */
   private entrySub(car: Car, next: number): number {
     const offs = this.offsets[next];
+    const map = this.straightMap(car.lane, next);
+    if (map) {
+      // A bus takes the curb lane where one is added beside its own.
+      if (car.bus && map.widens && Math.abs(offs[offs.length - 1] - this.offsets[car.lane][car.sub] - car.lat) < 5) return offs.length - 1;
+      return map.to[car.sub];
+    }
     if (car.bus) return offs.length - 1;
     const from = this.offsets[car.lane][car.sub];
     let best = 0;
@@ -548,14 +739,16 @@ export class Traffic {
     let lane = this.lanes[car.lane];
     let at = s;
     let offset = this.offsets[car.lane][car.sub];
+    // Straight on, the lanes' lines run on into each other and a lane further across is steered
+    // over to (`lat`), so the path keeps this lane's offset beyond either end.
     if (s > lane.length && car.next >= 0) {
       at = s - lane.length;
-      offset = this.offsets[car.next][Math.max(car.nsub, 0)];
+      if (!this.straightMap(car.lane, car.next)) offset = this.offsets[car.next][Math.max(car.nsub, 0)];
       lane = this.lanes[car.next];
     } else if (s < 0 && car.prevLane >= 0) {
+      if (!this.straightMap(car.prevLane, car.lane)) offset = this.offsets[car.prevLane][car.prevSub];
       lane = this.lanes[car.prevLane];
       at = lane.length + s;
-      offset = this.offsets[car.prevLane][car.prevSub];
     }
     const on = Math.min(Math.max(at, 0), lane.length);
     sampleLane(lane, on, offset + side, 0, this.sample);
@@ -701,10 +894,13 @@ export class Traffic {
       let g = o.s - car.s - (o.len + car.len) / 2;
       if (o.sub !== car.sub && o.fromSub !== car.sub) {
         // A car still moving out of this lane is in the way; so is the one ahead in the lane this
-        // car is moving out of, less and less as it gets across; and near the junction, so is one in
-        // another lane headed for the same spot past it (the lanes narrow, or it forks there).
+        // car is moving out of, less and less as it gets across; one whose own lane ends just
+        // ahead and asks to be let into this one, if it's clear ahead (zipping); and near the
+        // junction, one in another lane headed for the same spot past it (the lanes narrow, or it forks there).
         if (car.fromSub >= 0 && o.sub === car.fromSub) g += 5 * (1 - Math.min(Math.abs(car.lat) / width, 1));
-        else if (!this.sameSpot(car, o)) continue;
+        else if (o.ask === car.sub && o.fromSub < 0) {
+          if (g < 0.3 || g > ASK) continue;
+        } else if (!this.sameSpot(car, o)) continue;
       }
       if (g < gap) {
         gap = g;
@@ -808,12 +1004,15 @@ export class Traffic {
     if (car.stopLane === car.lane) {
       const offs = this.offsets[car.lane];
       dist = car.stopS - car.s;
-      // Not in the curb lane (it had no room turning in), or past it: drive on.
-      if (car.sub !== offs.length - 1 || dist < -1) {
+      // Past it, or not in the curb lane (or still moving over to it) in time to pull in: drive on.
+      const curb = car.sub === offs.length - 1 && car.fromSub < 0 && Math.abs(car.lat) < 0.5;
+      if (dist < -1 || (!curb && dist < PULL_IN)) {
         car.served = car.stopId;
         car.stopLane = -1;
         return Infinity;
       }
+      // Further back, still moving over to the curb lane.
+      if (!curb) return Infinity;
       car.curbShift = car.stopAt - offs[car.sub];
       const t = Math.min(Math.max((PULL_IN - dist) / (PULL_IN - 3), 0), 1);
       car.pull = Math.max(car.pull, t * t * (3 - 2 * t));
@@ -869,23 +1068,12 @@ export class Traffic {
   }
 
   /** Moves a car over one lane along its stretch (to the left if it can), if there is room there. */
-  private moveOver(i: number, car: Car): void {
-    const offs = this.offsets[car.lane];
+  private moveOver(i: number, car: Car, map: StraightMap | null): void {
+    const lane = this.lanes[car.lane];
     for (const to of [car.sub - 1, car.sub + 1]) {
-      if (to < 0 || to >= offs.length) continue;
-      let room = true;
-      for (let j = this.head[car.lane]; j >= 0 && room; j = this.chain[j]) {
-        if (j === i) continue;
-        const o = this.cars[j];
-        if (o.sub !== to && o.fromSub !== to) continue;
-        const g = Math.abs(o.s - car.s) - (o.len + car.len) / 2;
-        if (g < (o.s > car.s ? MIN_GAP + car.v * 0.6 : MIN_GAP + 1 + o.v * 1.1)) room = false;
-      }
-      if (!room) continue;
-      car.lat += offs[car.sub] - offs[to];
-      car.fromSub = car.sub;
-      car.sub = to;
-      return;
+      // Not into a lane about to end.
+      if (map && to >= 0 && to < map.dir.length && map.dir[to] !== 0 && car.s > this.laneEnd(lane, map.rank[to]) - ZONE) continue;
+      if (this.moveTo(i, car, to, 2)) return;
     }
   }
 
@@ -914,6 +1102,7 @@ export class Traffic {
           claimLane: -1, wait: 0, style, bus, len: bus ? BUS_LENGTH : FLEET[style].length, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
           stopLane: -1, stopS: 0, stopAt: 0, stopId: -1, served: -1, dwell: 0, pull: 0, curbShift: 0, lat: 0, fromSub: -1,
           nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevSub: 0, dwellAll: 0, lead: -1, calm: false, stuck: 0, unstick: 0,
+          latFrom: 0, latGo: 0, latLen: 1, mergeTo: -1, ask: -1, think: Math.random(),
         };
         this.cars.push(car);
         if (!this.place(car)) car.lane = -1;
@@ -1019,16 +1208,57 @@ export class Traffic {
         } else car.wait = 0;
       }
 
+      const map = car.next >= 0 ? this.straightMap(car.lane, car.next) : null;
+      const curb = this.offsets[car.lane].length - 1;
+      car.mergeTo = -1;
+      car.ask = -1;
       if (car.bus) {
         const halt = this.busStop(car, toEnd, dt);
         if (halt < gap) {
           gap = halt;
           leadSpeed = 0;
         }
+        // Pulling in at a stop on this stretch from another lane: move over to the curb lane first.
+        if (car.stopLane === car.lane && car.dwell <= 0 && car.sub < curb) {
+          const room = car.stopS - car.s - PULL_IN;
+          car.mergeTo = car.sub + 1;
+          if (car.fromSub < 0 && Math.abs(car.lat) < 1.5) this.moveTo(i, car, car.mergeTo, Math.min(Math.max(room / 60, 0), 1));
+        }
       } else if (car.fromSub < 0 && this.lead >= 0 && this.gap < PASS_BEHIND) {
         // Behind a bus at its stop: move over and pass it, if there is another lane with room.
         const o = this.cars[this.lead];
-        if (o.bus && o.lane === car.lane && o.sub === car.sub && (o.dwell > 0 || o.stopLane === o.lane)) this.moveOver(i, car);
+        if (o.bus && o.lane === car.lane && o.sub === car.sub && (o.dwell > 0 || o.stopLane === o.lane)) this.moveOver(i, car, map);
+      }
+
+      // The road narrows straight on and this lane ends before the junction: move over in time, or
+      // wait at its end for a gap (the cars in the lane it moves into let it in, near the end).
+      if (map && map.dir[car.sub] !== 0 && !(car.bus && (car.stopLane === car.lane || car.pull > 0.05))) {
+        const left = this.laneEnd(lane, map.rank[car.sub]) - car.s - car.len / 2;
+        if (left < ZONE) {
+          const to = car.sub + map.dir[car.sub];
+          car.mergeTo = to;
+          if (left < ASK || car.v < 2) car.ask = to;
+          if (car.fromSub < 0 && Math.abs(car.lat) < 1.5 && this.moveTo(i, car, to, car.unstick > 0 ? -1 : Math.min(Math.max(left / ZONE, 0), 1))) {
+            // Squeezing in ends the squeeze: from here it follows the lane it joined.
+            car.unstick = 0;
+            gap = Math.min(this.gap, gap);
+          }
+        }
+        // Still in the lane that ends (or moving on into another that does): stop at its end.
+        if (map.dir[car.sub] !== 0) {
+          const end = this.laneEnd(lane, map.rank[car.sub]) - car.s - car.len / 2;
+          if (end > -1) {
+            const g = Math.max(end - 0.5 + MIN_GAP, 0.1);
+            if (g < gap) {
+              gap = g;
+              leadSpeed = 0;
+            }
+          }
+        }
+      } else if (!car.bus && car.fromSub < 0 && car.lat === 0 && car.unstick <= 0 && (car.think -= dt) <= 0) {
+        // Now and then: a lane that moves better?
+        car.think = 0.7 + Math.random() * 0.8;
+        if (curb > 0 && toEnd > CHANGE_END && car.s > 10 && car.v > 1 && leadGap < 80) this.considerChange(i, car, leadGap, this.leadSpeed, map);
       }
 
       // Give way to the player when they're in the road ahead.
@@ -1061,10 +1291,11 @@ export class Traffic {
       if (car.calm || car.v > 1.5 || car.unstick > 0) car.stuck = 0;
       else if (car.v < 0.5) car.stuck += dt;
       if (car.unstick > 0) car.unstick -= dt;
-      // Moving over: steer across, faster when moving.
+      // Moving over: steer across along an S-curve, as far along the road as it takes.
       if (car.lat !== 0) {
-        const step = (0.7 + 0.25 * car.v) * dt;
-        car.lat = Math.abs(car.lat) <= step ? 0 : car.lat - Math.sign(car.lat) * step;
+        car.latGo += car.v * dt;
+        const u = car.latGo / car.latLen;
+        car.lat = u >= 1 ? 0 : car.latFrom * (1 - u * u * (3 - 2 * u));
         if (Math.abs(car.lat) < 1.2) car.fromSub = -1;
       }
 
@@ -1076,13 +1307,15 @@ export class Traffic {
           lane = this.lanes[car.lane];
           break;
         }
-        const prevOffset = this.offsets[car.lane][car.sub];
+        // Where it is across (meters right of the lane's line), lane change and all.
+        const prevOffset = this.offsets[car.lane][car.sub] + car.lat;
         const offs = this.offsets[car.next];
         const enter = car.s - lane.length;
-        // Keep to the closest lane (buses to the curb lane, where their stops are), with the odd
-        // lane change, but only into a lane with room.
+        const straight = this.straightMap(car.lane, car.next) !== null;
+        // Keep to the closest lane (buses to the curb lane, where their stops are; straight on,
+        // the lane its own runs on into), with the odd lane change at a turn, but only into a lane with room.
         let best = this.entrySub(car, car.next);
-        if (!car.bus && offs.length > 1 && Math.random() < 0.15) {
+        if (!straight && !car.bus && offs.length > 1 && Math.random() < 0.15) {
           const other = Math.min(Math.max(best + (Math.random() < 0.5 ? -1 : 1), 0), offs.length - 1);
           if (this.roomAt(car.next, other, enter, i)) best = other;
         }
@@ -1106,6 +1339,11 @@ export class Traffic {
         car.sub = best;
         car.fromSub = -1;
         car.seg = 0;
+        // Straight on, a lane that lies further across (the road widens, narrows or shifts) is
+        // steered over to rather than jumped to; round a turn the corner is rounded off anyway.
+        const jump = straight ? prevOffset - offs[best] : 0;
+        if (Math.abs(jump) > 0.05 && Math.abs(jump) < 16) this.steer(car, jump, Math.abs(jump) > 2 ? DRIFT : changePerMeter(car.v));
+        else car.lat = 0;
         car.next = this.chooseNext(car.lane, car.bus);
         this.predict(car);
       }

@@ -7,6 +7,7 @@ import { paintJunctions } from './junctionMarkings';
 import { buildJunctions, nodeKey, type Crossing, type Excluded, type JunctionLayout } from './junctions';
 import type { Lane } from './network';
 import type { Terrain } from './terrain';
+import { RoadSigns } from './roadSigns';
 import { CYCLE, TrafficLights, vehicleState } from './trafficLights';
 import type { SignalStop, Traffic } from './traffic';
 
@@ -27,14 +28,16 @@ function insideRing(x: number, z: number, ring: readonly number[]): boolean {
 
 /**
  * The city's junctions: their layout (junctions.ts), painted onto the roads
- * (junctionMarkings.ts), and their traffic lights (trafficLights.ts), which
- * the cars obey. Phones get the paint only: no lights, and the cars there go
- * on taking turns at every junction.
+ * (junctionMarkings.ts), their traffic lights (trafficLights.ts), which the
+ * cars obey, and their signs and street name plates (roadSigns.ts). Phones get
+ * the paint only: no lights or signs, and the cars there go on taking turns at
+ * every junction.
  */
 export class Crossroads {
   readonly layout: JunctionLayout;
   readonly group = new Group();
   readonly lights: TrafficLights | null = null;
+  readonly signs: RoadSigns | null = null;
   /** The lights' clock, seconds. */
   private clock = 0;
   /** Each signalled cluster's two phases' state for the cars (0 green, 1 amber, 2 red), at 2 id + phase. */
@@ -54,7 +57,10 @@ export class Crossroads {
     this.state = new Uint8Array(this.layout.clusters.length * 2);
     // A random moment in the cycle, so a fresh visit doesn't find every light just turned green.
     this.clock = Math.random() * CYCLE;
-    if (!QUALITY.low) this.lights = new TrafficLights(this.layout, terrain, this.group);
+    if (!QUALITY.low) {
+      this.lights = new TrafficLights(this.layout, terrain, this.group);
+      this.signs = new RoadSigns(this.layout, info, terrain, excluded, this.group);
+    }
   }
 
   /** Paints the junctions onto the roads, after the roads themselves. */
@@ -113,5 +119,6 @@ export class Crossroads {
       this.state[i * 2 + 1] = vehicleState(this.clock, c.offset, 1);
     }
     this.lights.update(this.clock, camera);
+    this.signs?.update(camera);
   }
 }

@@ -247,6 +247,8 @@ const yAxis = new Vector3(0, 1, 0);
 
 export class FacadeProps {
   private readonly tiles = new Map<string, Item[]>();
+  /** Height above the ground up to which the current bay's wall is hidden by a neighbour. */
+  private clear = -Infinity;
 
   constructor(readonly enabled: boolean) {}
 
@@ -256,6 +258,7 @@ export class FacadeProps {
    * `out` meters in front of the wall, turned `yaw` more about the vertical.
    */
   private put(key: string, f: BayFrame, kind: number, x: number, y: number, out: number, w: number, h: number, d: number, color: Color, rect: number[], glow = 0, yaw = 0): void {
+    if (y < this.clear + 0.3) return; // inside the building next door
     // Seen from outside the bay's right is -u; out of the wall is (uz, -ux).
     const nx = f.uz;
     const nz = -f.ux;
@@ -274,8 +277,9 @@ export class FacadeProps {
    * balcony or loggia, 2 an open balcony, -1 a blank wall) and `ground` which
    * ground-floor tile (0 a shopfront, 1 a door).
    */
-  bay(key: string, style: FacadeStyle, f: BayFrame, layout: readonly number[], floors: number, upper: (fl: number) => number, ground: number, seed: number): void {
+  bay(key: string, style: FacadeStyle, f: BayFrame, layout: readonly number[], floors: number, upper: (fl: number) => number, ground: number, seed: number, clear = -Infinity): void {
     if (!this.enabled || style === 'glass') return;
+    this.clear = clear;
     const random = rng(Math.round(seed * 1e6) + 17);
     const [g, storey] = layout;
     const ac = (fl: number, sill: number, half: number, chance: number, under = 0.62) => {

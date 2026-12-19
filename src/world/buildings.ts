@@ -160,7 +160,15 @@ const HIP_INSET = 6.5; // meters: deeper buildings get a flat top between the sl
  * standing seams down the slopes. Returns false where the footprint is too
  * tangled or narrow for one (the building keeps a flat roof).
  */
-function addHippedRoof(out: GeometryBuilder, rings: Float64Array[], eaves: number, styleIndex: number, layout: readonly number[], color: Color): boolean {
+/** Where a hipped roof's slopes run: from the walls (eaves) in by `depth` and up by `rise` to the inset rings. */
+export interface Hip {
+  eaves: number;
+  rise: number;
+  depth: number;
+  top: Float64Array[];
+}
+
+function addHippedRoof(out: GeometryBuilder, rings: Float64Array[], eaves: number, styleIndex: number, layout: readonly number[], color: Color): Hip | null {
   let lo = 0;
   let hi = HIP_INSET;
   let best = insetRings(rings, hi);
@@ -175,11 +183,11 @@ function addHippedRoof(out: GeometryBuilder, rings: Float64Array[], eaves: numbe
       } else hi = mid;
     }
   }
-  if (!best || lo < 1.2) return false;
+  if (!best || lo < 1.2) return null;
   // Stop a little short of where the slopes would meet, leaving a narrow ridge.
   const d = lo < HIP_INSET ? lo * 0.94 : lo;
   const top = lo < HIP_INSET ? insetRings(rings, d) : best;
-  if (!top) return false;
+  if (!top) return null;
   const rise = d * HIP_PITCH;
   const slope = Math.hypot(d, rise);
   rings.forEach((r, ri) => {
@@ -244,7 +252,7 @@ function addHippedRoof(out: GeometryBuilder, rings: Float64Array[], eaves: numbe
     if ((pb.y - pa.y) * (pc.x - pa.x) - (pb.x - pa.x) * (pc.y - pa.y) < 0) [pb, pc] = [pc, pb];
     for (const pt of [pa, pb, pc]) out.vertex(pt.x, y, pt.y, up, [pt.x * mx + pt.y * mz, -2, slope + 0.5, styleIndex], layout, color);
   }
-  return true;
+  return { eaves, rise, depth: d, top };
 }
 
 /** Storey layout above the ground: ground floor, storey height, start of the top band, wall top. */
@@ -609,6 +617,8 @@ function addBuilding(
   out: GeometryBuilder,
   detail: GeometryBuilder,
   props: FacadeProps,
+  rooftops: RooftopClutter,
+  covered: (x: number, z: number, self: number) => number,
   key: string,
   rings: Float64Array[],
   height: number,
@@ -626,7 +636,9 @@ function addBuilding(
   // except on small or floating structures.
   let hipped = hippedRoof(style, id, above, floating);
   const hipColors = hipped ? colors(spec, id, true) : null;
-  if (hipped && hipColors && !addHippedRoof(out, rings, height, styleIndex, layout, hipColors.roof)) hipped = false;
+  const hip = hipped && hipColors ? addHippedRoof(out, rings, height, styleIndex, layout, hipColors.roof) : null;
+  if (hip && hipColors) rooftops.addHipped(rings, hip, style, id, hipColors.roof);
+  else hipped = false;
   const { wall: wallColor, roof: roofColor } = hipped && hipColors ? hipColors : colors(spec, id, false);
   const parapet = !hipped && !floating && above > 4 ? Math.min(spec.parapet, above * 0.2) : 0;
   const roofY = height - parapet;
@@ -729,8 +741,12 @@ function addBuilding(
           const ux = (r[j * 2] - r[i * 2]) / len;
           const uz = (r[j * 2 + 1] - r[i * 2 + 1]) / len;
           const sc = total - (col + 0.5) * unit - cum;
-          const frame = { x: r[i * 2] + ux * sc, z: r[i * 2 + 1] + uz * sc, ground, ux, uz, sx: unit / spec.bay, ky: layout[1] / spec.floor, kg: layout[0] / spec.ground };
-          props.bay(key, style, frame, layout, floors, (fl) => storeyKind(style, seed, fl, col, bays), groundVariant(style, seed, col), seed + col * 0.013);
+          const x = r[i * 2] + ux * sc;
+          const z = r[i * 2 + 1] + uz * sc;
+          const frame = { x, z, ground, ux, uz, sx: unit / spec.bay, ky: layout[1] / spec.floor, kg: layout[0] / spec.ground };
+          // Up to where a building next door covers this wall.
+          const clear = covered(x + uz * 0.6, z - ux * 0.6, id) - ground;
+          props.bay(key, style, frame, layout, floors, (fl) => storeyKind(style, seed, fl, col, bays), groundVariant(style, seed, col), seed + col * 0.013, clear);
         }
       }
     }
@@ -789,6 +805,43 @@ export function updateBuildingDetail(camera: Camera, altitude: number): void {
   }
 }
 
+/** Building footprints on a grid, to tell where a wall is hidden by the building next door. */
+class Neighbours {
+  private readonly cells = new Map<string, { id: number; ring: Float64Array; top: number }[]>();
+  private static readonly CELL = 40;
+
+  add(id: number, ring: Float64Array, top: number, minX: number, minZ: number, maxX: number, maxZ: number): void {
+    const C = Neighbours.CELL;
+    for (let gx = Math.floor(minX / C); gx <= Math.floor(maxX / C); gx++) {
+      for (let gz = Math.floor(minZ / C); gz <= Math.floor(maxZ / C); gz++) {
+        const key = `${gx},${gz}`;
+        let list = this.cells.get(key);
+        if (!list) this.cells.set(key, (list = []));
+        list.push({ id, ring, top });
+      }
+    }
+  }
+
+  /** The top (world y) of the tallest other building standing over (x, z), or -Infinity. */
+  cover(x: number, z: number, self: number): number {
+    const C = Neighbours.CELL;
+    let top = -Infinity;
+    for (const b of this.cells.get(`${Math.floor(x / C)},${Math.floor(z / C)}`) ?? []) {
+      if (b.id === self || b.top <= top) continue;
+      const r = b.ring;
+      const n = r.length / 2;
+      let inside = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const zi = r[i * 2 + 1];
+        const zj = r[j * 2 + 1];
+        if (zi > z !== zj > z && x < ((r[j * 2] - r[i * 2]) * (z - zi)) / (zj - zi) + r[i * 2]) inside = !inside;
+      }
+      if (inside) top = b.top;
+    }
+    return top;
+  }
+}
+
 /** Builds every building except those in `skip` (drawn elsewhere, like the landmarks). */
 export function createBuildings(
   data: CityData,
@@ -802,8 +855,10 @@ export function createBuildings(
   // Phones keep the lighter city: no facade clutter.
   const props = new FacadeProps(!QUALITY.low);
 
-  for (const [id, h, mh, , polygon, styleIndex] of data.buildings) {
-    if (skip.has(id)) continue;
+  // Every footprint first (the skipped ones too: landmarks and the district stand there), so
+  // signs and awnings stay off walls the building next door covers.
+  const neighbours = new Neighbours();
+  const all = data.buildings.map(([id, h, mh, , polygon]) => {
     const rings = polygon.map((r) => Float64Array.from(r, (v) => v * s));
     const outer = rings[0];
     let minX = Infinity;
@@ -816,18 +871,25 @@ export function createBuildings(
       minZ = Math.min(minZ, outer[i + 1]);
       maxZ = Math.max(maxZ, outer[i + 1]);
     }
+    // Heights are above the ground, measured from its lowest point under the footprint.
+    const base = terrain.minHeightUnder(outer) - SINK;
+    if (mh * s < GROUND_CONTACT) neighbours.add(id, outer, base + h * s, minX, minZ, maxX, maxZ);
+    return { rings, minX, minZ, maxX, maxZ, base };
+  });
+  const covered = (x: number, z: number, self: number) => neighbours.cover(x, z, self);
 
+  data.buildings.forEach(([id, h, mh, , , styleIndex], index) => {
+    if (skip.has(id)) return;
+    const { rings, minX, minZ, maxX, maxZ, base } = all[index];
     const key = `${Math.floor((minX + maxX) / 2 / TILE)},${Math.floor((minZ + maxZ) / 2 / TILE)}`;
     let tile = tiles.get(key);
     if (!tile) tiles.set(key, (tile = { main: new GeometryBuilder(), detail: new GeometryBuilder() }));
-    // Heights are above the ground, measured from its lowest point under the footprint.
-    const base = terrain.minHeightUnder(outer) - SINK;
     const style = FACADE_STYLES[styleIndex] ?? 'classic';
-    const roofY = addBuilding(tile.main, tile.detail, props, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
+    const roofY = addBuilding(tile.main, tile.detail, props, rooftops, covered, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
     if (!Number.isNaN(roofY)) rooftops.add(rings, roofY, h * s - SINK, style, id);
 
     if (mh * s < GROUND_CONTACT) footprints.push({ rings, minX, minZ, maxX, maxZ });
-  }
+  });
 
   const material = createFacadeMaterial();
   const group = new Group();

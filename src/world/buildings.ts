@@ -2,7 +2,7 @@ import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, ShapeUtils,
 import { FACADE_STYLES, type CityData, type FacadeStyle } from '../data/cityData';
 import { QUALITY } from '../render/quality';
 import { FacadeProps, updateFacadeProps } from './facadeProps';
-import { createFacadeMaterial } from './facades/material';
+import { createFacadeMaterial, FACADE_EXTRA } from './facades/material';
 import { STYLE_SPECS, type StyleSpec } from './facades/styles';
 import { RooftopClutter } from './rooftops';
 import type { Terrain } from './terrain';
@@ -455,17 +455,32 @@ function projects(style: FacadeStyle, seed: number, fl: number, col: number, bay
   return 0;
 }
 
-/** What the facade paints on a storey for the facade clutter: 0 a window, 1 or 2 a balcony, -1 a blank wall. */
+/**
+ * What the facade paints on a storey for the facade clutter: 0 a window, 1 or 2 a balcony,
+ * -1 a blank wall or (on computers) a limestone French window behind a low iron rail.
+ */
 function storeyKind(style: FacadeStyle, seed: number, fl: number, col: number, bays: number): number {
   if (style === 'oldcity' && iHash(seed, fl * 256 + col, 3) < 0.3) return -1;
-  return projects(style, seed, fl, col, bays);
+  const kind = projects(style, seed, fl, col, bays);
+  if (FACADE_EXTRA && style === 'classic' && !kind && iHash(seed, fl * 256 + Math.min(col, bays - 1 - col), 12) < 0.15) return -1;
+  return kind;
 }
 
-/** The shader's facadeGround: which ground-floor tile a bay gets (0 a shopfront, 1 a door). */
+/**
+ * The shader's facadeGround: which ground-floor tile a bay gets (0 a shopfront, 1 a door; on
+ * computers 2 a limestone building's rectangular shopfront, 3 a Soviet flat behind grilles).
+ */
 function groundVariant(style: FacadeStyle, seed: number, col: number): number {
   const r = iHash(seed, col, 5);
+  if (FACADE_EXTRA && style === 'classic') return r < 0.45 ? 0 : r < 0.78 ? 2 : 1;
+  if (FACADE_EXTRA && style === 'soviet') return r < 0.42 ? 0 : r < 0.6 ? 3 : 1;
   const share = style === 'oldcity' ? 0.5 : style === 'classic' ? 0.78 : style === 'soviet' ? 0.6 : 0.75;
   return r < share ? 0 : 1;
+}
+
+/** Limestone buildings with wrought-iron balconies instead of stone balustrades (computers only). */
+function ironBalconies(style: FacadeStyle, id: number): boolean {
+  return FACADE_EXTRA && style === 'classic' && hash(id * 13 + 5) % 100 < 55;
 }
 
 /**
@@ -511,6 +526,7 @@ function addProjection(
   layout: readonly number[],
   color: Color,
   stack = 1,
+  rail: GeometryBuilder | null = null,
 ): void {
   const spec = STYLE_SPECS[style];
   const P = PROJECTIONS[style];
@@ -545,7 +561,33 @@ function addProjection(
   const uPost0 = col + P.x1 - P.post;
   const uPost1 = col + P.x0 + P.post;
 
-  if (style === 'classic') {
+  if (style === 'classic' && rail) {
+    // A wrought-iron balcony: the stone slab, and the railing, front and returns, as thin
+    // see-through panels (both faces) showing the railing tile (code style 6).
+    const y0 = base + 0.2 * k;
+    const yS = base + 0.38 * k;
+    const yR = base + 1.32 * k;
+    level(s0, s1, 0, D, y0, y0 + 0.05 * k, down);
+    front(s0, s1, D, y0, yS, outward);
+    side(s0, D, y0, yS, uPost0, left);
+    side(s1, D, y0, yS, uPost1, right);
+    level(s0, s1, 0, D, yS, yS - 0.05 * k, up);
+    const railCode = 6 + (run.code - (run.code % 8));
+    const ra = (u: number, v: number) => [u, v, run.seed, railCode];
+    const e = 0.02;
+    const d = D - 0.04;
+    const r = (p: number[][], f: number[][], n: number[]) => quad(rail, p, f, n, layout, color);
+    const ua = col + P.x1;
+    const ub = col + P.x0;
+    const du = d / run.unit;
+    for (const n of [outward, inward]) {
+      const outside = n === outward;
+      r([pt(s0 + e, d, yS), pt(s1 - e, d, yS), pt(s1 - e, d, yR), pt(s0 + e, d, yR)], [ra(ua, yS), ra(ub, yS), ra(ub, yR), ra(ua, yR)], n);
+      // The returns to the wall show the railing's ends, running in from its corners.
+      r([pt(s0 + e, 0, yS), pt(s0 + e, d, yS), pt(s0 + e, d, yR), pt(s0 + e, 0, yR)], [ra(ua - du, yS), ra(ua, yS), ra(ua, yR), ra(ua - du, yR)], outside ? left : right);
+      r([pt(s1 - e, 0, yS), pt(s1 - e, d, yS), pt(s1 - e, d, yR), pt(s1 - e, 0, yR)], [ra(ub + du, yS), ra(ub, yS), ra(ub, yR), ra(ub + du, yR)], outside ? right : left);
+    }
+  } else if (style === 'classic') {
     const y0 = base + 0.2 * k;
     const yS = base + 0.38 * k;
     const yR = base + 1.32 * k;
@@ -616,6 +658,7 @@ function addProjection(
 function addBuilding(
   out: GeometryBuilder,
   detail: GeometryBuilder,
+  rail: GeometryBuilder,
   props: FacadeProps,
   rooftops: RooftopClutter,
   covered: (x: number, z: number, self: number) => number,
@@ -641,6 +684,7 @@ function addBuilding(
   else hipped = false;
   const { wall: wallColor, roof: roofColor } = hipped && hipColors ? hipColors : colors(spec, id, false);
   const parapet = !hipped && !floating && above > 4 ? Math.min(spec.parapet, above * 0.2) : 0;
+  const iron = ironBalconies(style, id);
   const roofY = height - parapet;
 
   // Walls. Outer rings are counterclockwise in x/z and holes clockwise, so (dz, -dx) points outward.
@@ -658,7 +702,7 @@ function addBuilding(
       const bays = total >= spec.bay * 0.6 ? Math.max(Math.round(total / spec.bay), 1) : 0;
       const unit = bays ? total / bays : spec.bay;
       const seed = (hash(id * 31 + runIndex++) % 9973) / 9973;
-      const code = styleIndex + 8 * bays;
+      const code = styleIndex + 8 * (iron ? 1 : 0) + 16 * bays;
       let s = 0;
       run.forEach((i, k) => {
         seeds[ri][i] = seed;
@@ -720,7 +764,7 @@ function addBuilding(
             // Soviet glazed-in loggias stacked one above another become one box.
             let stack = 1;
             if (style === 'soviet' && variant === 1) while (fl + stack < top && projects(style, seed, fl + stack, col, bays) === 1) stack++;
-            addProjection(detail, style, variant, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor, stack);
+            addProjection(detail, style, variant, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor, stack, iron ? rail : null);
             fl += stack - 1;
           }
         }
@@ -849,7 +893,7 @@ export function createBuildings(
   skip: ReadonlySet<number> = new Set(),
 ): { group: Group; footprints: Footprint[] } {
   const s = 1 / data.precision;
-  const tiles = new Map<string, { main: GeometryBuilder; detail: GeometryBuilder }>();
+  const tiles = new Map<string, { main: GeometryBuilder; detail: GeometryBuilder; rail: GeometryBuilder }>();
   const footprints: Footprint[] = [];
   const rooftops = new RooftopClutter();
   // Phones keep the lighter city: no facade clutter.
@@ -883,9 +927,9 @@ export function createBuildings(
     const { rings, minX, minZ, maxX, maxZ, base } = all[index];
     const key = `${Math.floor((minX + maxX) / 2 / TILE)},${Math.floor((minZ + maxZ) / 2 / TILE)}`;
     let tile = tiles.get(key);
-    if (!tile) tiles.set(key, (tile = { main: new GeometryBuilder(), detail: new GeometryBuilder() }));
+    if (!tile) tiles.set(key, (tile = { main: new GeometryBuilder(), detail: new GeometryBuilder(), rail: new GeometryBuilder() }));
     const style = FACADE_STYLES[styleIndex] ?? 'classic';
-    const roofY = addBuilding(tile.main, tile.detail, props, rooftops, covered, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
+    const roofY = addBuilding(tile.main, tile.detail, tile.rail, props, rooftops, covered, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
     if (!Number.isNaN(roofY)) rooftops.add(rings, roofY, h * s - SINK, style, id);
 
     if (mh * s < GROUND_CONTACT) footprints.push({ rings, minX, minZ, maxX, maxZ });
@@ -894,7 +938,7 @@ export function createBuildings(
   const material = createFacadeMaterial();
   const group = new Group();
   group.name = 'buildings';
-  for (const [key, { main, detail }] of tiles) {
+  for (const [key, { main, detail, rail }] of tiles) {
     const mesh = new Mesh(main.build(), material);
     mesh.name = `buildings-${key}`;
     mesh.castShadow = true;
@@ -909,6 +953,14 @@ export function createBuildings(
     group.add(near);
     const [gx, gz] = key.split(',').map(Number);
     detailTiles.push({ mesh: near, cx: (gx + 0.5) * TILE, cz: (gz + 0.5) * TILE });
+    if (!rail.positions.length) continue;
+    // The iron railings: cut out in the shader, so they cast no (solid) shadow.
+    const railing = new Mesh(rail.build(), material);
+    railing.name = `buildings-rail-${key}`;
+    railing.receiveShadow = true;
+    railing.renderOrder = -1;
+    group.add(railing);
+    detailTiles.push({ mesh: railing, cx: (gx + 0.5) * TILE, cz: (gz + 0.5) * TILE });
   }
   group.add(rooftops.build(), props.build());
   return { group, footprints };

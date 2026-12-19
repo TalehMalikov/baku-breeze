@@ -320,6 +320,11 @@ export class FacadeProps {
         const r = random();
         if (r < 0.66) sign(0, 2.5 * f.kg, 2.05 * f.sx, 0.48 * f.kg, 0.02, 1);
         else if (r < 0.86) awning(3.7 * f.kg, 2.5 * f.sx, 1.0, 1.0);
+      } else if (ground === 2) {
+        // The rectangular shopfront: a long sign over the opening, or an awning.
+        const r = random();
+        if (r < 0.72) sign(0, 3.42 * f.kg, 2.6 * f.sx, 0.6 * f.kg, 0.02, 1);
+        else if (r < 0.92) awning(3.38 * f.kg, 2.7 * f.sx, 0.9, 1.1);
       }
       for (let fl = 0; fl < floors; fl++) {
         if (upper(fl) !== 0) continue;
@@ -328,7 +333,7 @@ export class FacadeProps {
       }
     } else if (style === 'soviet') {
       if (ground === 0) sign(0, 2.68 * f.kg, (3.2 - 0.5) * f.sx * 0.94, 0.5 * f.kg, 0.02, 0.85);
-      else {
+      else if (ground === 1) {
         // The entrance's concrete canopy.
         this.put(key, f, KIND.box, 0, 2.55 * f.kg, 0, 2.1 * f.sx, 0.13, 1.1, CANOPY, NONE);
       }

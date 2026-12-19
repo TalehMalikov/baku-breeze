@@ -11,13 +11,19 @@ import {
 import { FACADE_STYLES } from '../../data/cityData';
 import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
+import { QUALITY } from '../../render/quality';
 import { packLayer, Painter, TILE_SIZE, tileNoise } from './painter';
 import { STYLE_SPECS } from './styles';
-import { LAYERS_PER_STYLE, ROOF_TILE, STYLE_TILES, tileMeters } from './tiles';
+import { EXTRA_TILES, LAYERS_PER_STYLE, ROOF_TILE, STYLE_TILES, tileMeters } from './tiles';
+
+/** Computers get the extra tiles (iron balconies, pediments, shopfronts, grilles); phones keep the smaller array. */
+export const FACADE_EXTRA = !QUALITY.low;
 
 /** Paints every tile of every style into two texture arrays (albedo + glass; normal, tint mask, roughness). */
 function buildAtlas(): { map: DataArrayTexture; detail: DataArrayTexture } {
-  const layers = FACADE_STYLES.length * LAYERS_PER_STYLE;
+  const base = FACADE_STYLES.length * LAYERS_PER_STYLE;
+  const extra = FACADE_EXTRA ? EXTRA_TILES : [];
+  const layers = base + extra.length;
   const bytes = TILE_SIZE * TILE_SIZE * 4 * layers;
   const map = new Uint8Array(bytes);
   const detail = new Uint8Array(bytes);
@@ -29,6 +35,12 @@ function buildAtlas(): { map: DataArrayTexture; detail: DataArrayTexture } {
       draw(painter);
       packLayer(painter, STYLE_SPECS[style].grain, noise, map, detail, s * LAYERS_PER_STYLE + k);
     });
+  });
+  extra.forEach(({ style, kind, draw }, k) => {
+    const [w, h] = tileMeters(style, kind);
+    const painter = new Painter(w, h);
+    draw(painter);
+    packLayer(painter, STYLE_SPECS[style].grain, noise, map, detail, base + k);
   });
   const texture = (data: Uint8Array, srgb: boolean) => {
     const t = new DataArrayTexture(data, TILE_SIZE, TILE_SIZE, layers);
@@ -53,7 +65,9 @@ const recesses = FACADE_STYLES.map((s) => STYLE_SPECS[s].recess.toFixed(2)).join
 /**
  * The facade material. Each wall vertex carries:
  *   facade  = (u in bays from the wall run's right end, meters above the ground
- *              (negative on roofs), seed of the wall run, style + 8 * bays)
+ *              (negative on roofs), seed of the wall run, style + 8 * iron + 16 * bays,
+ *              where iron marks limestone buildings with wrought-iron balconies and
+ *              style 6 is the iron railing itself, standing out of the wall)
  *   facade2 = (ground-floor height, storey height, where the top band starts, wall top)
  *   tint    = the building's wall (or roof) color, linear
  * The fragment shader works out which tile (ground floor, storey, top band) and
@@ -99,6 +113,7 @@ vTint = tint;
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
+${FACADE_EXTRA ? '#define FACADE_EXTRA' : ''}
 uniform highp sampler2DArray facadeMap;
 uniform highp sampler2DArray facadeDetail;
 uniform float cityLights;
@@ -128,7 +143,7 @@ float iHash( float seed, float a, float b ) {
 	return float( h >> 8u ) / 16777216.0;
 }
 // Which upper-storey tile: 0-2 are variants, 6 is a blank wall.
-float facadeUpper( float style, float seed, float fl, float col, float bays ) {
+float facadeUpper( float style, float seed, float fl, float col, float bays, float iron ) {
 	float mirrored = min( col, bays - 1.0 - col ); // facades are symmetric
 	float perFloor = fHash( vec3( seed * 91.0, fl, 1.0 ) );
 	float perColumn = iHash( seed, mirrored, 2.0 );
@@ -140,7 +155,12 @@ float facadeUpper( float style, float seed, float fl, float col, float bays ) {
 		return perFloor < 0.5 ? 0.0 : 1.0;
 	}
 	if ( style < 1.5 ) { // limestone: one window type per storey, balconies in symmetric columns
-		if ( perColumn < 0.3 && fl < 2.5 && bays > 2.0 && col > 0.0 && col < bays - 1.0 ) return 2.0;
+		if ( perColumn < 0.3 && fl < 2.5 && bays > 2.0 && col > 0.0 && col < bays - 1.0 ) return iron > 0.5 ? 8.0 : 2.0;
+		#ifdef FACADE_EXTRA
+		// French windows behind a low iron rail (symmetric too), and whole storeys of pediments.
+		if ( iHash( seed, fl * 256.0 + mirrored, 12.0 ) < 0.15 ) return 11.0;
+		if ( perFloor > 0.78 ) return 10.0;
+		#endif
 		return perFloor < 0.55 ? 0.0 : 1.0;
 	}
 	if ( style < 2.5 ) { // Soviet: window columns and balcony columns, glazed in or not
@@ -158,10 +178,15 @@ float fNoise( vec2 p ) {
 	return mix( mix( fHash( vec3( i, 7.0 ) ), fHash( vec3( i + vec2( 1.0, 0.0 ), 7.0 ) ), f.x ),
 		mix( fHash( vec3( i + vec2( 0.0, 1.0 ), 7.0 ) ), fHash( vec3( i + vec2( 1.0, 1.0 ), 7.0 ) ), f.x ), f.y );
 }
-// Ground-floor variant 0 or 1 (shopfront or door).
+// Ground-floor variant: 0 or 1 (shopfront or door); on computers also 9 (a limestone
+// building's rectangular shopfront) and 10 (a Soviet ground-floor flat behind grilles).
 float facadeGround( float style, float seed, float col ) {
 	float r = iHash( seed, col, 5.0 ); // exact, so the shop signs (facadeProps.ts) land on the shopfronts
 	if ( style < 0.5 ) return r < 0.5 ? 0.0 : 1.0;
+	#ifdef FACADE_EXTRA
+	if ( style < 1.5 ) return r < 0.45 ? 0.0 : r < 0.78 ? 9.0 : 1.0;
+	if ( style < 2.5 ) return r < 0.42 ? 0.0 : r < 0.6 ? 10.0 : 1.0;
+	#endif
 	if ( style < 1.5 ) return r < 0.78 ? 0.0 : 1.0;
 	if ( style < 2.5 ) return r < 0.6 ? 0.0 : 1.0;
 	return r < 0.75 ? 0.0 : 1.0;
@@ -172,7 +197,10 @@ float facadeGround( float style, float seed, float col ) {
         /* glsl */ `#include <map_fragment>
 float fStyleCode = floor( vFacade.w + 0.5 );
 float fStyle = mod( fStyleCode, 8.0 );
-float fBays = floor( fStyleCode / 8.0 );
+float fIron = mod( floor( fStyleCode / 8.0 ), 2.0 );
+float fBays = floor( fStyleCode / 16.0 );
+float fRail = fStyle > 5.5 ? 1.0 : 0.0; // a limestone balcony's wrought-iron railing
+if ( fRail > 0.5 ) fStyle = 1.0;
 vec2 fdU = vec2( dFdx( vFacade.x ), dFdy( vFacade.x ) );
 vec2 fdV = vec2( dFdx( vFacade.y ), dFdy( vFacade.y ) );
 vec2 fdRx = dFdx( vRoofUV ) / ${ROOF_TILE.toFixed(1)};
@@ -225,17 +253,28 @@ if ( fRoof > 0.5 ) {
 		float f = ( v - vFacade2.x ) / fZone;
 		fFloor = floor( f );
 		lv = fract( f );
-		fLayer = facadeUpper( fStyle, vFacade.z, fFloor, fCol, fBays );
+		fLayer = facadeUpper( fStyle, vFacade.z, fFloor, fCol, fBays, fIron );
+		#ifdef FACADE_EXTRA
+		if ( fRail > 0.5 ) fLayer = 9.0;
+		#endif
 	}
 	if ( fBays < 0.5 && fFloor > -2.0 ) fLayer = 6.0;
 	fUV = vec2( fract( vFacade.x ), lv );
 	fGx = vec2( fdU.x, fdV.x / fZone );
 	fGy = vec2( fdU.y, fdV.y / fZone );
 }
-float fKind = fLayer; // the tile within its style: 0-2 upper variants, 3-4 ground, 5 top, 6 blank, 7 roof
-fLayer += fStyle * ${LAYERS_PER_STYLE.toFixed(1)};
+// The tile within its style: 0-2 upper variants, 3-4 ground, 5 top, 6 blank, 7 roof; 8 and up
+// are the extra tiles after all the styles' own (computers only).
+float fKind = fLayer;
+fLayer = fKind < 7.5 ? fLayer + fStyle * ${LAYERS_PER_STYLE.toFixed(1)} : fLayer + ${(FACADE_STYLES.length * LAYERS_PER_STYLE - 8).toFixed(1)};
 vec4 fAlb = textureGrad( facadeMap, vec3( fUV, fLayer ), fGx, fGy );
 vec4 fDet = textureGrad( facadeDetail, vec3( fUV, fLayer ), fGx, fGy );
+// The railing is cut out of its tile where there's no iron (the tile's "empty" takes the wall's
+// tint); far off, where bars blend into the background, a screen-space dither keeps its share.
+if ( fRail > 0.5 ) {
+	float dither = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+	if ( fDet.b > 0.02 + 0.96 * dither ) discard;
+}
 // Windows sit back in the wall. Through the opening (the glass at the wall face) the view ray
 // carries on to the glass, set back by the style's recess, and meets the reveal where it
 // leaves the opening first; the sun, followed back out from there, is blocked by the head
@@ -299,7 +338,7 @@ if ( fRoof < 0.5 && fFloor >= 0.0 && fStyle < 2.5 ) {
 			fColor = pick2 < 0.3 ? silver : pick2 < 0.68 ? white : pick2 < 0.86 ? brown : dark;
 		}
 		fGlassTint = pick2 < 0.5 ? fGlassTint : pick2 < 0.66 ? vec3( 0.3, 0.22, 0.14 ) : pick2 < 0.8 ? vec3( 0.13, 0.21, 0.32 ) : pick2 < 0.9 ? vec3( 0.15, 0.24, 0.2 ) : vec3( 0.32, 0.33, 0.34 );
-	} else if ( bare > 0.5 && abs( fDet.a - 0.5 ) < 0.04 && fKind < 2.5 ) {
+	} else if ( bare > 0.5 && abs( fDet.a - 0.5 ) < 0.04 && ( fKind < 2.5 || fKind > 7.5 ) && fRail < 0.5 ) {
 		// Window frames.
 		float keep = fStyle < 0.5 ? 0.55 : 0.3;
 		if ( pick >= keep ) {

@@ -66,7 +66,7 @@ const TILE = QUALITY.low ? 256 : 512; // texels per tile
 const L = 512; // the painters draw in these units, whatever the tile's size
 const PAD = 6; // units kept clear round each tile, so mipmaps don't bleed
 
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -127,114 +127,305 @@ function twigsTo(g: CanvasRenderingContext2D, r: () => number, to: Lump[], color
   }
 }
 
-/** Fills a closed shape traced by f(t) for t in 0..2pi, at (x, y) turned by `rot`. */
-function leafShape(g: CanvasRenderingContext2D, x: number, y: number, rot: number, f: (t: number) => [number, number], steps = 24): void {
-  g.save();
-  g.translate(x, y);
-  g.rotate(rot);
-  g.beginPath();
-  for (let k = 0; k <= steps; k++) {
-    const [px, py] = f((k / steps) * Math.PI * 2);
-    if (k) g.lineTo(px, py);
-    else g.moveTo(px, py);
-  }
-  g.closePath();
-  g.fill();
-  g.restore();
+/**
+ * A leafy spray as it grows: a twig rising from the bottom middle of the tile with side shoots
+ * curving up and out, and leaves at their real size along them (the card's up edge follows
+ * the twig it sits on, so the painted twig joins the modeled branch). Leaves in shade are
+ * drawn first and darker, the ones catching the light over them; each has its blade shaded a
+ * little across its midrib, so a cluster reads as overlapping leaves rather than a flat blob.
+ */
+interface Spray {
+  /** Side shoots off the main twig. */
+  shoots: number;
+  /** Leaves to paint. */
+  leaves: number;
+  /** Leaf length in tile units (512 = the card's width). */
+  size: [number, number];
+  /** The blade's outline, unit size, pointing along +x. */
+  blade: (t: number) => [number, number];
+  /** Hue, saturation and lightness ranges (sRGB HSL). */
+  hue: [number, number];
+  sat: [number, number];
+  light: [number, number];
+  stem: string;
+  /** Share of leaves showing their pale underside (olive) or a glossy highlight (mulberry). */
+  pale?: number;
+  paleColor?: (r: () => number) => string;
+  /** How far a leaf stands off its shoot on its stalk, in leaf lengths. */
+  petiole?: number;
+  /** Fan angle of the side shoots from the main twig (radians). */
+  fan?: number;
+  /** Draws veins over each blade. */
+  veins?: boolean;
 }
 
-/** Plane tree (chinar): big five-lobed leaves in loose clusters, yellow-green to deep green. */
-function paintPlane(g: CanvasRenderingContext2D, r: () => number): void {
-  const ls = lumps(r, 7, 0.3, 0.1, 0.16);
-  twigsTo(g, r, ls, '#4f4030', 3.2);
-  const n = 460;
-  for (let i = 0; i < n; i++) {
-    const [x, y] = inLump(r, ls[i % ls.length]);
-    const s = 13 + r() * 11;
-    // Back leaves darker, front leaves lighter: drawn in that order.
-    const light = 14 + (i / n) * 22 + r() * 7;
-    g.fillStyle = `hsl(${84 + r() * 18}, ${32 + r() * 16}%, ${light}%)`;
-    leafShape(g, x, y, r() * Math.PI * 2, (t) => {
-      const lobe = Math.pow(Math.abs(Math.cos(2.5 * t)), 0.7);
-      const rr = s * (0.5 + 0.5 * lobe) * (t > Math.PI * 0.85 && t < Math.PI * 1.15 ? 0.6 : 1);
-      return [Math.cos(t) * rr, Math.sin(t) * rr];
-    }, 40);
-  }
-}
-
-/** Mulberry and elm: dense, glossy, dark heart-shaped leaves with the odd bright one catching the sky. */
-function paintMulberry(g: CanvasRenderingContext2D, r: () => number): void {
-  const ls = lumps(r, 8, 0.29, 0.11, 0.17);
-  twigsTo(g, r, ls, '#3e3226', 2.6);
-  const n = 560;
-  for (let i = 0; i < n; i++) {
-    const [x, y] = inLump(r, ls[i % ls.length]);
-    const s = 9 + r() * 8;
-    const gloss = r() < 0.07;
-    const light = gloss ? 42 + r() * 12 : 12 + (i / n) * 24 + r() * 7;
-    g.fillStyle = `hsl(${86 + r() * 20}, ${gloss ? 25 : 40 + r() * 20}%, ${light}%)`;
-    leafShape(g, x, y, r() * Math.PI * 2, (t) => {
-      // A heart: broad base, pointed tip.
-      const c = Math.cos(t);
-      return [Math.sin(t) * s * 0.7 * (1 - 0.25 * c), -c * s * (c > 0 ? 1.15 : 0.75)];
-    });
-  }
-}
-
-/** Silk tree and black locust: feathery fronds of tiny leaflets, light and see-through. */
-function paintAcacia(g: CanvasRenderingContext2D, r: () => number): void {
-  const ls = lumps(r, 7, 0.3, 0.1, 0.16);
-  twigsTo(g, r, ls, '#4c3d2e', 2.4);
-  const fronds = 120;
+function paintSpray(g: CanvasRenderingContext2D, r: () => number, o: Spray): void {
+  const bx = L / 2 + (r() - 0.5) * L * 0.06;
+  const by = L - PAD - 2;
+  const tx = L / 2 + (r() - 0.5) * L * 0.12;
+  const ty = L * 0.14;
+  // The main twig: a gentle curve from the bottom middle toward the top.
+  const mx = (bx + tx) / 2 + (r() - 0.5) * L * 0.1;
+  const my = (by + ty) / 2;
+  const along = (t: number): [number, number] => [
+    (1 - t) * (1 - t) * bx + 2 * (1 - t) * t * mx + t * t * tx,
+    (1 - t) * (1 - t) * by + 2 * (1 - t) * t * my + t * t * ty,
+  ];
+  g.strokeStyle = o.stem;
   g.lineCap = 'round';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(bx, by);
+  g.quadraticCurveTo(mx, my, tx, ty);
+  g.stroke();
+  // Shoots: alternate sides, longer low down, curving upward.
+  type Shoot = { x0: number; y0: number; cx: number; cy: number; x1: number; y1: number };
+  const shoots: Shoot[] = [{ x0: mx, y0: my, cx: (mx + tx) / 2, cy: (my + ty) / 2, x1: tx, y1: ty }];
+  const fan = o.fan ?? 0.95;
+  for (let k = 0; k < o.shoots; k++) {
+    const t = 0.06 + (0.84 * (k + r() * 0.6)) / o.shoots;
+    const [x0, y0] = along(t);
+    const side = k % 2 ? 1 : -1;
+    const a = -Math.PI / 2 + side * fan * (0.6 + 0.4 * r()) * (1.25 - t * 0.7);
+    const len = L * (0.24 + 0.16 * r()) * (1.2 - t * 0.6);
+    const x1 = x0 + Math.cos(a) * len;
+    const y1 = y0 + Math.sin(a) * len - len * 0.18;
+    const cx = x0 + Math.cos(a) * len * 0.55;
+    const cy = y0 + Math.sin(a) * len * 0.55 + len * 0.08;
+    g.lineWidth = 3.2 - t * 1.4;
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.quadraticCurveTo(cx, cy, x1, y1);
+    g.stroke();
+    shoots.push({ x0, y0, cx, cy, x1, y1 });
+  }
+  // Leaves along the shoots' outer parts, bunched toward their tips.
+  type Leaf = { x: number; y: number; a: number; s: number; lit: number };
+  const leaves: Leaf[] = [];
+  for (let i = 0; i < o.leaves; i++) {
+    const sh = shoots[i % shoots.length];
+    const t = 0.15 + 0.85 * Math.sqrt(r());
+    const u = 1 - t;
+    const x = u * u * sh.x0 + 2 * u * t * sh.cx + t * t * sh.x1;
+    const y = u * u * sh.y0 + 2 * u * t * sh.cy + t * t * sh.y1;
+    // Tangent of the shoot there; leaves splay to either side of it and forward.
+    const dx = 2 * u * (sh.cx - sh.x0) + 2 * t * (sh.x1 - sh.cx);
+    const dy = 2 * u * (sh.cy - sh.y0) + 2 * t * (sh.y1 - sh.cy);
+    const a = Math.atan2(dy, dx) + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.9) * (1 - 0.4 * t);
+    const s = o.size[0] + r() * (o.size[1] - o.size[0]);
+    leaves.push({ x, y, a, s, lit: r() });
+  }
+  leaves.sort((p, q) => p.lit - q.lit); // shade first, lit on top
+  const pet = o.petiole ?? 0.25;
+  for (const lf of leaves) {
+    const px = lf.x + Math.cos(lf.a) * lf.s * pet;
+    const py = lf.y + Math.sin(lf.a) * lf.s * pet;
+    if (pet > 0) {
+      g.strokeStyle = o.stem;
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(lf.x, lf.y);
+      g.lineTo(px, py);
+      g.stroke();
+    }
+    const hue = o.hue[0] + r() * (o.hue[1] - o.hue[0]);
+    const sat = o.sat[0] + r() * (o.sat[1] - o.sat[0]);
+    // Lit leaves are lighter and yellower; leaves high on the spray see more sky.
+    const light = o.light[0] + (o.light[1] - o.light[0]) * (0.55 * lf.lit + 0.25 * (1 - lf.y / L) + 0.2 * r());
+    const pale = o.pale && r() < o.pale;
+    const base = pale && o.paleColor ? o.paleColor(r) : `hsl(${hue + lf.lit * 6}, ${sat}%, ${light}%)`;
+    g.save();
+    g.translate(px, py);
+    g.rotate(lf.a);
+    g.scale(lf.s, lf.s);
+    g.beginPath();
+    for (let k = 0; k <= 32; k++) {
+      const [qx, qy] = o.blade((k / 32) * Math.PI * 2);
+      if (k) g.lineTo(qx, qy);
+      else g.moveTo(qx, qy);
+    }
+    g.closePath();
+    g.fillStyle = base;
+    g.fill();
+    // One half of the blade a little darker: the leaf is folded along its midrib.
+    g.clip();
+    g.fillStyle = 'rgba(0, 12, 0, 0.16)';
+    g.fillRect(0, r() < 0.5 ? 0 : -1, 1.2, 1);
+    if (o.veins) {
+      g.strokeStyle = 'rgba(225, 235, 170, 0.22)';
+      g.lineWidth = 0.035;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(0.95, 0);
+      for (const v of [0.25, 0.5]) {
+        g.moveTo(v * 0.4, 0);
+        g.lineTo(v + 0.35, -0.3);
+        g.moveTo(v * 0.4, 0);
+        g.lineTo(v + 0.35, 0.3);
+      }
+      g.stroke();
+    }
+    g.restore();
+  }
+}
+
+/** Plane tree (chinar): broad five-lobed leaves about 18 cm across, mid green, on long stalks. */
+function paintPlane(g: CanvasRenderingContext2D, r: () => number): void {
+  paintSpray(g, r, {
+    shoots: 7,
+    leaves: 150,
+    size: [34, 48],
+    blade: (t) => {
+      // Five pointed lobes (the tip, two at the sides, two at the base) with deep sinuses between.
+      const a = t > Math.PI ? t - Math.PI * 2 : t;
+      const lobe = Math.pow(Math.abs(Math.cos(2.5 * a)), 2.2) * (Math.abs(a) > 2.7 ? 0 : 1);
+      const rr = 0.2 + 0.34 * lobe;
+      return [0.42 + Math.cos(a) * rr, Math.sin(a) * rr * 1.1];
+    },
+    hue: [76, 96],
+    sat: [34, 50],
+    light: [15, 42],
+    stem: '#5a4c36',
+    petiole: 0.3,
+    fan: 1.05,
+    veins: true,
+  });
+}
+
+/** Mulberry and elm: heart-shaped leaves about 10 cm long, deep glossy green, densely set. */
+function paintMulberry(g: CanvasRenderingContext2D, r: () => number): void {
+  paintSpray(g, r, {
+    shoots: 8,
+    leaves: 230,
+    size: [24, 36],
+    blade: (t) => {
+      // A heart: broad rounded base by the stalk, a drawn-out tip; a fine toothed edge.
+      const c = Math.cos(t);
+      const tooth = 1 + 0.04 * Math.sin(t * 22);
+      return [(0.5 - 0.5 * c) * tooth, Math.sin(t) * 0.36 * (0.75 + 0.5 * Math.pow((1 + c) / 2, 0.6)) * tooth];
+    },
+    hue: [84, 104],
+    sat: [38, 56],
+    light: [12, 36],
+    stem: '#4a3c2c',
+    pale: 0.06,
+    paleColor: (r) => `hsl(${90 + r() * 20}, 22%, ${44 + r() * 12}%)`,
+    petiole: 0.18,
+    veins: true,
+  });
+}
+
+/**
+ * Black locust, pagoda tree and silk tree: feather-compound leaves, a stalk with pairs of small
+ * oval leaflets, light yellow-green and see-through.
+ */
+function paintAcacia(g: CanvasRenderingContext2D, r: () => number): void {
+  const bx = L / 2;
+  const by = L - PAD - 2;
+  g.strokeStyle = '#4c3d2e';
+  g.lineCap = 'round';
+  g.lineWidth = 5;
+  g.beginPath();
+  g.moveTo(bx, by);
+  g.quadraticCurveTo(bx + (r() - 0.5) * 60, L * 0.5, bx + (r() - 0.5) * 50, L * 0.2);
+  g.stroke();
+  const fronds = 34;
+  const list: [number, number, number, number, number][] = [];
   for (let i = 0; i < fronds; i++) {
-    const [x, y] = inLump(r, ls[i % ls.length]);
-    const a = r() * Math.PI * 2;
-    const len = 34 + r() * 40;
-    const light = 18 + (i / fronds) * 20 + r() * 7;
-    const color = `hsl(${78 + r() * 20}, ${34 + r() * 14}%, ${light}%)`;
-    g.strokeStyle = color;
-    g.fillStyle = color;
-    g.lineWidth = 1.2;
+    // Each compound leaf starts on the twig and fans out and up.
+    const t = 0.15 + 0.8 * (i / fronds) + r() * 0.04;
+    const x = bx + (r() - 0.5) * 50 * t;
+    const y = by - (by - L * 0.2) * t;
+    const a = -Math.PI / 2 + (i % 2 ? 1 : -1) * (0.35 + r() * 1.0) * (1.25 - t * 0.5);
+    list.push([x, y, a, 90 + r() * 60, r()]);
+  }
+  list.sort((p, q) => p[4] - q[4]);
+  for (const [x, y, a, len, lit] of list) {
+    const light = 20 + lit * 22 + r() * 6;
+    const color = `hsl(${74 + r() * 18}, ${38 + r() * 14}%, ${light}%)`;
+    g.strokeStyle = '#5b5a34';
+    g.lineWidth = 1.3;
+    const ex = x + Math.cos(a) * len;
+    const ey = y + Math.sin(a) * len;
+    const bend = (r() - 0.5) * 0.5;
+    const cx = (x + ex) / 2 + Math.cos(a + Math.PI / 2) * len * bend * 0.3;
+    const cy = (y + ey) / 2 + Math.sin(a + Math.PI / 2) * len * bend * 0.3;
     g.beginPath();
     g.moveTo(x, y);
-    g.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
+    g.quadraticCurveTo(cx, cy, ex, ey);
     g.stroke();
-    const pairs = 9 + Math.floor(r() * 6);
+    g.fillStyle = color;
+    const pairs = 6 + Math.floor(r() * 4);
     for (let k = 1; k <= pairs; k++) {
-      const t = k / (pairs + 1);
-      const px = x + Math.cos(a) * len * t;
-      const py = y + Math.sin(a) * len * t;
-      for (const side of [-1, 1]) {
-        const la = a + side * (1.1 + r() * 0.3);
-        const ll = 5 + r() * 2.5;
+      const t = 0.12 + (0.88 * k) / pairs;
+      const u = 1 - t;
+      const px = u * u * x + 2 * u * t * cx + t * t * ex;
+      const py = u * u * y + 2 * u * t * cy + t * t * ey;
+      const sides = k === pairs ? [0] : [-1, 1];
+      for (const side of sides) {
+        const la = a + side * (1.25 + r() * 0.25);
+        const ll = 10 + r() * 3;
+        g.save();
+        g.translate(px + Math.cos(la) * ll * 0.55, py + Math.sin(la) * ll * 0.55);
+        g.rotate(la);
         g.beginPath();
-        g.ellipse(px + Math.cos(la) * ll * 0.6, py + Math.sin(la) * ll * 0.6, ll * 0.62, 2.1, la, 0, Math.PI * 2);
+        g.ellipse(0, 0, ll * 0.6, ll * 0.33, 0, 0, Math.PI * 2);
         g.fill();
+        g.restore();
       }
     }
   }
 }
 
-/** Eldar pine: tufts of long needles at the twig ends. */
+/**
+ * Eldar pine: a branchlet rising from the bottom middle, clothed in bundles of long, fine,
+ * gray-green needles that sweep forward, densest toward its tip, the new growth lighter.
+ */
 function paintPine(g: CanvasRenderingContext2D, r: () => number): void {
-  const ls = lumps(r, 7, 0.3, 0.09, 0.15);
-  twigsTo(g, r, ls, '#3d3024', 4);
+  const bx = L / 2;
+  const by = L - PAD - 2;
+  const shoots: [number, number, number, number][] = [];
+  g.strokeStyle = '#5b4030';
   g.lineCap = 'round';
-  const tufts = 120;
-  for (let i = 0; i < tufts; i++) {
-    const [cx, cy] = inLump(r, ls[i % ls.length]);
-    const base = 13 + (i / tufts) * 14;
-    for (let k = 0; k < 34; k++) {
-      const a = r() * Math.PI * 2;
-      const len = 14 + r() * 20;
-      g.strokeStyle = `hsl(${112 + r() * 28}, ${24 + r() * 14}%, ${base + r() * 9}%)`;
-      g.lineWidth = 1.4 + r();
-      g.beginPath();
-      g.moveTo(cx, cy);
-      g.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
-      g.stroke();
+  // A main shoot and a few side shoots, each ending in a brush of needles.
+  const main: [number, number, number, number] = [bx, by, bx + (r() - 0.5) * 40, L * 0.3];
+  shoots.push(main);
+  for (let k = 0; k < 5; k++) {
+    const t = 0.12 + k * 0.15 + r() * 0.06;
+    const x0 = bx + (main[2] - bx) * t;
+    const y0 = by + (main[3] - by) * t;
+    const a = -Math.PI / 2 + (k % 2 ? 1 : -1) * (0.55 + r() * 0.4);
+    const len = L * (0.24 + r() * 0.1);
+    shoots.push([x0, y0, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len]);
+  }
+  for (const [x0, y0, x1, y1] of shoots) {
+    g.lineWidth = 4;
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(x1, y1);
+    g.stroke();
+  }
+  const needles: [number, number, number, number, number][] = [];
+  for (const [x0, y0, x1, y1] of shoots) {
+    const a0 = Math.atan2(y1 - y0, x1 - x0);
+    for (let i = 0; i < 420; i++) {
+      const t = 0.12 + 0.88 * Math.pow(r(), 0.7);
+      const x = x0 + (x1 - x0) * t;
+      const y = y0 + (y1 - y0) * t;
+      // Needles sweep forward along the shoot, splaying wider toward its tip.
+      const a = a0 + (r() - 0.5) * (1.4 + 1.4 * t) ;
+      const len = 32 + r() * 26;
+      needles.push([x, y, a, len, t * 0.6 + r() * 0.4]);
     }
+  }
+  needles.sort((p, q) => p[4] - q[4]);
+  for (const [x, y, a, len, lit] of needles) {
+    g.strokeStyle = `hsl(${92 + r() * 30}, ${16 + r() * 14}%, ${11 + lit * 22 + r() * 6}%)`;
+    g.lineWidth = 1.6 + r() * 0.8;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.quadraticCurveTo(x + Math.cos(a) * len * 0.5, y + Math.sin(a) * len * 0.5 - 3, x + Math.cos(a) * len, y + Math.sin(a) * len);
+    g.stroke();
   }
 }
 
@@ -280,22 +471,22 @@ function paintCypress(g: CanvasRenderingContext2D, r: () => number): void {
   });
 }
 
-/** Olive: narrow leaves, gray-green above and silver beneath, on thin twigs. */
+/** Olive: narrow leaves 6 cm long in pairs, gray-green above and silver beneath, on thin twigs. */
 function paintOlive(g: CanvasRenderingContext2D, r: () => number): void {
-  const ls = lumps(r, 8, 0.3, 0.1, 0.15);
-  twigsTo(g, r, ls, '#5a4b3a', 2.2);
-  const n = 420;
-  for (let i = 0; i < n; i++) {
-    const [x, y] = inLump(r, ls[i % ls.length]);
-    const len = 13 + r() * 9;
-    const silver = r() < 0.35;
-    g.fillStyle = silver
-      ? `hsl(${70 + r() * 20}, ${8 + r() * 10}%, ${50 + r() * 12}%)`
-      : `hsl(${72 + r() * 18}, ${16 + r() * 14}%, ${25 + (i / n) * 18 + r() * 8}%)`;
-    g.beginPath();
-    g.ellipse(x, y, len, 2.5 + r() * 1.5, r() * Math.PI, 0, Math.PI * 2);
-    g.fill();
-  }
+  paintSpray(g, r, {
+    shoots: 11,
+    leaves: 620,
+    size: [18, 26],
+    blade: (t) => [0.5 - 0.5 * Math.cos(t), Math.sin(t) * 0.11],
+    hue: [70, 92],
+    sat: [14, 28],
+    light: [22, 42],
+    stem: '#6b5d4a',
+    pale: 0.35,
+    paleColor: (r) => `hsl(${66 + r() * 22}, ${8 + r() * 10}%, ${50 + r() * 12}%)`,
+    petiole: 0.05,
+    fan: 1.2,
+  });
 }
 
 /**
@@ -367,7 +558,14 @@ const PAINTERS: Record<TreeSpecies, (g: CanvasRenderingContext2D, r: () => numbe
   shrub: paintShrub,
 };
 
-function leafAtlas(): CanvasTexture {
+/** Where the atlas' opaque white block is (its middle): wood drawn with the leaf material samples it. */
+export const WOOD_UV: [number, number] = [(3 + 7 / L) / COLS, 1 - (1 + 7 / L) / ROWS];
+
+let atlas: CanvasTexture | null = null;
+
+/** The leaf atlas, painted once and shared by every tree material. */
+export function leafAtlas(): CanvasTexture {
+  if (atlas) return atlas;
   const c = document.createElement('canvas');
   c.width = TILE * COLS;
   c.height = TILE * ROWS;
@@ -382,9 +580,13 @@ function leafAtlas(): CanvasTexture {
     PAINTERS[sp](g, rng(1234 + k * 977));
     g.restore();
   });
+  // An opaque white block in the corner of the last tile: wood drawn with the leaf material samples it (WOOD_UV).
+  g.fillStyle = '#ffffff';
+  g.fillRect(3 * TILE + (2 * TILE) / L, TILE + (2 * TILE) / L, (10 * TILE) / L, (10 * TILE) / L);
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 4;
+  atlas = t;
   return t;
 }
 
@@ -392,7 +594,7 @@ function leafAtlas(): CanvasTexture {
 // Materials.
 
 /** How much sunlight comes through a crown seen against the sun, relative to the light on it. */
-const TRANSMIT = 0.55;
+export const TRANSMIT = 0.55;
 
 let leafMat: MeshStandardMaterial | null = null;
 
@@ -400,6 +602,15 @@ let leafMat: MeshStandardMaterial | null = null;
 export function leafMaterial(): MeshStandardMaterial {
   if (leafMat) return leafMat;
   const m = new MeshStandardMaterial({ map: leafAtlas(), alphaTest: 0.5, side: DoubleSide, vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.7 });
+  patchLeafCards(m);
+  // Crowns over a lit street glow from below.
+  addLampLight(m, { perVertex: true, strength: 0.5 });
+  leafMat = m;
+  return m;
+}
+
+/** The leaf cards' shading: sunlight through the leaves, alpha kept up in the mipmaps, edge-on cards faded, normals out of the crown on both sides. */
+export function patchLeafCards(m: MeshStandardMaterial): void {
   patchMaterial(m, 'leaf-cards', (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -413,6 +624,9 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 	float against = clamp( dot( - geometryViewDir, directLight.direction ), 0.0, 1.0 );
 	float through = 0.25 * against + 0.75 * against * against * against * against;
 	float farSide = clamp( 0.6 - 0.6 * dot( geometryNormal, directLight.direction ), 0.0, 1.0 );
+#ifdef TREE_WOOD_FLAG
+	farSide *= 1.0 - treeWood; // wood drawn with the leaves lets no light through
+#endif
 	reflectedLight.directDiffuse += material.diffuseColor * vec3( 1.0, 1.08, 0.62 ) * directLight.color * ( through * farSide * ${TRANSMIT.toFixed(2)} );
 }
 #undef RE_Direct
@@ -441,10 +655,6 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 #endif`,
       );
   });
-  // Crowns over a lit street glow from below.
-  addLampLight(m, { perVertex: true, strength: 0.5 });
-  leafMat = m;
-  return m;
 }
 
 let woodMat: MeshStandardMaterial | null = null;
@@ -640,7 +850,7 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
 }
 
 /** Texture coordinates of a species' atlas tile: left, top, width and height. */
-function tileUv(tile: number): [number, number, number, number] {
+export function tileUv(tile: number): [number, number, number, number] {
   const pu = PAD / L / COLS;
   const pv = PAD / L / ROWS;
   return [(tile % COLS) / COLS + pu, 1 - Math.floor(tile / COLS) / ROWS - pv, 1 / COLS - pu * 2, 1 / ROWS - pv * 2];

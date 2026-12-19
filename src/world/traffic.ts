@@ -1,29 +1,27 @@
 import {
-  Color,
   Euler,
   Frustum,
   Group,
   InstancedMesh,
   Matrix4,
-  MeshPhysicalMaterial,
-  MeshStandardMaterial,
   Quaternion,
   Sphere,
   Vector3,
   type BufferGeometry,
   type Camera,
+  type Color,
   type Material,
 } from 'three';
 import { BUS_ROAD_CLASSES, type BusStopsData } from '../data/busStopsData';
 import { laneCount, type CityData } from '../data/cityData';
 import { BUS_AXLES, BUS_FRONT_DOOR, BUS_LENGTH, BUS_WIDTH, createTrafficBusGeometry } from '../player/models/bus';
-import { createTrafficCarGeometry, type BodyStyle } from '../player/models/car';
+import { createVehicleGeometry, FLEET, paintOf, type Detail } from '../player/models/fleet';
+import { paintColor, VEHICLE_UNIT } from '../player/models/vehicleParts';
 import { InstanceRing } from '../render/instanceRing';
-import { addLampLight } from '../render/lampLight';
-import { addSkyReflection, cityLightUniforms, patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
 import type { Terrain } from './terrain';
+import { createTrafficMaterial } from './trafficMaterial';
 
 /** Cruising speed (m/s) and how many cars a class gets per meter, relative to the others. */
 const CLASSES: Record<string, { speed: number; weight: number }> = {
@@ -64,31 +62,14 @@ const BRAKE = 2.6;
 const MIN_GAP = 2.2;
 const HEADWAY = 1.3;
 
-/** Baku's car colors: lots of white, black and silver, some dark blue, red and beige. */
-const PALETTE: [string, number][] = [
-  ['#e9eaeb', 26],
-  ['#101113', 16],
-  ['#9ea3a8', 14],
-  ['#5d6166', 10],
-  ['#1d2a44', 7],
-  ['#7d1317', 5],
-  ['#c9b99a', 5],
-  ['#2b3a2c', 2],
-];
 /**
- * Body styles and their shares: sedans, many big SUVs, compact hatchbacks, the aubergine London-style
- * cabs, and BakuBus buses on the main roads.
+ * The traffic's vehicle types (see fleet.ts) and the BakuBus buses on the main roads, which make up
+ * this share of it.
  */
-const STYLES: { style: BodyStyle | 'bus'; share: number }[] = [
-  { style: 'sedan', share: 0.47 },
-  { style: 'suv', share: 0.27 },
-  { style: 'hatch', share: 0.16 },
-  { style: 'cab', share: 0.07 },
-  { style: 'bus', share: 0.03 },
-];
-const CAB_COLOR = new Color('#3f2244');
-/** BakuBus red, and the green of the newer electric buses. */
-const BUS_COLORS = [new Color('#a3121c'), new Color('#23853a')];
+const BUS_SHARE = 0.03;
+const BUS = FLEET.length; // the buses' style index, after the cars'
+/** BakuBus crimson, and the green of the newer electric buses. */
+const BUS_COLORS = [paintColor('#7d0f22', false), paintColor('#2a8441', false)];
 /** Road classes a bus keeps to. */
 const BUS_ROADS = new Set(BUS_ROAD_CLASSES);
 
@@ -104,7 +85,7 @@ interface Car {
   claimed: number;
   claimLane: number;
   wait: number;
-  style: number; // index into STYLES
+  style: number; // index into FLEET, or BUS
   bus: boolean;
   len: number; // meters, bumper to bumper
   // A bus at its stops: the stop it is pulling in for (its lane, where its middle halts, its index),
@@ -147,78 +128,47 @@ function laneOffsets(lane: Lane): number[] {
   return Array.from({ length: n }, (_, k) => Math.max(((k + 0.5) * h) / n, 0.95));
 }
 
-/**
- * Lamps that glow brighter after dark: emissive scaled from `day` to `night`.
- * Far away they dim, so a queue of headlights in the distance stays a row of
- * points instead of blooming into a blob.
- */
-function nightGlow(material: Material, day: number, night: number): void {
-  patchMaterial(material, `night-glow-${day}-${night}`, (shader) => {
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float cityLights;')
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix( ${day.toFixed(2)}, ${night.toFixed(2)}, clamp( cityLights / 0.7, 0.0, 1.0 ) ) * mix( 1.0, 0.25, smoothstep( 120.0, 600.0, length( vViewPosition ) ) );`,
-      );
-  });
-}
-
-/** Only the paint takes the instance color. */
-function untinted(material: Material): Material {
-  patchMaterial(material, 'no-instance-color', (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', '');
-  });
-  return material;
-}
-
-function createMaterials(): Material[] {
-  const paint = new MeshPhysicalMaterial({ color: '#ffffff', metalness: 0.2, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.05 });
-  const glass = new MeshPhysicalMaterial({ color: '#0b1015', metalness: 0, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03 });
-  const trim = new MeshStandardMaterial({ color: '#141516', roughness: 0.6 });
-  const lens = new MeshStandardMaterial({ color: '#22272d', metalness: 0.6, roughness: 0.15, emissive: '#fff1d6', emissiveIntensity: 1 });
-  nightGlow(lens, 0, 2.2);
-  // Deep red: brighter, tone mapping washes it out to salmon.
-  const tail = new MeshStandardMaterial({ color: '#5e0a0a', emissive: '#b00804', emissiveIntensity: 1, roughness: 0.15 });
-  nightGlow(tail, 0.6, 1.4);
-  const chrome = new MeshStandardMaterial({ color: '#b9bdc2', metalness: 1, roughness: 0.24 });
-  addSkyReflection(paint, 0.7);
-  addSkyReflection(glass, 0.9);
-  addSkyReflection(chrome, 0.75);
-  const plate = new MeshStandardMaterial({ color: '#e6e6e0', roughness: 0.5 });
-  const lamp = new MeshStandardMaterial({ color: '#ffffff', emissive: '#fff6e6', emissiveIntensity: 1, roughness: 0.2 });
-  nightGlow(lamp, 1.6, 4);
-  // A bus's windows: the same dark glass, lit from inside by the cabin's cool strip lights after dark.
-  const cabin = new MeshPhysicalMaterial({ color: '#0b1015', roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03, emissive: '#dfe8ff', emissiveIntensity: 0.01 });
-  addSkyReflection(cabin, 0.9);
-  nightGlow(cabin, 0, 1);
-  for (const m of [paint, trim, plate]) addLampLight(m, { perVertex: true, strength: 0.8 });
-  return [paint, ...[glass, trim, lens, tail, chrome, plate, lamp, cabin].map(untinted)];
-}
-
-function pickStyle(rand: number): number {
-  for (let i = 0; i < STYLES.length; i++) if ((rand -= STYLES[i].share) <= 0) return i;
-  return 0;
-}
-
-function pickColor(rand: number): Color {
-  const total = PALETTE.reduce((t, [, w]) => t + w, 0);
-  let r = rand * total;
-  for (const [hex, w] of PALETTE) {
-    if ((r -= w) <= 0) return new Color(hex);
+/** Each car's type: the fleet's shares, then the buses, spread at random. */
+function assignStyles(count: number): number[] {
+  const shares = [...FLEET.map((t) => t.share), BUS_SHARE];
+  const total = shares.reduce((a, b) => a + b, 0);
+  const exact = shares.map((s) => (s / total) * count);
+  const n = exact.map(Math.floor);
+  // The largest remainders get the cars left over.
+  const order = exact.map((e, i) => [e - n[i], i]).sort((a, b) => b[0] - a[0]);
+  for (let k = 0, left = count - n.reduce((a, b) => a + b, 0); k < left; k++) n[order[k][1]]++;
+  const styles = n.flatMap((c, i) => Array<number>(c).fill(i));
+  for (let i = styles.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [styles[i], styles[j]] = [styles[j], styles[i]];
   }
-  return new Color(PALETTE[0][0]);
+  return styles;
+}
+
+/** Per type, its paints as instance colors (shared by the cars wearing them). */
+const PAINTS = FLEET.map((t) => t.palette.map(([name, weight]) => ({ color: paintOf(name), weight })));
+
+/** A paint for a car of type `style`, from its palette. */
+function pickColor(style: number): Color {
+  if (style === BUS) return BUS_COLORS[Math.random() < 0.7 ? 0 : 1];
+  const palette = PAINTS[style];
+  let r = Math.random() * palette.reduce((t, p) => t + p.weight, 0);
+  for (const p of palette) if ((r -= p.weight) <= 0) return p.color;
+  return palette[0].color;
 }
 
 /** One level of detail: an instanced mesh whose matrices and colors are rewritten every frame. */
 class CarLayer {
   readonly mesh: InstancedMesh;
-  private readonly matrices = new InstanceRing(COUNT, 16);
-  private readonly colors = new InstanceRing(COUNT, 3);
+  private readonly matrices: InstanceRing;
+  private readonly colors: InstanceRing;
   count = 0;
 
-  constructor(geometry: BufferGeometry, materials: Material[], name: string, shadows: boolean) {
-    this.mesh = new InstancedMesh(geometry, materials, COUNT);
+  /** `capacity`: how many cars it can draw at once (every car of its type). */
+  constructor(geometry: BufferGeometry, material: Material, name: string, shadows: boolean, capacity: number) {
+    this.matrices = new InstanceRing(capacity, 16);
+    this.colors = new InstanceRing(capacity, 3);
+    this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix = this.matrices.current;
     this.mesh.instanceColor = this.colors.current;
     this.mesh.frustumCulled = false; // cars are culled one by one
@@ -226,6 +176,7 @@ class CarLayer {
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
     this.mesh.name = name;
+    this.mesh.userData.unit = VEHICLE_UNIT;
   }
 
   add(matrix: Matrix4, color: Color): void {
@@ -238,6 +189,8 @@ class CarLayer {
     this.mesh.count = this.count;
     this.mesh.instanceMatrix = this.matrices.advance(this.count);
     this.mesh.instanceColor = this.colors.advance(this.count);
+    // Most layers are empty most of the time (a type nobody sees at that distance): skip them altogether.
+    this.mesh.visible = this.count > 0;
     this.count = 0;
   }
 }
@@ -258,11 +211,12 @@ export class Traffic {
   /** Per lane: start direction x, z, end direction x, z. */
   private readonly dirs: Float32Array;
   private readonly cars: Car[] = [];
-  private readonly mid: CarLayer[]; // per body style
-  private readonly low: CarLayer[];
-  private readonly far: CarLayer; // too far for the style to show
-  private readonly farBus: CarLayer;
+  // Per vehicle type: near (detailed, casting shadows), middle and far.
+  private readonly near: CarLayer[];
+  private readonly middle: CarLayer[];
+  private readonly far: CarLayer[];
   private readonly openBus: CarLayer; // near, waiting at a stop with its doors open
+  private readonly styles = assignStyles(COUNT);
   /** Per lane: whether a bus may drive it (a main road). */
   private readonly busLane: Uint8Array;
   /** Per lane: its bus stops, in order: where a stopping bus's middle halts, and meters right of the lane's line it halts at. */
@@ -307,7 +261,7 @@ export class Traffic {
   private readonly quat = new Quaternion();
   private readonly euler = new Euler(0, 0, 0, 'YXZ');
   private readonly pos = new Vector3();
-  private readonly one = new Vector3(1, 1, 1);
+  private readonly unit = new Vector3(VEHICLE_UNIT, VEHICLE_UNIT, VEHICLE_UNIT); // vehicle geometry is stored in these units
   private readonly sample = { x: 0, z: 0, dx: 0, dz: 0 };
 
   constructor(
@@ -365,15 +319,19 @@ export class Traffic {
       this.degree[n] > 2 && into[n].some((l) => this.flow[l] !== this.flow[into[n][0]]) ? 1 : 0,
     );
 
-    const materials = createMaterials();
-    const geometry = (detail: 'mid' | 'low', style: BodyStyle | 'bus') =>
-      style === 'bus' ? createTrafficBusGeometry(detail) : createTrafficCarGeometry(detail, style);
-    this.mid = STYLES.map(({ style }) => new CarLayer(geometry('mid', style), materials, `traffic-near-${style}`, true));
-    this.low = STYLES.map(({ style }) => new CarLayer(geometry('low', style), materials, `traffic-middle-${style}`, false));
-    this.far = new CarLayer(createTrafficCarGeometry('far'), materials, 'traffic-far', false);
-    this.farBus = new CarLayer(createTrafficBusGeometry('far'), materials, 'traffic-far-bus', false);
-    this.openBus = new CarLayer(createTrafficBusGeometry('mid', true), materials, 'traffic-near-bus-open', true);
-    this.group.add(...this.mid.map((l) => l.mesh), ...this.low.map((l) => l.mesh), this.far.mesh, this.farBus.mesh, this.openBus.mesh);
+    // One material for every vehicle: each type at each distance is one draw call.
+    const material = createTrafficMaterial();
+    const counts = Array.from({ length: BUS + 1 }, (_, i) => this.styles.filter((s) => s === i).length);
+    const nearDetail: Detail = QUALITY.low ? 'lite' : 'near';
+    const geometry = (detail: Detail, style: number) => (style === BUS ? createTrafficBusGeometry(detail) : createVehicleGeometry(FLEET[style], detail));
+    const name = (style: number) => (style === BUS ? 'bus' : FLEET[style].name);
+    const layers = (detail: Detail, label: string, shadows: boolean) =>
+      counts.map((n, style) => new CarLayer(geometry(detail, style), material, `traffic-${label}-${name(style)}`, shadows, Math.max(n, 1)));
+    this.near = layers(nearDetail, 'near', true);
+    this.middle = layers('middle', 'middle', false);
+    this.far = layers('far', 'far', false);
+    this.openBus = new CarLayer(createTrafficBusGeometry(nearDetail, true), material, 'traffic-near-bus-open', true, Math.max(counts[BUS], 1));
+    this.group.add(...this.near.map((l) => l.mesh), ...this.middle.map((l) => l.mesh), ...this.far.map((l) => l.mesh), this.openBus.mesh);
     this.group.name = 'traffic';
   }
 
@@ -899,13 +857,12 @@ export class Traffic {
     if (!this.cars.length) {
       this.refreshSpawnLanes(cx, cz, 0, SPAWN_MAX);
       for (let i = 0; i < COUNT; i++) {
-        const style = pickStyle(Math.random());
-        const kind = STYLES[style].style;
-        const bus = kind === 'bus';
-        const color = bus ? BUS_COLORS[Math.random() < 0.7 ? 0 : 1] : kind === 'cab' ? CAB_COLOR : pickColor(Math.random());
+        const style = this.styles[i];
+        const bus = style === BUS;
+        const color = pickColor(style);
         const car: Car = {
           lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: bus ? 0.75 + Math.random() * 0.1 : 0.85 + Math.random() * 0.25, next: -1, claimed: -1,
-          claimLane: -1, wait: 0, style, bus, len: bus ? BUS_LENGTH : CAR_LENGTH, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
+          claimLane: -1, wait: 0, style, bus, len: bus ? BUS_LENGTH : FLEET[style].length, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
           stopLane: -1, stopS: 0, stopAt: 0, stopId: -1, served: -1, dwell: 0, pull: 0, curbShift: 0, lat: 0, fromSub: -1,
           nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevSub: 0, dwellAll: 0,
         };
@@ -1116,21 +1073,20 @@ export class Traffic {
         car.y = this.terrain.heightAt(car.x, car.z);
         car.pitch = 0;
       }
-      this.sphere.center.set(car.x, car.y + 0.8, car.z);
-      this.sphere.radius = car.len * 0.57;
+      this.sphere.center.set(car.x, car.y + 1, car.z);
+      this.sphere.radius = car.len * 0.6;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
       this.euler.set(car.pitch, car.heading, 0);
       this.quat.setFromEuler(this.euler);
       this.pos.set(car.x, car.y, car.z);
-      this.matrix.compose(this.pos, this.quat, this.one);
+      this.matrix.compose(this.pos, this.quat, this.unit);
       // A bus at a stop opens its doors a moment after pulling up, and closes them a moment before it leaves.
       const open = car.bus && car.dwell > 1.2 && car.dwellAll - car.dwell > 0.8;
-      (d < near ? (open ? this.openBus : this.mid[car.style]) : d < middle ? this.low[car.style] : car.bus ? this.farBus : this.far).add(this.matrix, car.color);
+      (d < near ? (open ? this.openBus : this.near[car.style]) : d < middle ? this.middle[car.style] : this.far[car.style]).add(this.matrix, car.color);
     }
-    for (const layer of this.mid) layer.finish();
-    for (const layer of this.low) layer.finish();
-    this.far.finish();
-    this.farBus.finish();
+    for (const layer of this.near) layer.finish();
+    for (const layer of this.middle) layer.finish();
+    for (const layer of this.far) layer.finish();
     this.openBus.finish();
   }
 }

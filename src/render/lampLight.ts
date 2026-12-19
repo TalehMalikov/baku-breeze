@@ -43,8 +43,17 @@ export const lampLightUniforms = {
   lampRect: { value: new Vector4(0, 0, 1, 1) }, // x0, z0, 1 / width, 1 / depth (meters)
 };
 
+type BakedLamp = { x: number; z: number; kind: number; heading: number };
+const landmarkLamps: BakedLamp[] = [];
+
+/** Lamps a landmark draws itself (Highland Park's stairs), whose light joins the map when it is baked. */
+export function addLandmarkLamps(lamps: readonly BakedLamp[]): void {
+  landmarkLamps.push(...lamps);
+}
+
 /** Bakes the map from the lamps (positions in meters, heading in degrees toward the road). */
-export function bakeLampLight(lamps: readonly { x: number; z: number; kind: number; heading: number }[]): void {
+export function bakeLampLight(streetLamps: readonly BakedLamp[]): void {
+  const lamps = landmarkLamps.length ? streetLamps.concat(landmarkLamps) : streetLamps;
   if (!lamps.length) return;
   let x0 = Infinity;
   let z0 = Infinity;
@@ -126,9 +135,9 @@ export interface LampLightOptions {
   strength?: number;
 }
 
-/** Light colors (linear): the lanterns are warmer than the LED street lights. */
-const CLASSIC = 'vec3( 1.0, 0.66, 0.36 )';
-const MODERN = 'vec3( 1.0, 0.8, 0.58 )';
+/** Light colors (linear): the lanterns are an amber like old sodium lamps, the LED street lights a warm white. */
+const CLASSIC = 'vec3( 1.0, 0.6, 0.28 )';
+const MODERN = 'vec3( 1.0, 0.78, 0.54 )';
 // Light falling on a white surface under a lamp, before exposure (cityLights is 0.7 at full night).
 const LAMP_RADIANCE = 0.75;
 

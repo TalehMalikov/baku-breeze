@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  ACESFilmicToneMapping,
+  CustomToneMapping,
   MathUtils,
   MeshStandardMaterial,
   PCFShadowMap,
@@ -34,6 +34,7 @@ import { TimePanel } from './ui/timePanel';
 import { createAzadliqMasts } from './world/azadliqMasts';
 import { azadliqBusStops, azadliqProps, createAzadliqGround, joinAzadliqGround } from './world/azadliqSquare';
 import { createCity } from './world/city';
+import { highlandProps } from './world/landmarks/highlandSite';
 import { DAB_ON, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
 import { updateLandmarks } from './world/landmarks';
@@ -56,7 +57,7 @@ if (!container) throw new Error('Missing #app container');
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.pixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMapping = CustomToneMapping; // AgX with a look (post.ts)
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 container.appendChild(renderer.domElement);
@@ -127,7 +128,9 @@ if (props) props = azadliqProps(dabProps(props));
 const city = createCity(data, terrain, landmarks);
 joinAzadliqGround(city.group, azadliq);
 scene.add(city.group);
-// The floodlight masts along the square (their light goes into the lamp map the street furniture bakes).
+// Nor do they stand in Highland Park's stairs or the funicular's cutting.
+if (props) props = highlandProps(props);
+// The floodlight masts along the square (their light joins the street lamps' when it is baked).
 const masts = createAzadliqMasts(terrain);
 if (masts) scene.add(masts);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));

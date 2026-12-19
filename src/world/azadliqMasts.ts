@@ -1,9 +1,10 @@
 import { BoxGeometry, Color, CylinderGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { AZADLIQ, AZADLIQ_HEADING, azadliqWorld, insideAzadliq } from './azadliqLayout';
+import { addLandmarkLamps } from '../render/lampLight';
 import { QUALITY } from '../render/quality';
 import { DAB_ON } from './driveAtBaku';
 import { at, merge, part } from './propKit';
-import { landmarkLampLight, propMaterial } from './streetFurniture';
+import { propMaterial } from './streetFurniture';
 import type { Terrain } from './terrain';
 
 /**
@@ -96,11 +97,13 @@ function addLight(heading: number): void {
     // The forecourt, lit up before the building as in the night photos.
     [84, 18, 3],
   ];
+  const lamps: { x: number; z: number; kind: number; heading: number }[] = [];
   rows.forEach(([c, step, kind], i) => {
     for (let a = -8 + (i % 2) * step * 0.5; a <= 342; a += step) {
       const [x, z] = azadliqWorld(a, c);
       if (c > AZADLIQ.avenueEdge && !insideAzadliq(x, z)) continue;
-      landmarkLampLight.push({ x, z, kind, heading: deg });
+      lamps.push({ x, z, kind, heading: deg });
     }
   });
+  addLandmarkLamps(lamps);
 }

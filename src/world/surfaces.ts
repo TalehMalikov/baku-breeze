@@ -29,7 +29,9 @@ export const LAYER = { sea: 1, areas: 2, roads: 3 } as const;
 
 /** Gray-box palette for flat layers (placeholder until the style pass). */
 const AREA_COLORS: Record<AreaKind, string> = {
-  sea: '#25526d',
+  // The Caspian off Baku is a turbid, slate blue-gray, not a clear ocean blue: photos of the bay
+  // read about (110, 135, 160) by day.
+  sea: '#52708c',
   water: '#4a7894',
   green: '#7d9568',
   plaza: '#bdb6a8',

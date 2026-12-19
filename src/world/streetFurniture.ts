@@ -123,7 +123,6 @@ function drumBin(): BufferGeometry {
  * dark (lit = 1). Foliage (lit = -1: clipped shrubs; -2: flower beds) gets a
  * fine leafy texture in color and relief, fading out with distance.
  */
-/** The props' material: vertex colors, parts flagged "lit" glow at night. Shared with landmarks' own props. */
 export function propMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 });
   patchMaterial(material, 'prop-lights', (shader) => {
@@ -194,13 +193,6 @@ if ( vLit < -0.5 ) {
   });
   return material;
 }
-
-/**
- * Pools of light from lamps a landmark draws itself (heading toward what they
- * light, kind as in the lamp map): baked with the street lamps', without
- * far lights. Filled in while the city is built.
- */
-export const landmarkLampLight: { x: number; z: number; kind: number; heading: number }[] = [];
 
 /**
  * Pools a landmark draws itself, with its own jets (world x/z rings): fountains
@@ -479,7 +471,7 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
   }
 
   // Their pools of light are baked into one map that the ground and walls read.
-  bakeLampLight([...allLamps, ...landmarkLampLight]);
+  bakeLampLight(allLamps);
   const far = farLights(allLamps, terrain);
   nightOnly.push(far);
   group.add(far);

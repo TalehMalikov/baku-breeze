@@ -1,5 +1,5 @@
 import type { MeshStandardMaterial } from 'three';
-import { patchMaterial } from '../render/patches';
+import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
 
 /** Noise octaves in the chop: the light quality setting drops the two finest ripples. */
@@ -27,6 +27,7 @@ export const seaUniforms = { seaTime: { value: 0 } };
 export function addSeaWaves(material: MeshStandardMaterial): void {
   patchMaterial(material, `sea-waves-5-${OCTAVES}`, (shader) => {
     shader.uniforms.seaTime = seaUniforms.seaTime;
+    shader.uniforms.seaNight = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSeaPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeaPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
@@ -36,6 +37,7 @@ export function addSeaWaves(material: MeshStandardMaterial): void {
         /* glsl */ `#include <common>
 #define SEA_OCTAVES ${OCTAVES}
 uniform float seaTime;
+uniform float seaNight; // the city lights' level: 0 by day, 0.7 at night
 varying vec3 vSeaPos;
 float seaHeight;
 float seaHidden; // how much wave slope was too small to draw, for roughness
@@ -136,6 +138,10 @@ vec2 seaGradient( vec2 p ) {
 vec2 seaGrad = seaGradient( vSeaPos.xz );
 // Crests a little lighter and greener (light through thin water), troughs deeper.
 diffuseColor.rgb *= mix( vec3( 0.85, 0.92, 0.95 ), vec3( 1.12, 1.18, 1.1 ), smoothstep( -0.4, 0.4, seaHeight ) );
+// The slate-blue body is daylight scattered back out of the turbid water. After dark the moon and
+// the night sky (lifted by the eyes' adaptation, like everything else) would light it to a bright
+// blue; night photos of the bay show it near black, a mirror for the lights around it.
+diffuseColor.rgb *= 1.0 - 0.8 * seaNight;
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.74, 0.79, 0.81 ), seaFoam * 0.6 );`,
       )
       .replace(

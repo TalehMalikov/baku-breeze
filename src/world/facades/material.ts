@@ -402,7 +402,8 @@ if ( cityLights > 0.0 && fRoof < 0.5 ) {
 		float flood = 0.3 + exp( - height / 9.0 ) * ( 0.25 + 0.75 * fan );
 		// The cornice under the roof catches a band of light too.
 		flood += 0.35 * smoothstep( 1.2, 0.2, vFacade2.w - height );
-		totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.76, 0.48 ) * flood * floodlit * ( 1.0 - 0.8 * fGlass ) * 0.26 * cityLights;
+		// Amber, as Baku's floodlit stone photographs at night (about 1.4 red to green, 2.2 red to blue).
+		totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.62, 0.3 ) * flood * floodlit * ( 1.0 - 0.8 * fGlass ) * 0.26 * cityLights;
 	}
 }`,
       );

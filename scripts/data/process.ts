@@ -25,6 +25,7 @@ import { landmarkKeepOut } from './trees.ts';
 import { processBusStops } from './busStops.ts';
 import { processCrescent } from './crescent.ts';
 import { processDenizMall } from './denizMall.ts';
+import { writeJunctions } from './junctions.ts';
 import { processVictoryPark, thinVictoryTrees, underMuseum, victoryKeepOut } from './victoryPark.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
@@ -411,6 +412,8 @@ export async function processAll(): Promise<void> {
   await writeFile(terrainFile, terrain.bytes);
   for (const line of terrain.summary) console.log(`  ${line}`);
   console.log(`- wrote ${terrainFile} (${(terrain.bytes.length / 1024).toFixed(0)} KB)`);
+
+  await writeJunctions(features.elements);
 }
 
 // Allow running this file directly: node scripts/data/process.ts

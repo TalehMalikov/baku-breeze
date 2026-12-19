@@ -5,29 +5,55 @@ import {
   Float32BufferAttribute,
   Group,
   IcosahedronGeometry,
+  InstancedBufferAttribute,
   InstancedMesh,
   Matrix4,
   MeshStandardMaterial,
+  PerspectiveCamera,
   Quaternion,
   Vector3,
   type Camera,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies } from '../data/propsData';
-import { addLampLight } from '../render/lampLight';
-import { patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import type { Terrain } from './terrain';
 import { bedGeometry, bedMaterial } from './treeBeds';
-import { CROWNS, crownFit, leafGeometry, leafMaterial, woodGeometry, woodMaterial } from './treeCrowns';
+import { treeMaterials, treeUniforms } from './treeMaterials';
+import { FORMS, formWeights, treeModels, type TreeModel } from './treeModels';
 
-const CHUNK = 250; // meters; trees are instanced per chunk so off-screen chunks get culled
-/** Meters from the camera to a chunk's edge within which trees get the detailed mesh (trunk, limbs and leaf cards). */
-const NEAR = QUALITY.low ? 120 : 155;
+/*
+ * The city's 43,000 trees and bushes in three levels of detail:
+ *
+ * - near (to NEAR m): every branch and leaf cluster of the tree's form;
+ * - mid (to MID m): its trunk and limbs under fewer, bigger cards over the
+ *   same outline;
+ * - far (to FAR m): one lumpy crown on a stub of trunk, fitted to the form.
+ *
+ * Trees are filed in CELL-sized cells. The near and mid trees are copied, cell
+ * by cell, nearest first, into one instanced mesh per form and level (so a
+ * whole street of plane trees is a couple of draw calls) whenever the camera
+ * has moved or turned enough; cells out of view (and out of reach of their
+ * shadows) are left out. The far crowns stay put in 250 m chunks and hide, in
+ * their vertex shader, in the cells the near and mid trees are drawn in. Only
+ * the near trees cast their own shadows; beyond them the far crowns cast the
+ * shadows (a little shrunk), the mid trees' too.
+ */
+const CHUNK = 250;
+const CELL = 40;
+const NEAR = QUALITY.low ? 55 : 95;
+const MID = QUALITY.low ? 240 : 380;
+/** Flying higher than this above the ground, the mid range shrinks by MID_DROP m per meter climbed (seen from high up, the far crowns do). */
+const MID_HIGH = QUALITY.low ? 100 : 150;
+const MID_DROP = 0.8;
 /** Beyond this, trees are lost in the haze and not drawn at all. */
 const FAR = QUALITY.low ? 1700 : 2200;
 /** Bushes are small: beyond this they aren't drawn either. */
-const SHRUB_FAR = QUALITY.low ? 300 : 450;
+const SHRUB_FAR = QUALITY.low ? 150 : 420;
+/** Bushes are drawn in full this far (phones draw them in full all the way, with one draw call fewer). */
+const SHRUB_NEAR = QUALITY.low ? SHRUB_FAR : Math.min(NEAR, SHRUB_FAR);
+/** Tree beds (grates, curbs, planters) are drawn in chunks within this of the camera. */
+const BEDS_NEAR = QUALITY.low ? 120 : 155;
 
 /**
  * A tree to plant at a spot: the species, where (world meters), its size
@@ -45,54 +71,16 @@ export interface TreeSpot {
   bedTurn?: number;
 }
 
-/** One crown blob: center and radii, before the instance's scale. */
-interface Blob {
-  x: number;
-  y: number;
-  z: number;
-  r: number;
-  ry?: number;
+/** How far each species' trees lean at most (as a share of their height): olives and locusts most, cypresses hardly. */
+const LEAN: Record<TreeSpecies, number> = { broadleaf: 0.035, pine: 0.03, cypress: 0.012, olive: 0.07, mulberry: 0.045, acacia: 0.06, palm: 0, shrub: 0 };
+
+function hash(x: number, z: number, k: number): number {
+  const s = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453;
+  return s - Math.floor(s);
 }
 
-interface SpeciesShape {
-  trunk: { height: number; radius: number };
-  blobs: Blob[];
-  leaf: string;
-  bark: string;
-}
-
-/**
- * The far level of detail: one lumpy crown on a stub of trunk, shared by all
- * species but the palm. Each instance's scale and color turn it into a broad
- * plane tree, a tall pine, a narrow cypress, a small olive or a bush, fitted
- * to the near model's crown (crownFit).
- */
-const FAR_SHAPE: SpeciesShape = { trunk: { height: 0.5, radius: 0.03 }, blobs: [{ x: 0, y: 1, z: 0, r: 0.5 }], leaf: '#4f6b2a', bark: '#5a4a3a' };
-const FAR_FIT = Object.fromEntries(TREE_SPECIES.map((sp) => [sp, crownFit(CROWNS[sp])])) as Record<TreeSpecies, [number, number, number]>;
-
-function hash3(x: number, y: number, z: number): number {
-  let h = Math.imul(Math.floor(x) * 73856093 ^ Math.floor(y) * 19349663 ^ Math.floor(z) * 83492791, 0x27d4eb2d);
-  h ^= h >>> 15;
-  return ((h >>> 0) % 10000) / 10000;
-}
-
-function noise3(x: number, y: number, z: number): number {
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const iz = Math.floor(z);
-  const fx = x - ix;
-  const fy = y - iy;
-  const fz = z - iz;
-  const s = (t: number) => t * t * (3 - 2 * t);
-  const [u, v, w] = [s(fx), s(fy), s(fz)];
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-  const c = (dx: number, dy: number, dz: number) => hash3(ix + dx, iy + dy, iz + dz);
-  return lerp(
-    lerp(lerp(c(0, 0, 0), c(1, 0, 0), u), lerp(c(0, 1, 0), c(1, 1, 0), u), v),
-    lerp(lerp(c(0, 0, 1), c(1, 0, 1), u), lerp(c(0, 1, 1), c(1, 1, 1), u), v),
-    w,
-  );
-}
+// ---------------------------------------------------------------------------
+// Far crowns.
 
 function colored(g: BufferGeometry, color: (p: Vector3) => Color): BufferGeometry {
   g.deleteAttribute('uv');
@@ -107,69 +95,66 @@ function colored(g: BufferGeometry, color: (p: Vector3) => Color): BufferGeometr
   return g;
 }
 
+function hash3(x: number, y: number, z: number): number {
+  let h = Math.imul((Math.floor(x) * 73856093) ^ (Math.floor(y) * 19349663) ^ (Math.floor(z) * 83492791), 0x27d4eb2d);
+  h ^= h >>> 15;
+  return ((h >>> 0) % 10000) / 10000;
+}
+
+function noise3(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const s = (t: number) => t * t * (3 - 2 * t);
+  const [u, v, w] = [s(x - ix), s(y - iy), s(z - iz)];
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  const c = (dx: number, dy: number, dz: number) => hash3(ix + dx, iy + dy, iz + dz);
+  return lerp(lerp(lerp(c(0, 0, 0), c(1, 0, 0), u), lerp(c(0, 1, 0), c(1, 1, 0), u), v), lerp(lerp(c(0, 0, 1), c(1, 0, 1), u), lerp(c(0, 1, 1), c(1, 1, 1), u), v), w);
+}
+
+const FAR_LEAF = new Color('#4f6b2a');
+
 /**
- * A tree mesh: a tapered trunk and lumpy crown blobs. Crown normals lean
- * outward from the crown's middle, so light wraps around the tree as a whole;
- * the crown darkens toward its underside and core (self-shading).
+ * The far crown: one lumpy blob over a stub of trunk spanning 0.5..1.5 in its own
+ * units, scaled per tree to its form's crown. Normals lean out from the middle, so
+ * light wraps round it; it darkens toward its underside and core.
  */
-function treeGeometry(shape: SpeciesShape): BufferGeometry {
-  const { trunk, blobs } = shape;
-  const bark = new Color(shape.bark);
-  const leaf = new Color(shape.leaf);
-  const top = Math.max(...blobs.map((b) => b.y + (b.ry ?? b.r)));
-  const bottom = Math.min(...blobs.map((b) => b.y - (b.ry ?? b.r)));
-  const center = new Vector3(0, (top + bottom) / 2, 0);
-  const parts: BufferGeometry[] = [];
-
-  const trunkGeo = new CylinderGeometry(trunk.radius * 0.7, trunk.radius, trunk.height + 0.6, 3, 1, true);
-  trunkGeo.translate(0, (trunk.height + 0.6) / 2 - 0.3, 0);
-  parts.push(colored(trunkGeo.toNonIndexed(), () => bark));
-
-  blobs.forEach((b, k) => {
-    const g = new IcosahedronGeometry(1, 0);
-    const pos = g.getAttribute('position');
-    const nrm = g.getAttribute('normal');
-    const p = new Vector3();
-    const n = new Vector3();
-    for (let i = 0; i < pos.count; i++) {
-      p.fromBufferAttribute(pos, i);
-      const bump = 1 + 0.22 * (noise3(p.x * 1.8 + k * 7, p.y * 1.8, p.z * 1.8) - 0.5) * 2;
-      p.set(p.x * b.r * bump, p.y * (b.ry ?? b.r) * bump, p.z * b.r * bump);
-      p.add(new Vector3(b.x, b.y, b.z));
-      pos.setXYZ(i, p.x, p.y, p.z);
-      n.copy(p).sub(center);
-      if (n.lengthSq() < 1e-8) n.set(0, 1, 0);
-      n.normalize().lerp(new Vector3().fromBufferAttribute(nrm, i), 0.35).normalize();
-      nrm.setXYZ(i, n.x, n.y, n.z);
-    }
-    parts.push(
-      colored(g, (q) => {
-        const height = (q.y - bottom) / Math.max(top - bottom, 1e-3);
-        const core = Math.min(q.clone().sub(center).length() / Math.max(top - center.y, 1), 1);
-        return leaf.clone().multiplyScalar(0.45 + 0.4 * height + 0.25 * core);
-      }),
-    );
-  });
-  const merged = mergeGeometries(parts);
-  if (!merged) throw new Error('Could not merge tree parts');
-  // Indexed, so the many vertices crown blobs share are shaded once.
+function farGeometry(): BufferGeometry {
+  const bark = new Color('#5a4a3a');
+  const trunk = new CylinderGeometry(0.021, 0.03, 1.1, 3, 1, true).translate(0, 0.25, 0);
+  const g = new IcosahedronGeometry(1, 0);
+  const pos = g.getAttribute('position');
+  const nrm = g.getAttribute('normal');
+  const p = new Vector3();
+  const n = new Vector3();
+  const center = new Vector3(0, 1, 0);
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i);
+    const bump = 1 + 0.22 * (noise3(p.x * 1.8, p.y * 1.8, p.z * 1.8) - 0.5) * 2;
+    p.multiplyScalar(0.5 * bump).add(center);
+    pos.setXYZ(i, p.x, p.y, p.z);
+    n.copy(p).sub(center).normalize().lerp(new Vector3().fromBufferAttribute(nrm, i), 0.35).normalize();
+    nrm.setXYZ(i, n.x, n.y, n.z);
+  }
+  const merged = mergeGeometries([
+    colored(trunk.toNonIndexed(), () => bark),
+    colored(g, (q) => FAR_LEAF.clone().multiplyScalar(0.45 + 0.4 * Math.min(Math.max(q.y - 0.5, 0), 1) + 0.25 * Math.min(q.clone().sub(center).length() / 0.5, 1))),
+  ]);
+  if (!merged) throw new Error('Could not merge the far tree');
   return mergeVertices(merged);
 }
 
-/** The far palm: a bare trunk under a flat, spiky head, fitted to the near palm. */
+/** The far palm: a bare trunk under a flat, spiky head (built at scale 1, 7 m trunk, 2.7 m fronds). */
 function farPalmGeometry(): BufferGeometry {
-  const spec = CROWNS.palm;
-  const h = spec.trunk.height;
-  const trunk = new CylinderGeometry(spec.trunk.radius * 0.8, spec.trunk.radius, h + 0.3, 4, 1, true).translate(0, (h + 0.3) / 2 - 0.3, 0);
-  const bark = new Color(spec.bark);
+  const h = 7;
+  const trunk = new CylinderGeometry(0.27, 0.34, h + 0.3, 4, 1, true).translate(0, (h + 0.3) / 2 - 0.3, 0);
+  const bark = new Color('#776b5c');
   const head = new IcosahedronGeometry(1, 0);
-  const leaf = new Color(spec.leaf);
+  const leaf = new Color('#4d6331');
   const pos = head.getAttribute('position');
-  const reach = spec.palm!.length;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    // Fronds reach out and droop at the rim.
-    pos.setXYZ(i, pos.getX(i) * reach, h + 0.2 + y * 0.9 - (1 - Math.abs(y)) * 0.5, pos.getZ(i) * reach);
+    pos.setXYZ(i, pos.getX(i) * 2.7, h + 0.2 + y * 0.9 - (1 - Math.abs(y)) * 0.5, pos.getZ(i) * 2.7);
   }
   head.computeVertexNormals();
   const merged = mergeGeometries([colored(trunk.toNonIndexed(), () => bark), colored(head, (p) => leaf.clone().multiplyScalar(0.7 + 0.3 * Math.min(Math.max(p.y - h, 0), 1)))]);
@@ -177,134 +162,67 @@ function farPalmGeometry(): BufferGeometry {
   return merged;
 }
 
-/**
- * Foliage shading for the far trees: leaf clumps from world-space noise (as
- * bump and color variation), and ragged crown edges cut where the surface
- * turns away from the eye, so crowns read as leaves rather than smooth blobs.
- */
-function crownMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
-  patchMaterial(material, 'foliage', (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-vec4 leafWorld = modelMatrix * vec4( transformed, 1.0 );
-#ifdef USE_INSTANCING
-leafWorld = modelMatrix * instanceMatrix * vec4( transformed, 1.0 );
-#endif
-vLeafPos = leafWorld.xyz;
-vLeafy = color.g > color.r * 1.05 ? 1.0 : 0.0;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        /* glsl */ `#include <common>
-varying vec3 vLeafPos;
-varying float vLeafy;
-float leafHash( vec3 p ) {
-	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
-	p += dot( p, p.yzx + 33.33 );
-	return fract( ( p.x + p.y ) * p.z );
+// ---------------------------------------------------------------------------
+// The trees, filed by form and cell.
+
+/** One form of one species: its trees' instance data in cell order, and its near and mid meshes. */
+interface Form {
+  model: TreeModel;
+  shrub: boolean;
+  matrices: Float32Array;
+  colors: Float32Array;
+  count: number;
+  pools: [Pool, Pool] | null;
 }
-float leafNoise( vec3 x ) {
-	vec3 i = floor( x );
-	vec3 f = fract( x );
-	f = f * f * ( 3.0 - 2.0 * f );
-	return mix( mix( mix( leafHash( i ), leafHash( i + vec3( 1, 0, 0 ) ), f.x ), mix( leafHash( i + vec3( 0, 1, 0 ) ), leafHash( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
-	            mix( mix( leafHash( i + vec3( 0, 0, 1 ) ), leafHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( leafHash( i + vec3( 0, 1, 1 ) ), leafHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
-}`,
-      )
-      .replace(
-        '#include <clipping_planes_fragment>',
-        /* glsl */ `#include <clipping_planes_fragment>
-float leafClump = leafNoise( vLeafPos * 2.0 ) * 0.45 + leafNoise( vLeafPos * 5.0 ) * 0.33 + leafNoise( vLeafPos * 11.0 ) * 0.22;
-if ( vLeafy > 0.5 ) {
-	float facing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-	if ( leafClump < ( 1.0 - facing ) * 0.85 - 0.1 ) discard;
-}`,
-      )
-      .replace('#include <color_fragment>', '#include <color_fragment>\nif ( vLeafy > 0.5 ) diffuseColor.rgb *= mix( vec3( 0.72, 0.74, 0.8 ), vec3( 1.22, 1.2, 1.02 ), leafClump );')
-      .replace(
-        '#include <normal_fragment_maps>',
-        /* glsl */ `#include <normal_fragment_maps>
-if ( vLeafy > 0.5 ) {
-	// Bump from the clump noise (Mikkelsen's surface-gradient method).
-	vec3 sp = - vViewPosition;
-	vec3 sx = dFdx( sp );
-	vec3 sy = dFdy( sp );
-	vec2 dh = vec2( dFdx( leafClump ), dFdy( leafClump ) ) * 1.3;
-	vec3 r1 = cross( sy, normal );
-	vec3 r2 = cross( normal, sx );
-	float det = dot( sx, r1 );
-	vec3 bumped = abs( det ) * normal - sign( det ) * ( dh.x * r1 + dh.y * r2 );
-	normal = dot( bumped, bumped ) > 1e-20 ? normalize( bumped ) : normal;
-}`,
-      );
-  });
-  addLampLight(material, { perVertex: true, strength: 0.5 });
-  return material;
+
+interface Pool {
+  mesh: InstancedMesh;
+  matrix: InstancedBufferAttribute;
+  color: InstancedBufferAttribute;
+  filled: number;
+}
+
+interface Cell {
+  ix: number;
+  iz: number;
+  x: number;
+  y: number;
+  z: number;
+  /** [form, first, count] triples. */
+  runs: number[];
+  /** Nearest-edge distance from the camera at the last fill. */
+  d: number;
 }
 
 interface Chunk {
   cx: number;
   cz: number;
-  near: InstancedMesh[];
   far: InstancedMesh[];
-  farShrubs: InstancedMesh | null;
+  beds: InstancedMesh[];
 }
 
-const chunks: Chunk[] = [];
+let forms: Form[] = [];
+let cells = new Map<number, Cell>();
+let chunks: Chunk[] = [];
+const cellKey = (ix: number, iz: number) => (ix + 32768) * 65536 + (iz + 32768);
 
-/** Geometries and materials shared by every chunk, made on first use. */
-let kit: {
-  crown: MeshStandardMaterial;
-  leaves: MeshStandardMaterial;
-  wood: MeshStandardMaterial;
-  beds: MeshStandardMaterial;
-  nearLeaves: BufferGeometry[];
-  nearWood: BufferGeometry[];
-  bedGeometries: Map<TreeBed, BufferGeometry>;
-  far: BufferGeometry;
-  farPalm: BufferGeometry;
-  farTint: Color[];
-} | null = null;
-
-function getKit(): NonNullable<typeof kit> {
-  if (kit) return kit;
-  const farLeaf = new Color(FAR_SHAPE.leaf);
-  kit = {
-    crown: crownMaterial(),
-    leaves: leafMaterial(),
-    wood: woodMaterial(),
-    beds: bedMaterial(),
-    nearLeaves: TREE_SPECIES.map((sp, k) => leafGeometry(CROWNS[sp], 11 + k)),
-    nearWood: TREE_SPECIES.map((sp, k) => woodGeometry(CROWNS[sp], 31 + k)),
-    bedGeometries: new Map(TREE_BEDS.filter((b) => b !== 'ground').map((b) => [b, bedGeometry(b)])),
-    far: treeGeometry(FAR_SHAPE),
-    farPalm: farPalmGeometry(),
-    // Per-species color multipliers that turn the far crown's green into each species' own.
-    farTint: TREE_SPECIES.map((sp) => {
-      const c = new Color(CROWNS[sp].leaf);
-      // A single blob is lit all round, so it reads lighter than a clump of them: darken it to match.
-      return new Color(c.r / farLeaf.r, c.g / farLeaf.g, c.b / farLeaf.b).multiplyScalar(sp === 'palm' ? 0.9 : 0.78);
-    }),
-  };
-  return kit;
-}
-
-let planted: { group: Group; terrain: Terrain } | null = null;
+let planted: { group: Group; terrain: Terrain; spots: TreeSpot[] } | null = null;
 const waiting: TreeSpot[] = [];
 
 /**
  * Plants extra trees (a landmark's garden, say) with the same models and
  * levels of detail as the city's. Before the city's trees are made, the spots
- * wait and go in with them; after, they get chunks of their own.
+ * wait and go in with them; after, the trees are filed again.
  */
 export function plantTrees(spots: readonly TreeSpot[]): void {
-  if (planted) buildChunks(spots, planted.group, planted.terrain);
-  else waiting.push(...spots);
+  if (!planted) {
+    waiting.push(...spots);
+    return;
+  }
+  planted.spots.push(...spots);
+  for (const o of [...planted.group.children]) planted.group.remove(o);
+  build(planted.spots, planted.group, planted.terrain);
+  last.valid = false;
 }
 
 /** The processed props' trees as spots. */
@@ -328,143 +246,363 @@ function propsSpots(props: PropsData): TreeSpot[] {
   return spots;
 }
 
-/** Instanced trees from the processed props, grouped by chunk, species and level of detail. */
+/** Instanced trees from the processed props, filed by form, cell and chunk. */
 export function createTrees(props: PropsData, terrain: Terrain): Group {
   const group = new Group();
   group.name = 'trees';
-  buildChunks([...propsSpots(props), ...waiting], group, terrain);
+  const spots = [...propsSpots(props), ...waiting];
   waiting.length = 0;
-  planted = { group, terrain };
+  build(spots, group, terrain);
+  planted = { group, terrain, spots };
   return group;
 }
 
-function buildChunks(spots: readonly TreeSpot[], group: Group, terrain: Terrain): void {
-  const k = getKit();
-  // Bucket trees by chunk.
-  const buckets = new Map<string, TreeSpot[]>();
-  for (const spot of spots) {
-    const key = `${Math.floor(spot.x / CHUNK)},${Math.floor(spot.z / CHUNK)}`;
-    let b = buckets.get(key);
-    if (!b) buckets.set(key, (b = []));
-    b.push(spot);
-  }
+/** Keeps a coordinate a little off the cell borders, so the far crowns' shader puts each tree in the same cell as here. */
+function offBorder(v: number): number {
+  const b = Math.round(v / CELL) * CELL;
+  return Math.abs(v - b) < 0.02 ? (v < b ? b - 0.02 : b + 0.02) : v;
+}
 
+function build(all: readonly TreeSpot[], group: Group, terrain: Terrain): void {
+  const spots = all.map((t) => ({ ...t, x: offBorder(t.x), z: offBorder(t.z) }));
+  const mats = treeMaterials();
+  treeUniforms.treeCell.value = CELL;
+  const models = treeModels(TREE_SPECIES);
+  const farGeo = (built.far ??= farGeometry());
+  const farPalmGeo = (built.farPalm ??= farPalmGeometry());
+  const beds = (built.beds ??= new Map(TREE_BEDS.filter((b) => b !== 'ground').map((b) => [b, bedGeometry(b)])));
+  const bedMat = (built.bedMat ??= bedMaterial());
+
+  // Each spot's form: by its species' weights, park or street.
+  const formList: { model: TreeModel; species: TreeSpecies; si: number; fi: number }[] = [];
+  const formIndex: number[][] = TREE_SPECIES.map((sp, si) => models[si].map((model, fi) => (formList.push({ model, species: sp, si, fi }), formList.length - 1)));
+  const weights = TREE_SPECIES.map((sp) => formWeights(sp));
+  const pick = (t: TreeSpot): number => {
+    const si = TREE_SPECIES.indexOf(t.species);
+    const w = weights[si].map((v) => v[t.bed && t.bed !== 'ground' ? 1 : 0]);
+    let u = hash(t.x, t.z, 3) * w.reduce((a, b) => a + b, 0);
+    for (let k = 0; k < w.length; k++) if ((u -= w[k]) <= 0) return formIndex[si][k];
+    return formIndex[si][w.length - 1];
+  };
+
+  // Each tree's instance: placed, turned, sized a little differently in each direction, leaning, tinted.
   const m = new Matrix4();
+  const shear = new Matrix4();
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const pos = new Vector3();
   const scale = new Vector3();
+  type Tree = { spot: TreeSpot; form: number; cell: number; ix: number; iz: number; ground: number; m: number[]; c: [number, number, number]; s: [number, number, number] };
+  const trees: Tree[] = spots.map((t) => {
+    const form = pick(t);
+    const sp = t.species;
+    const sc = t.scale ?? 1;
+    const r = hash(t.x, t.z, 0);
+    const stretch = 0.9 + 0.2 * hash(t.x, t.z, 1);
+    const sx = sc * (0.92 + 0.16 * hash(t.x, t.z, 2));
+    const sz = sc * (0.92 + 0.16 * hash(t.x, t.z, 4));
+    const ground = (t.y ?? terrain.heightAt(t.x, t.z)) - 0.15;
+    q.setFromAxisAngle(up, r * Math.PI * 2);
+    m.compose(pos.set(t.x, ground, t.z), q, scale.set(sx, sc * stretch, sz));
+    const la = hash(t.x, t.z, 5) * Math.PI * 2;
+    const lean = LEAN[sp] * hash(t.x, t.z, 6);
+    const kx = Math.cos(la) * lean;
+    const kz = Math.sin(la) * lean;
+    shear.set(1, kx, 0, -kx * ground, 0, 1, 0, 0, 0, kz, 1, -kz * ground, 0, 0, 0, 1);
+    m.premultiply(shear);
+    // Each tree a slightly different green: some sun-bleached and yellower, some darker and bluer.
+    const b = 0.9 + 0.2 * hash(t.x, t.z, 7);
+    const y = hash(t.x, t.z, 8) - 0.5;
+    const c: [number, number, number] = [b * (1 + 0.12 * y), b * (1 + 0.04 * y), b * (1 - 0.16 * y)];
+    const ix = Math.floor(t.x / CELL);
+    const iz = Math.floor(t.z / CELL);
+    return { spot: t, form, cell: cellKey(ix, iz), ix, iz, ground, m: m.toArray(), c, s: [sx, sc * stretch, sz] };
+  });
+
+  // File them by form, then cell.
+  forms = formList.map(({ model, species }) => ({ model, shrub: species === 'shrub', matrices: new Float32Array(0), colors: new Float32Array(0), count: 0, pools: null }));
+  cells = new Map();
+  const byForm = formList.map(() => [] as Tree[]);
+  for (const t of trees) byForm[t.form].push(t);
+  byForm.forEach((list, fi) => {
+    list.sort((a, b) => a.cell - b.cell);
+    const f = forms[fi];
+    f.count = list.length;
+    f.matrices = new Float32Array(list.length * 16);
+    f.colors = new Float32Array(list.length * 3);
+    let run: Cell | null = null;
+    list.forEach((t, k) => {
+      f.matrices.set(t.m, k * 16);
+      f.colors.set(t.c, k * 3);
+      let cell = cells.get(t.cell);
+      if (!cell) {
+        cell = { ix: t.ix, iz: t.iz, x: (t.ix + 0.5) * CELL, y: terrain.heightAt((t.ix + 0.5) * CELL, (t.iz + 0.5) * CELL), z: (t.iz + 0.5) * CELL, runs: [], d: 0 };
+        cells.set(t.cell, cell);
+      }
+      if (run !== cell) {
+        cell.runs.push(fi, k, 0);
+        run = cell;
+      }
+      cell.runs[cell.runs.length - 1]++;
+    });
+  });
+
+  // Pools: as many instances as the most of a form there can be within reach.
+  const ixs = trees.map((t) => t.ix);
+  const izs = trees.map((t) => t.iz);
+  const x0 = Math.min(...ixs, 0);
+  const z0 = Math.min(...izs, 0);
+  const W = Math.max(...ixs, 0) - x0 + 1;
+  const H = Math.max(...izs, 0) - z0 + 1;
+  const most = (list: Tree[], reach: number): number => {
+    if (!list.length) return 0;
+    const k = Math.ceil(reach / CELL) + 1;
+    const sum = new Int32Array((W + 1) * (H + 1));
+    for (const t of list) sum[(t.iz - z0 + 1) * (W + 1) + (t.ix - x0 + 1)]++;
+    for (let j = 1; j <= H; j++) for (let i = 1; i <= W; i++) sum[j * (W + 1) + i] += sum[(j - 1) * (W + 1) + i] + sum[j * (W + 1) + i - 1] - sum[(j - 1) * (W + 1) + i - 1];
+    // Wherever the camera is (over a lawn without trees, say), not only where trees are.
+    let best = 0;
+    for (let cj = 0; cj < H; cj++) {
+      for (let ci = 0; ci < W; ci++) {
+        const i0 = Math.max(ci - k, 0);
+        const j0 = Math.max(cj - k, 0);
+        const i1 = Math.min(ci + k + 1, W);
+        const j1 = Math.min(cj + k + 1, H);
+        best = Math.max(best, sum[j1 * (W + 1) + i1] - sum[j0 * (W + 1) + i1] - sum[j1 * (W + 1) + i0] + sum[j0 * (W + 1) + i0]);
+      }
+    }
+    return best;
+  };
+  byForm.forEach((list, fi) => {
+    const f = forms[fi];
+    if (!list.length) return;
+    const shrub = f.shrub;
+    // Wood and leaves in one mesh per form and level: one draw call each.
+    const make = (geo: BufferGeometry, capacity: number, level: string): Pool => {
+      const mesh = new InstancedMesh(geo, mats.trees, capacity);
+      const matrix = mesh.instanceMatrix;
+      const color = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+      matrix.setUsage(35048); // DynamicDrawUsage
+      color.setUsage(35048);
+      mesh.instanceColor = color;
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      // Bushes are many and low: their shadows would cost more than they show. The mid trees'
+      // shadows are cast by their far crowns (cheaper, and as good at that distance).
+      mesh.castShadow = !shrub && level === 'near';
+      mesh.customDepthMaterial = mats.treesDepth;
+      mesh.name = `trees-${level}-${f.model.name}`;
+      group.add(mesh);
+      return { mesh, matrix, color, filled: 0 };
+    };
+    const reachNear = shrub ? SHRUB_NEAR : NEAR;
+    const reachMid = shrub ? (SHRUB_NEAR < SHRUB_FAR ? SHRUB_FAR : 0) : MID;
+    f.pools = [make(f.model.near, most(list, reachNear), 'near'), make(f.model.mid, reachMid ? Math.max(most(list, reachMid), 1) : 1, 'mid')];
+  });
+
+  // Far crowns and tree beds, by chunk.
+  chunks = [];
+  const farTint = formList.map(({ model, species }) => {
+    const c = model.leaf;
+    return new Color(c.r / FAR_LEAF.r, c.g / FAR_LEAF.g, c.b / FAR_LEAF.b).multiplyScalar(species === 'palm' ? 0.9 : 0.78);
+  });
+  const buckets = new Map<string, Tree[]>();
+  for (const t of trees) {
+    const key = `${Math.floor(t.spot.x / CHUNK)},${Math.floor(t.spot.z / CHUNK)}`;
+    let b = buckets.get(key);
+    if (!b) buckets.set(key, (b = []));
+    b.push(t);
+  }
   const color = new Color();
   for (const [key, list] of buckets) {
     const [gx, gz] = key.split(',').map(Number);
-    const chunk: Chunk = { cx: (gx + 0.5) * CHUNK, cz: (gz + 0.5) * CHUNK, near: [], far: [], farShrubs: null };
-    const bySpecies = TREE_SPECIES.map((sp) => list.filter((t) => t.species === sp));
-    const farCount = list.filter((t) => t.species !== 'shrub' && t.species !== 'palm').length;
-    const far = farCount ? new InstancedMesh(k.far, k.crown, farCount) : null;
-    const farShrubs = bySpecies[TREE_SPECIES.indexOf('shrub')].length ? new InstancedMesh(k.far, k.crown, bySpecies[TREE_SPECIES.indexOf('shrub')].length) : null;
-    const farPalms = bySpecies[TREE_SPECIES.indexOf('palm')].length ? new InstancedMesh(k.farPalm, k.crown, bySpecies[TREE_SPECIES.indexOf('palm')].length) : null;
-    let f = 0;
-    bySpecies.forEach((trees, si) => {
-      if (!trees.length) return;
-      const sp = TREE_SPECIES[si];
-      const leaves = new InstancedMesh(k.nearLeaves[si], k.leaves, trees.length);
-      const wood = new InstancedMesh(k.nearWood[si], k.wood, trees.length);
-      const [bottom, height, radius] = FAR_FIT[sp];
-      trees.forEach((t, j) => {
-        const { x, z } = t;
-        const sc = t.scale ?? 1;
-        const r = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
-        const stretch = 0.9 + 0.2 * ((r * 7.3) % 1);
-        // A little wider one way than the other, so no two crowns match.
-        const sx = sc * (0.92 + 0.16 * ((r * 11.7) % 1));
-        const sz = sc * (0.92 + 0.16 * ((r * 13.9) % 1));
-        const ground = (t.y ?? terrain.heightAt(x, z)) - 0.15;
-        q.setFromAxisAngle(up, r * Math.PI * 2);
-        m.compose(pos.set(x, ground, z), q, scale.set(sx, sc * stretch, sz));
-        leaves.setMatrixAt(j, m);
-        wood.setMatrixAt(j, m);
-        // Each tree a slightly different green.
-        color.setRGB(0.88 + 0.24 * ((r * 3.7) % 1), 0.9 + 0.2 * ((r * 5.1) % 1), 0.85 + 0.2 * ((r * 2.3) % 1));
-        leaves.setColorAt(j, color);
-        wood.setColorAt(j, color);
-        color.multiply(k.farTint[si]);
-        if (sp === 'palm') {
-          farPalms!.setMatrixAt(j, m);
-          farPalms!.setColorAt(j, color);
-          return;
+    const chunk: Chunk = { cx: (gx + 0.5) * CHUNK, cz: (gz + 0.5) * CHUNK, far: [], beds: [] };
+    for (const palms of [false, true]) {
+      const these = list.filter((t) => (formList[t.form].species === 'palm') === palms && formList[t.form].species !== 'shrub');
+      if (!these.length) continue;
+      const mesh = new InstancedMesh(palms ? farPalmGeo : farGeo, mats.far, these.length);
+      these.forEach((t, j) => {
+        const [bottom, height, radius] = formList[t.form].model.fit;
+        const [sx, sy, sz] = t.s;
+        if (palms) m.fromArray(t.m);
+        else {
+          // The far crown spans 0.5..1.5 in its own units: fit it to the form's crown.
+          const h = height * sy;
+          q.setFromAxisAngle(up, hash(t.spot.x, t.spot.z, 0) * Math.PI * 2);
+          m.compose(pos.set(t.spot.x, t.ground + bottom * sy - 0.5 * h, t.spot.z), q, scale.set(radius * 2 * sx, h, radius * 2 * sz));
         }
-        // The far crown spans 0.5..1.5 in its own units: fit it to the species' crown.
-        const sy = height * sc * stretch;
-        m.compose(pos.set(x, ground + bottom * sc * stretch - 0.5 * sy, z), q, scale.set((radius * 2 * sx), sy, radius * 2 * sz));
-        if (sp === 'shrub') {
-          farShrubs!.setMatrixAt(j, m);
-          farShrubs!.setColorAt(j, color);
-        } else {
-          far!.setMatrixAt(f, m);
-          far!.setColorAt(f++, color);
-        }
+        mesh.setMatrixAt(j, m);
+        color.setRGB(...t.c).multiply(farTint[t.form]);
+        mesh.setColorAt(j, color);
       });
-      for (const mesh of [leaves, wood]) {
-        mesh.computeBoundingSphere();
-        mesh.receiveShadow = true;
-        // Bushes are many and low: their shadows would cost more than they show.
-        mesh.castShadow = sp !== 'shrub';
-        group.add(mesh);
-        chunk.near.push(mesh);
-      }
-      leaves.name = `trees-${key}-${sp}`;
-      wood.name = `trunks-${key}-${sp}`;
-      // Trunks and the opaque crown cores go first, so the leaf cards hidden behind them fail the
-      // depth test before they're shaded (about 8% faster in a dense park on an integrated GPU).
-      wood.renderOrder = -1;
-    });
+      // The shader finds each crown's cell from where it stands.
+      mesh.computeBoundingSphere();
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
+      mesh.customDepthMaterial = palms ? mats.farPalmDepth : mats.farDepth;
+      mesh.name = `${palms ? 'palms' : 'trees'}-far-${key}`;
+      group.add(mesh);
+      chunk.far.push(mesh);
+    }
     // What the street trees stand in.
-    for (const [bed, geometry] of k.bedGeometries) {
-      const inBed = list.filter((t) => t.bed === bed);
+    for (const [bed, geometry] of beds) {
+      const inBed = list.filter((t) => t.spot.bed === bed);
       if (!inBed.length) continue;
-      const mesh = new InstancedMesh(geometry, k.beds, inBed.length);
+      const mesh = new InstancedMesh(geometry, bedMat, inBed.length);
       inBed.forEach((t, j) => {
-        q.setFromAxisAngle(up, t.bedTurn ?? 0);
-        m.compose(pos.set(t.x, t.y ?? terrain.heightAt(t.x, t.z), t.z), q, scale.set(1, 1, 1));
+        q.setFromAxisAngle(up, t.spot.bedTurn ?? 0);
+        m.compose(pos.set(t.spot.x, t.spot.y ?? terrain.heightAt(t.spot.x, t.spot.z), t.spot.z), q, scale.set(1, 1, 1));
         mesh.setMatrixAt(j, m);
       });
       mesh.computeBoundingSphere();
       mesh.receiveShadow = true;
       mesh.name = `tree-beds-${key}-${bed}`;
       group.add(mesh);
-      chunk.near.push(mesh);
+      chunk.beds.push(mesh);
     }
-    for (const mesh of [far, farPalms, farShrubs]) {
-      if (!mesh) continue;
-      mesh.computeBoundingSphere();
-      mesh.receiveShadow = true;
-      mesh.castShadow = mesh !== farShrubs;
-      group.add(mesh);
-      if (mesh !== farShrubs) chunk.far.push(mesh);
-    }
-    if (far) far.name = `trees-far-${key}`;
-    if (farPalms) farPalms.name = `palms-far-${key}`;
-    if (farShrubs) farShrubs.name = `shrubs-far-${key}`;
-    chunk.farShrubs = farShrubs;
     chunks.push(chunk);
   }
 }
 
-/** Shows detailed trees near the camera, simple ones beyond, and none in the far haze. */
+/** Geometries made once (the trees can be filed again in development). */
+const built: { far?: BufferGeometry; farPalm?: BufferGeometry; beds?: Map<TreeBed, BufferGeometry>; bedMat?: MeshStandardMaterial } = {};
+
+// ---------------------------------------------------------------------------
+// Levels of detail.
+
+/** Where the near and mid trees were last chosen from. */
+const last = { valid: false, x: 0, y: 0, z: 0, above: 0, dir: new Vector3() };
+const look = new Vector3();
+const toCell = new Vector3();
+let order: Cell[] = [];
+
+/** Refill when the camera has moved this far (m) or turned this much (cosine). */
+const MOVE = 6;
+const TURN = Math.cos((7 * Math.PI) / 180);
+/** Cells within this of the camera are always drawn (their shadows fall round you). */
+const AROUND = 45;
+/** Meters added round each cell when deciding whether it's in view: crowns spill out of their cells, and shadows reach farther. */
+const SPILL = CELL * 0.75 + 12 + 25;
+
+/** Shows detailed trees near the camera, simpler ones beyond, far crowns farther, and none in the far haze. */
 export function updateTrees(camera: Camera, altitude: number): void {
-  const { x, z } = camera.position;
-  const above = Math.max(altitude - 10, 0); // flying high drops detail too
+  const p = camera.position;
+  // Rounded to the shader's precision, so the far crowns' cutout agrees with the pools exactly.
+  const x = Math.fround(p.x);
+  const z = Math.fround(p.z);
+  const above = Math.fround(Math.max(altitude - 10, 0)); // flying high drops detail too
+  camera.getWorldDirection(look);
+  const moved = !last.valid || Math.hypot(x - last.x, p.y - last.y, z - last.z) > MOVE || look.dot(last.dir) < TURN || Math.abs(above - last.above) > 4;
+  if (moved) fill(camera, x, z, above);
+
   for (const c of chunks) {
     const dx = Math.max(Math.abs(x - c.cx) - CHUNK / 2, 0);
     const dz = Math.max(Math.abs(z - c.cz) - CHUNK / 2, 0);
     const d = Math.hypot(dx, dz, above);
-    const near = d < NEAR;
-    const far = !near && d < FAR;
-    for (const mesh of c.near) mesh.visible = near;
+    // Wholly inside the near range, a chunk's far crowns are all cut out, shadows too: don't draw it at all.
+    const farthest = Math.hypot(Math.abs(last.x - c.cx) + CHUNK / 2, Math.abs(last.z - c.cz) + CHUNK / 2, last.above);
+    const far = d < FAR && farthest >= NEAR;
     for (const mesh of c.far) mesh.visible = far;
-    if (c.farShrubs) c.farShrubs.visible = far && d < SHRUB_FAR;
+    for (const mesh of c.beds) mesh.visible = d < BEDS_NEAR;
   }
 }
 
-// Handy in the browser console while developing: plant trees to compare species side by side.
-if (import.meta.env.DEV) Object.assign(window, { plantTrees });
+function fill(camera: Camera, x: number, z: number, above: number): void {
+  last.valid = true;
+  last.x = x;
+  last.y = camera.position.y;
+  last.z = z;
+  last.above = above;
+  last.dir.copy(look);
+  const mid = Math.fround(Math.max(MID - Math.max(above - MID_HIGH, 0) * MID_DROP, NEAR));
+  treeUniforms.treeLod.value.set(x, z, above, mid);
+  treeUniforms.treeShadowLod.value.set(x, z, above, NEAR);
+  // The view cone, widened by what turning a little more would bring in.
+  const cam = camera as PerspectiveCamera;
+  const half = Math.atan(Math.tan(((cam.fov ?? 60) * Math.PI) / 360) * Math.hypot(1, cam.aspect ?? 1.8)) + 0.2;
+  const k = Math.ceil(MID / CELL) + 1;
+  const cx = Math.floor(x / CELL);
+  const cz = Math.floor(z / CELL);
+  order.length = 0;
+  for (let iz = cz - k; iz <= cz + k; iz++) {
+    for (let ix = cx - k; ix <= cx + k; ix++) {
+      const cell = cells.get(cellKey(ix, iz));
+      if (!cell) continue;
+      const dx = Math.max(Math.abs(x - cell.x) - CELL / 2, 0);
+      const dz = Math.max(Math.abs(z - cell.z) - CELL / 2, 0);
+      cell.d = Math.hypot(dx, dz, above);
+      if (cell.d >= mid) continue;
+      toCell.set(cell.x - camera.position.x, cell.y + 6 - camera.position.y, cell.z - camera.position.z);
+      const dist = toCell.length();
+      if (dist > AROUND) {
+        const angle = Math.acos(Math.min(Math.max(toCell.dot(look) / dist, -1), 1));
+        if (angle > half + Math.asin(Math.min(SPILL / dist, 1))) continue;
+      }
+      order.push(cell);
+    }
+  }
+  // Nearest first, so near crowns hide the ones behind them before those are shaded.
+  order.sort((a, b) => a.d - b.d);
+  for (const f of forms) if (f.pools) f.pools[0].filled = f.pools[1].filled = 0;
+  for (const cell of order) {
+    const runs = cell.runs;
+    for (let r = 0; r < runs.length; r += 3) {
+      const f = forms[runs[r]];
+      if (!f.pools || (f.shrub && cell.d >= SHRUB_FAR)) continue;
+      const pool = f.pools[cell.d < (f.shrub ? SHRUB_NEAR : NEAR) ? 0 : 1];
+      const first = runs[r + 1];
+      const n = Math.min(runs[r + 2], pool.matrix.count - pool.filled);
+      if (n <= 0) continue;
+      (pool.matrix.array as Float32Array).set(f.matrices.subarray(first * 16, (first + n) * 16), pool.filled * 16);
+      (pool.color.array as Float32Array).set(f.colors.subarray(first * 3, (first + n) * 3), pool.filled * 3);
+      pool.filled += n;
+    }
+  }
+  for (const f of forms) {
+    if (!f.pools) continue;
+    for (const pool of f.pools) {
+      pool.mesh.count = pool.filled;
+      pool.mesh.visible = pool.filled > 0;
+      if (!pool.filled) continue;
+      pool.matrix.clearUpdateRanges();
+      pool.matrix.addUpdateRange(0, pool.filled * 16);
+      pool.matrix.needsUpdate = true;
+      pool.color.clearUpdateRanges();
+      pool.color.addUpdateRange(0, pool.filled * 3);
+      pool.color.needsUpdate = true;
+    }
+  }
+}
+
+/** How many trees of each form there are (for the model sheet and stats in development). */
+export function treeForms(): { name: string; species: TreeSpecies; count: number }[] {
+  return forms.map((f) => ({ name: f.model.name, species: f.model.species, count: f.count }));
+}
+
+/**
+ * Development: every form standing in a row at (x, z) facing +z, near level in front and mid
+ * behind, for a sheet of the models.
+ */
+function lineup(x: number, z: number, y: number, spacing = 14): Group {
+  const mats = treeMaterials();
+  const models = treeModels(TREE_SPECIES).flat();
+  const g = new Group();
+  g.name = 'tree-lineup';
+  const m = new Matrix4();
+  models.forEach((model, i) => {
+    for (const [geo, dz] of [[model.near, 0], [model.mid, -30]] as const) {
+      const im = new InstancedMesh(geo, mats.trees, 1);
+      im.setMatrixAt(0, m.makeTranslation(x + i * spacing, y, z + dz));
+      im.setColorAt(0, new Color(1, 1, 1));
+      im.castShadow = im.receiveShadow = true;
+      im.customDepthMaterial = mats.treesDepth;
+      im.frustumCulled = false;
+      g.add(im);
+    }
+  });
+  return g;
+}
+
+// Handy in the browser console while developing: plant trees, or line every form up.
+if (import.meta.env.DEV) Object.assign(window, { plantTrees, treeLineup: lineup, treeForms, treeFormSpecs: FORMS });

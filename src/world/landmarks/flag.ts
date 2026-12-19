@@ -1,7 +1,6 @@
 import {
   AdditiveBlending,
   BufferGeometry,
-  Color,
   CylinderGeometry,
   DataTexture,
   DoubleSide,
@@ -22,6 +21,7 @@ import {
 } from 'three';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { FlagCloth, type FlagClothOptions } from './flagCloth';
+import { FLAG_BLUE, FLAG_GREEN, FLAG_RED, FLAG_WHITE, glslRgb } from './flagColors';
 
 export const FLAG_LENGTH = 72; // meters (the flag raised in 2024 measured 36 x 72 m)
 export const FLAG_HEIGHT = 36;
@@ -409,36 +409,28 @@ function flagDepthMaterial(motion: FlagMotion): MeshDepthMaterial {
   return material;
 }
 
-const glslColor = (hex: number, scale = DYE) => {
-  const c = new Color(hex).multiplyScalar(scale);
-  return `vec3( ${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)} )`;
-};
 const f = (x: number) => x.toFixed(4);
-/** The official colors as dyed cloth reflects them: a little less light than the printed swatches, so in full sun they stay deep and vivid instead of washing out. */
-const DYE = 0.6;
-/** The green as the flag's dyed polyester shows it in photos: a shade bluer than the printed swatch (#509E2F). */
-const GREEN = 0x40a450;
 
 /**
  * The flag's cloth. Its shape comes from the simulation: a smooth (Catmull-Rom)
  * surface through the particles, with its normals from the surface's slopes,
  * plus small ripples riding the big waves up close. The flag of Azerbaijan is
  * drawn in the fragment shader to the official construction sheet: three
- * equal bands in #00B5E2, #EF3340 and green (#509E2F, a shade bluer as the cloth shows it), and the white crescent and
- * eight-pointed star centered in the red band. Polyester has a soft sheen, the
- * sun glows through it from behind, the hollows of folds see less sky, and at
- * night floodlights at the foot of the pole light it from below.
+ * equal bands of azure, red and green (flagColors.ts), and the white crescent and
+ * eight-pointed star centered in the red band. The satin polyester throws long,
+ * bright highlights along its folds, the sun glows through it from behind, the
+ * hollows of folds see less sky, and at night floodlights at the foot of the
+ * pole light it from below.
  */
 function flagMaterial(motion: FlagMotion, floods: Vector3[]): MeshPhysicalMaterial {
   const material = new MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.58,
+    roughness: 0.32,
     metalness: 0,
     side: DoubleSide,
-    sheen: 0.6,
-    sheenRoughness: 0.5,
-    sheenColor: new Color(0.3, 0.3, 0.3),
-    specularIntensity: 0.4,
+    // Satin is smooth and glossy, not fuzzy: no velvet sheen, which washed the
+    // sunlit red to pink (209,93,94 on screen against about 200,20,40 in photos).
+    specularIntensity: 0.5,
   });
   const flood = floods.map((p) => `vec3( ${f(p.x)}, ${f(p.y)}, ${f(p.z)} )`);
   const surface = surfaceGlsl(motion);
@@ -477,8 +469,8 @@ uniform float cityLights;
 // reach 0.0833 from its center, 0.1167 toward the fly, and its inner corners 0.0417.
 vec3 flagColor( vec2 uv ) {
 	float aaBand = fwidth( uv.y ) * 0.75 + 1e-5;
-	vec3 c = mix( ${glslColor(GREEN)}, ${glslColor(0xef3340)}, smoothstep( 1.0 / 3.0 - aaBand, 1.0 / 3.0 + aaBand, uv.y ) );
-	c = mix( c, ${glslColor(0x00b5e2)}, smoothstep( 2.0 / 3.0 - aaBand, 2.0 / 3.0 + aaBand, uv.y ) );
+	vec3 c = mix( ${glslRgb(FLAG_GREEN)}, ${glslRgb(FLAG_RED)}, smoothstep( 1.0 / 3.0 - aaBand, 1.0 / 3.0 + aaBand, uv.y ) );
+	c = mix( c, ${glslRgb(FLAG_BLUE)}, smoothstep( 2.0 / 3.0 - aaBand, 2.0 / 3.0 + aaBand, uv.y ) );
 	vec2 p = vec2( ( uv.x - 0.5 ) * 2.0, uv.y - 0.5 );
 	float aa = max( fwidth( p.x ), fwidth( p.y ) ) * 0.75 + 1e-5;
 	float outer = smoothstep( 0.15 + aa, 0.15 - aa, length( p - vec2( -0.05, 0.0 ) ) );
@@ -495,7 +487,7 @@ vec3 flagColor( vec2 uv ) {
 	vec2 e = corner - tip;
 	float side = dot( g - tip, normalize( vec2( e.y, -e.x ) ) );
 	float star = smoothstep( aa, -aa, side );
-	c = mix( c, vec3( ${f(0.86 * DYE + 0.25)} ), max( outer * inner, star ) );
+	c = mix( c, vec3( ${f(FLAG_WHITE)} ), max( outer * inner, star ) );
 	// The hoist's heading: a strip of white canvas along the pole, carrying the halyard's toggles.
 	c = mix( vec3( 0.62, 0.62, 0.59 ), c, smoothstep( 0.0105, 0.0125, uv.x ) );
 	return c;

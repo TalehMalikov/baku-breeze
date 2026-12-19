@@ -83,6 +83,18 @@ out geom;`;
 }
 
 /**
+ * The junctions' details (scripts/data/junctions.ts): traffic signals, crossings and their
+ * markings, as nodes on the roads.
+ */
+export function junctionsQuery(boxes: readonly BBox[]): string {
+  return `[out:json][timeout:120];
+(
+${each(boxes, ['node["highway"~"^(traffic_signals|crossing|stop|give_way)$"](BB);', 'node["crossing"](BB);', 'node["traffic_sign"](BB);'])}
+);
+out;`;
+}
+
+/**
  * Street furniture and trees: single trees and tree rows, street lamps,
  * benches and fountains, for scattering props along streets and parks.
  */

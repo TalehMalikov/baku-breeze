@@ -31,6 +31,7 @@ import { Hud } from './ui/hud';
 import { ContextMenu } from './ui/contextMenu';
 import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
+import { createAzadliqMasts } from './world/azadliqMasts';
 import { azadliqBusStops, azadliqProps, azadliqTraffic, createAzadliqGround, joinAzadliqGround } from './world/azadliqSquare';
 import { createCity } from './world/city';
 import { DAB_ON, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
@@ -126,6 +127,9 @@ if (props) props = azadliqProps(dabProps(props));
 const city = createCity(data, terrain, landmarks);
 joinAzadliqGround(city.group, azadliq);
 scene.add(city.group);
+// The floodlight masts along the square (their light goes into the lamp map the street furniture bakes).
+const masts = createAzadliqMasts(terrain);
+if (masts) scene.add(masts);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
 // The traffic drives the avenue's nine lanes before the square (OSM maps four).
 const traffic = new Traffic(azadliqTraffic(data), terrain);

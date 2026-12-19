@@ -232,6 +232,7 @@ if ( fRoof > 0.5 ) {
 	fGx = vec2( fdU.x, fdV.x / fZone );
 	fGy = vec2( fdU.y, fdV.y / fZone );
 }
+float fKind = fLayer; // the tile within its style: 0-2 upper variants, 3-4 ground, 5 top, 6 blank, 7 roof
 fLayer += fStyle * ${LAYERS_PER_STYLE.toFixed(1)};
 vec4 fAlb = textureGrad( facadeMap, vec3( fUV, fLayer ), fGx, fGy );
 vec4 fDet = textureGrad( facadeDetail, vec3( fUV, fLayer ), fGx, fGy );
@@ -275,9 +276,41 @@ float fGlass = fAlb.a * ( 1.0 - fRoof );
 float fWin = fHash( vec3( fCol, fFloor, vFacade.z * 97.0 ) );
 vec3 fColor = fAlb.rgb * mix( vec3( 1.0 ), vTint, fDet.b );
 float fCurtainWall = fStyle > 2.5 && fStyle < 3.5 ? 1.0 : 0.0;
+vec3 fGlassTint = vec3( 0.2, 0.24, 0.28 );
+// Every flat in Baku has replaced its own windows: on one facade the frames come in white PVC,
+// brown and dark-stained wood and silver aluminum, and each glazed-in loggia has its own
+// cladding, frames and tinted glass. Picked per window (the 3D loggias show the same).
+if ( fRoof < 0.5 && fFloor >= 0.0 && fStyle < 2.5 ) {
+	float pick = iHash( vFacade.z, fFloor * 256.0 + fCol, 7.0 );
+	float pick2 = fract( pick * 7.31 );
+	float bare = step( fDet.b, 0.1 ) * step( fAlb.a, 0.5 ); // painted parts that don't take the wall's color
+	vec3 white = vec3( 0.8, 0.79, 0.76 );
+	vec3 brown = vec3( 0.13, 0.065, 0.03 );
+	vec3 dark = vec3( 0.055, 0.035, 0.022 );
+	vec3 silver = vec3( 0.42, 0.44, 0.45 );
+	if ( fStyle > 1.5 && fKind > 0.5 && fKind < 1.5 ) {
+		// A glazed-in loggia: cladding to 1.05 m, a band of frames and glass to 2.65 m.
+		float y = fUV.y * ${STYLE_SPECS.soviet.floor.toFixed(2)};
+		float lum = dot( fAlb.rgb, vec3( 0.333 ) );
+		if ( bare > 0.5 && y < 1.05 && fDet.a > 0.62 ) {
+			vec3 clad = pick < 0.18 ? vec3( 0.69, 0.66, 0.56 ) : pick < 0.36 ? vec3( 0.78, 0.77, 0.74 ) : pick < 0.5 ? vec3( 0.6, 0.53, 0.4 ) : pick < 0.62 ? vec3( 0.38, 0.48, 0.56 ) : pick < 0.72 ? vec3( 0.21, 0.13, 0.08 ) : pick < 0.82 ? vec3( 0.44, 0.5, 0.37 ) : pick < 0.91 ? vec3( 0.34, 0.34, 0.33 ) : vec3( 0.71, 0.64, 0.48 );
+			fColor = clad * clamp( lum / 0.66, 0.6, 1.15 );
+		} else if ( bare > 0.5 && y > 1.05 && y < 2.65 && fDet.a < 0.47 ) {
+			fColor = pick2 < 0.3 ? silver : pick2 < 0.68 ? white : pick2 < 0.86 ? brown : dark;
+		}
+		fGlassTint = pick2 < 0.5 ? fGlassTint : pick2 < 0.66 ? vec3( 0.3, 0.22, 0.14 ) : pick2 < 0.8 ? vec3( 0.13, 0.21, 0.32 ) : pick2 < 0.9 ? vec3( 0.15, 0.24, 0.2 ) : vec3( 0.32, 0.33, 0.34 );
+	} else if ( bare > 0.5 && abs( fDet.a - 0.5 ) < 0.04 && fKind < 2.5 ) {
+		// Window frames.
+		float keep = fStyle < 0.5 ? 0.55 : 0.3;
+		if ( pick >= keep ) {
+			float q = ( pick - keep ) / ( 1.0 - keep );
+			fColor = fStyle < 0.5 ? ( q < 0.6 ? white : brown ) : q < 0.5 ? white : q < 0.72 ? brown : q < 0.86 ? dark : silver;
+		}
+	}
+}
 // Window glass reflects the sky: a light, partly metallic surface stands in for glass's strong
 // reflection at a glance. Each pane is tilted a hair differently, so reflections vary.
-if ( fCurtainWall < 0.5 ) fColor = mix( fColor, vec3( 0.2, 0.24, 0.28 ) * ( 0.85 + 0.3 * fract( fWin * 3.7 ) ), fGlass );
+if ( fCurtainWall < 0.5 ) fColor = mix( fColor, fGlassTint * ( 0.85 + 0.3 * fract( fWin * 3.7 ) ), fGlass );
 // Curtains drawn to the sides (or closed) behind some upper windows, with soft pleats.
 float fOpen = fract( fWin * 5.1 ) * 0.22;
 float fCurtain = fGlass * ( 1.0 - fCurtainWall ) * step( 0.5, fWin ) * ( fFloor >= 0.0 ? 1.0 : 0.0 ) * step( fOpen, abs( fUV.x - 0.5 ) );

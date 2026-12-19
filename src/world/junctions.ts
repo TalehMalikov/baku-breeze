@@ -108,6 +108,9 @@ export interface Cluster {
   signalled: boolean;
   /** Seconds the cluster's light cycle is shifted by. */
   offset: number;
+  /** Direction of the main road (traffic along it goes in phase 0, across it in phase 1). */
+  axisX: number;
+  axisZ: number;
 }
 
 export interface Crossing {
@@ -283,7 +286,7 @@ export function buildJunctions(data: CityData, info: JunctionsData | null, exclu
     const root = find(i);
     let c = clusterOf.get(root);
     if (!c) {
-      c = { id: clusters.length, nodes: [], x: 0, z: 0, signalled: false, offset: 0 };
+      c = { id: clusters.length, nodes: [], x: 0, z: 0, signalled: false, offset: 0, axisX: 1, axisZ: 0 };
       clusterOf.set(root, c);
       clusters.push(c);
     }
@@ -455,7 +458,7 @@ export function buildJunctions(data: CityData, info: JunctionsData | null, exclu
       if (n.cluster.signalled) c.cluster = n.cluster;
     } else if (c.kind === 2 && !nearJunction(c.x, c.z)) {
       // Lights of its own, in the middle of a block.
-      const own: Cluster = { id: clusters.length, nodes: [], x: c.x, z: c.z, signalled: true, offset: hash(Math.round(c.x * 7 + c.z * 13)) * 1000 };
+      const own: Cluster = { id: clusters.length, nodes: [], x: c.x, z: c.z, signalled: true, offset: hash(Math.round(c.x * 7 + c.z * 13)) * 1000, axisX: c.dx, axisZ: c.dz };
       clusters.push(own);
       c.cluster = own;
       c.midBlock = true;
@@ -485,6 +488,8 @@ export function buildJunctions(data: CityData, info: JunctionsData | null, exclu
     }
     // Two phases: along the main road, then across it.
     const main = entries.reduce((a, b) => (b.lanesIn + b.rank * 0.5 > a.lanesIn + a.rank * 0.5 ? b : a));
+    cluster.axisX = main.dx;
+    cluster.axisZ = main.dz;
     for (const arm of entries) arm.phase = Math.abs(arm.dx * main.dx + arm.dz * main.dz) > Math.SQRT1_2 ? 0 : 1;
   }
 

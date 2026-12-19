@@ -141,6 +141,7 @@ if (closed) traffic.close(closed);
 const stops = busStopsData ? dabBusStops(busStopsData) : null;
 const busStops = stops ? new BusStops(stops.drawn, terrain) : null;
 if (stops) traffic.setStops(stops.served);
+crossroads.connect(traffic);
 const pedestrians = new Pedestrians(data, terrain, {
   props,
   landmarks,

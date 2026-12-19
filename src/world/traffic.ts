@@ -51,6 +51,12 @@ const JUNCTION_ZONE = 14; // meters before a junction where a car asks to cross 
 const MERGE_COS = Math.cos((35 * Math.PI) / 180); // lanes meeting closer to parallel than this merge or fork
 const MERGE_ZONE = 35; // meters either side of a merge or fork where cars on the other lane count as ahead
 const GIVE_UP = 7; // seconds a car waits at a junction before going anyway
+
+/** A stop line at traffic lights: meters along the lane, and which light (crossroads.ts) it obeys. */
+export interface SignalStop {
+  at: number;
+  group: number;
+}
 const DWELL = [10, 20]; // seconds a bus waits at a stop, at least and at most
 const SKIP_STOP = 0.15; // share of stops a bus passes by (nobody waiting, nobody getting off)
 const PULL_IN = 30; // meters before a stop where a bus starts drifting over to the curb...
@@ -299,6 +305,8 @@ export class Traffic {
   private busCap = Infinity;
   /** Whether two sub-lanes' paths touch near the node they share (see `touching`), worked out once per pair. */
   private readonly touchCache = new Map<number, boolean>();
+  private signalStops: SignalStop[][] = [];
+  private signalState: Uint8Array | null = null;
 
   private readonly frustum = new Frustum();
   private readonly sphere = new Sphere();
@@ -397,6 +405,16 @@ export class Traffic {
       l.next = l.next.filter((j) => !shut[j]);
       if (shut[i]) this.weights[i] = 0;
     });
+  }
+
+  /**
+   * Traffic lights (crossroads.ts): per lane, the stop lines on it (meters along it) and whose
+   * light each obeys; `state` holds every light's state (0 green, 1 amber, 2 red), kept current
+   * by its owner.
+   */
+  setSignals(stopsOn: (lane: Lane) => SignalStop[], state: Uint8Array): void {
+    this.signalStops = this.lanes.map(stopsOn);
+    this.signalState = state;
   }
 
   /**
@@ -958,8 +976,26 @@ export class Traffic {
       // A bus pulling in at a stop on this stretch doesn't ask for the junction yet.
       this.busCap = Infinity;
       const atStop = car.bus && (car.dwell > 0 || car.stopLane === car.lane);
+      // Traffic lights: stop at the line on red, and on amber unless too close to stop in time.
+      // Held at a light, a car doesn't ask for the junction (it would block the traffic on green).
+      let held = false;
+      if (this.signalState) {
+        for (const sig of this.signalStops[car.lane]) {
+          const ahead = sig.at - car.s - car.len / 2;
+          if (ahead < 0 || ahead > 90) continue;
+          const state = this.signalState[sig.group];
+          if (state === 0 || (state === 1 && ahead < (car.v * car.v) / 6)) continue;
+          held = true;
+          const g = Math.max(ahead - 1 + MIN_GAP, 0.1);
+          if (g < gap) {
+            gap = g;
+            leadSpeed = 0;
+          }
+        }
+      }
+      if (held && car.claimed === lane.to && car.claimLane === car.lane) this.release(car);
       const stopBack = Math.min(Math.max(this.radius[lane.to] + 1, 2.5), lane.length * 0.5);
-      if (toEnd < JUNCTION_ZONE + stopBack && this.crossing[lane.to] && !atStop) {
+      if (!held && toEnd < JUNCTION_ZONE + stopBack && this.crossing[lane.to] && !atStop) {
         if (car.claimed >= 0 && car.claimed !== lane.to && car.lane !== car.claimLane) this.release(car);
         if (!this.claim(car, lane.to)) {
           car.wait += dt;

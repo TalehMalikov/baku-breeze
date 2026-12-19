@@ -178,6 +178,23 @@ vec2 fdV = vec2( dFdx( vFacade.y ), dFdy( vFacade.y ) );
 vec2 fdRx = dFdx( vRoofUV ) / ${ROOF_TILE.toFixed(1)};
 vec2 fdRy = dFdy( vRoofUV ) / ${ROOF_TILE.toFixed(1)};
 float fRoof = vFacade.y < -0.5 ? 1.0 : 0.0;
+// Hipped roofs' slopes and tops (v = -2): sheet metal, seamed down the slope (u along the eaves).
+float fPitched = vFacade.y < -1.5 ? 1.0 : 0.0;
+float fRibTilt = 0.0;
+float fMetalRough = 0.55;
+float fMetal = 0.0;
+// Which way u runs across the surface, in view space (from how u changes across the screen;
+// derivatives outside any branch): the ribs lean the normal along it.
+vec3 fTu;
+{
+	vec3 P = - vViewPosition;
+	vec3 dPx = dFdx( P );
+	vec3 dPy = dFdy( P );
+	vec3 Ng = normalize( vNormal );
+	vec3 c2 = cross( dPy, Ng );
+	vec3 c1 = cross( Ng, dPx );
+	fTu = normalize( ( c2 * fdU.x + c1 * fdU.y ) * sign( dot( dPx, c2 ) ) + 1e-9 );
+}
 float fCol = floor( vFacade.x );
 float fFloor = -3.0;
 float fZone = 1.0;
@@ -283,6 +300,27 @@ if ( fRoof < 0.5 ) {
 	float splash = 1.0 - smoothstep( 0.0, 1.6, y );
 	float grime = ( 0.15 + 0.85 * fAge ) * ( 0.55 * streak + 0.35 * patches * patches ) + 0.4 * splash;
 	fColor *= mix( vec3( 1.0 ), vec3( 0.8, 0.78, 0.76 ), clamp( grime, 0.0, 1.0 ) * ( 1.0 - 0.75 * fGlass ) );
+} else if ( fPitched > 0.5 ) {
+	// Standing-seam sheet: a rib every half meter down the slope, sheets a couple of meters long
+	// lapped across them, each sheet weathered its own way, dust and run-off streaking down the
+	// slope, and on bare galvanized sheet the odd rusty patch. Ribs fade to their average far off.
+	float su = vFacade.x / 0.5;
+	float sw = max( abs( fdU.x ), abs( fdU.y ) ) / 0.5;
+	float ribNear = 1.0 - smoothstep( 0.15, 0.45, sw );
+	float t = fract( su + 0.5 ) - 0.5;
+	float rib = 1.0 - smoothstep( 0.03, 0.09, abs( t ) );
+	fRibTilt = clamp( t / 0.06, -1.0, 1.0 ) * rib * ribNear * 0.7;
+	float sheet = fHash( vec3( floor( su ), floor( vFacade.z / 2.4 + fHash( vec3( floor( su ), 3.0, fAge ) ) ), fAge * 61.0 ) );
+	float streak = fNoise( vec2( vFacade.x * 1.7, vFacade.z * 0.18 ) + fAge * 40.0 );
+	float dust = fNoise( vRoofUV * 0.12 + fAge * 50.0 );
+	float sat = max( max( vTint.r, vTint.g ), vTint.b ) - min( min( vTint.r, vTint.g ), vTint.b );
+	float bare = 1.0 - smoothstep( 0.03, 0.08, sat ); // galvanized rather than painted
+	fColor = vTint * ( 0.9 + 0.16 * sheet ) * ( 0.86 + 0.2 * streak ) * ( 0.9 + 0.14 * dust );
+	fColor *= 1.0 + 0.06 * rib * ribNear;
+	float rust = bare * smoothstep( 0.7, 0.85, fNoise( vRoofUV * 0.21 + fAge * 17.0 ) ) * smoothstep( 0.55, 0.9, sheet );
+	fColor = mix( fColor, vec3( 0.42, 0.27, 0.17 ), rust * 0.45 );
+	fMetalRough = mix( 0.62, 0.42, bare ) + 0.12 * dust + 0.2 * rust;
+	fMetal = mix( 0.08, 0.3, bare ) * ( 1.0 - rust );
 } else {
 	// Flat roofs: patched bitumen and dust, in broad blotches.
 	fColor *= 0.8 + 0.36 * fNoise( vRoofUV * 0.15 + fAge * 50.0 );
@@ -294,17 +332,18 @@ diffuseColor.rgb *= fColor;`,
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `#include <roughnessmap_fragment>
-roughnessFactor = fReveal > 0.5 ? 0.88 : mix( fDet.a, 0.8, fCurtain );`,
+roughnessFactor = fPitched > 0.5 ? fMetalRough : fReveal > 0.5 ? 0.88 : mix( fDet.a, 0.8, fCurtain );`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
         /* glsl */ `#include <metalnessmap_fragment>
-metalnessFactor = fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.5 );`,
+metalnessFactor = fPitched > 0.5 ? fMetal : fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.5 );`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
-{
+if ( fPitched > 0.5 ) normal = normalize( normal + fTu * fRibTilt );
+else {
 	vec2 nxy = fDet.rg * 2.0 - 1.0;
 	vec3 tsn = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
 	normal = normalize( normalize( vFT ) * tsn.x + normalize( vFB ) * tsn.y + normal * tsn.z );

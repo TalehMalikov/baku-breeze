@@ -30,8 +30,14 @@ export const AREA_BAYIL: BBox = { south: 40.338, west: 49.832, north: 40.354, ea
 /** The eastern seafront past Area A: the Crescent Development and Port Baku. */
 export const AREA_EAST: BBox = { south: 40.366, west: 49.848, north: 40.381, east: 49.869 };
 
+/**
+ * A strip east of {@link AREA_EAST} for Victory Park (Zəfər Parkı) and its avenues: the park
+ * reaches 49.8720 east, and the box runs about 190 m past it, from the shore to 200 m north.
+ */
+export const AREA_VICTORY: BBox = { south: 40.372, west: 49.869, north: 40.379, east: 49.8742 };
+
 /** Every box the city is built in. */
-export const CITY_AREAS: readonly BBox[] = [AREA_A, AREA_BAYIL, AREA_EAST];
+export const CITY_AREAS: readonly BBox[] = [AREA_A, AREA_BAYIL, AREA_EAST, AREA_VICTORY];
 
 /** The smallest box around all of {@link CITY_AREAS}. */
 export const CITY_BOUNDS: BBox = {

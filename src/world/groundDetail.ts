@@ -161,8 +161,9 @@ vec3 gc;
 if ( gKind == 1.0 || gKind == 6.0 ) {
 	// Asphalt: fine grain, darker patches, lighter repairs; curbs and markings on main roads.
 	float half_ = vSurface.w;
-	// Worn, sun-bleached asphalt: Baku's streets are a mid gray, not fresh black.
-	vec3 asphalt = gKind == 1.0 ? vec3( 0.098, 0.098, 0.1 ) : vec3( 0.12, 0.118, 0.114 );
+	// Worn, sun-bleached asphalt: Baku's streets are a mid gray, not fresh black (photos of its
+	// avenues in sun read 105-120 on screen, about the albedo of aged asphalt).
+	vec3 asphalt = gKind == 1.0 ? vec3( 0.13, 0.13, 0.13 ) : vec3( 0.15, 0.147, 0.142 );
 	gc = asphalt * ( 0.82 + 0.3 * gFine + 0.25 * gMid );
 	gc = mix( gc, gc * 1.45, smoothstep( 0.68, 0.72, gNoise( gp * 0.07 + 9.0 ) ) * 0.6 );
 	float across = abs( gRoad.y );
@@ -211,10 +212,11 @@ if ( gKind == 1.0 || gKind == 6.0 ) {
 	gc = mix( stone * 0.55, stone, s.x );
 	gRough = 0.78;
 } else if ( gKind == 3.0 ) {
-	// Watered park lawns, with lighter and darker patches and a few dry spots.
-	vec3 lush = vec3( 0.075, 0.15, 0.04 );
-	vec3 light = vec3( 0.14, 0.22, 0.06 );
-	vec3 dry = vec3( 0.24, 0.23, 0.11 );
+	// Watered park lawns (Baku's stay green through the winter: ryegrass and fescue, a deep,
+	// slightly blue green), with lighter and darker patches and a few dry, straw-colored spots.
+	vec3 lush = vec3( 0.05, 0.125, 0.028 );
+	vec3 light = vec3( 0.1, 0.19, 0.042 );
+	vec3 dry = vec3( 0.22, 0.21, 0.1 );
 	gc = mix( lush, light, gMid * 0.8 + gBig * 0.3 );
 	gc = mix( gc, dry, smoothstep( 0.62, 0.8, gNoise( gp * 0.045 + 4.0 ) ) * 0.55 );
 	gc *= 0.85 + 0.3 * gFine;

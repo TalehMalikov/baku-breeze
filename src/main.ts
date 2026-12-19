@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  ACESFilmicToneMapping,
+  CustomToneMapping,
   MathUtils,
   MeshStandardMaterial,
   PCFShadowMap,
@@ -54,7 +54,7 @@ if (!container) throw new Error('Missing #app container');
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.pixelRatio));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMapping = CustomToneMapping; // AgX with a look (post.ts)
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 container.appendChild(renderer.domElement);

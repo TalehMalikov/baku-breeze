@@ -1,4 +1,4 @@
-import { GLSL3, HalfFloatType, Vector2, WebGLRenderTarget, type Camera, type RawShaderMaterial, type Scene, type ShaderMaterial, type WebGLRenderer } from 'three';
+import { GLSL3, HalfFloatType, Matrix3, ShaderChunk, Vector2, WebGLRenderTarget, type Camera, type RawShaderMaterial, type Scene, type ShaderMaterial, type WebGLRenderer } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -34,6 +34,66 @@ vec4 scrubTexel( vec4 c ) {
 	return vec4( scrubChannel( c.r ), scrubChannel( c.g ), scrubChannel( c.b ), scrubChannel( c.a ) );
 }
 `;
+
+/**
+ * The tone curve (renderer.toneMapping = CustomToneMapping): AgX, as three.js has it (after
+ * Filament and Blender), with a mild look on top. Measured against photos of Baku, ACES crushed
+ * everything below the sunlit walls: shaded limestone came out half as bright as in photos
+ * (luma 81 against 120-150), asphalt nearly black, the sea navy and the sky a deep, saturated
+ * blue. AgX keeps the shade, the sea and the haze where cameras see them and rolls bright colors
+ * off toward white the way film does; the look gives back a little of the contrast and color
+ * plain AgX washes out (blue sky, the Flame Towers' glass). Exposure is scaled by 1 / 0.6 like
+ * three.js's ACES, so the same toneMappingExposure keeps the same mid-gray (and the bloom onset).
+ *
+ * The outset is the exact inverse of the inset: three.js's outset leaves an eighth of the red
+ * primary in blue, which turned the flag's red, red buses and the Flame Towers' red flames pink.
+ */
+export const TONE_LOOK = { power: 1.08, saturation: 1.25 };
+const AGX_INSET = new Matrix3().set(
+  0.856627153315983, 0.0951212405381588, 0.0482516061458583,
+  0.137318972929847, 0.761241990602591, 0.101439036467562,
+  0.11189821299995, 0.0767994186031903, 0.811302368396859,
+);
+const glslMat3 = (m: Matrix3) => `mat3( ${Array.from(m.elements, (v) => v.toFixed(10)).join(', ')} )`;
+const TONE_CURVE_GLSL = /* glsl */ `
+vec3 CustomToneMapping( vec3 color ) {
+	const mat3 AgXInsetMatrix = ${glslMat3(AGX_INSET)};
+	const mat3 AgXOutsetMatrix = ${glslMat3(AGX_INSET.clone().invert())};
+	const float AgxMinEv = - 12.47393;
+	const float AgxMaxEv = 4.026069;
+	color *= toneMappingExposure / 0.6;
+	color = LINEAR_SRGB_TO_LINEAR_REC2020 * color;
+	color = AgXInsetMatrix * color;
+	color = max( color, 1e-10 );
+	color = log2( color );
+	color = ( color - AgxMinEv ) / ( AgxMaxEv - AgxMinEv );
+	color = clamp( color, 0.0, 1.0 );
+	color = agxDefaultContrastApprox( color );
+	// The look, in AgX's display-encoded space: a touch more contrast and color.
+	color = pow( max( color, vec3( 0.0 ) ), vec3( toneLook.x ) );
+	float toneLuma = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+	color = toneLuma + toneLook.y * ( color - toneLuma );
+	color = AgXOutsetMatrix * color;
+	color = pow( max( vec3( 0.0 ), color ), vec3( 2.2 ) );
+	color = LINEAR_REC2020_TO_LINEAR_SRGB * color;
+	return clamp( color, 0.0, 1.0 );
+}
+`;
+
+/** Puts the tone curve into OutputPass's shader in place of three.js's empty CustomToneMapping. */
+function useToneCurve(material: RawShaderMaterial, look: { value: Vector2 }): void {
+  const stub = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
+  const include = '#include <tonemapping_pars_fragment>';
+  if (!ShaderChunk.tonemapping_pars_fragment.includes(stub) || !material.fragmentShader.includes(include)) {
+    throw new Error('Tone mapping chunk not found');
+  }
+  material.uniforms.toneLook = look;
+  material.fragmentShader = material.fragmentShader.replace(
+    include,
+    `uniform vec2 toneLook;\n${ShaderChunk.tonemapping_pars_fragment.replace(stub, TONE_CURVE_GLSL)}`,
+  );
+  material.needsUpdate = true;
+}
 
 /** Rewrites a raw GLSL ES 1.00 shader (OutputPass's) as 3.00, which has the bit functions scrub() needs. */
 function toGlsl3(material: RawShaderMaterial): void {
@@ -86,6 +146,8 @@ export class PostProcessing {
   readonly composer: EffectComposer;
   readonly bloom: UnrealBloomPass;
   private readonly bloomCap = { value: BLOOM_CAP };
+  /** The tone curve's look: (contrast power, saturation). */
+  readonly toneLook = { value: new Vector2(TONE_LOOK.power, TONE_LOOK.saturation) };
 
   constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
     const size = renderer.getDrawingBufferSize(new Vector2());
@@ -96,6 +158,7 @@ export class PostProcessing {
     scrub(this.bloom.materialHighPassFilter, 'vec4 texel = texture2D( tDiffuse, vUv );', this.bloomCap);
     this.composer.addPass(this.bloom);
     const output = new OutputPass();
+    useToneCurve(output.material, this.toneLook);
     toGlsl3(output.material);
     scrub(output.material, 'gl_FragColor = texture2D( tDiffuse, vUv );');
     this.composer.addPass(output);

@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
+import { FLAG_BLUE, FLAG_GREEN, FLAG_RED, FLAG_WHITE, glslRgb } from './flagColors';
 import type { V2 } from './meshBuilder';
 
 const LENGTH = 9; // meters
@@ -75,7 +76,8 @@ function clothGeometry(): BufferGeometry {
 }
 
 function flagMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0, side: DoubleSide });
+  // Satin polyester: smooth enough to throw bright streaks of sky and sun along its folds.
+  const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0, side: DoubleSide });
   patchMaterial(material, 'government-flag', (shader) => {
     shader.uniforms.flagTime = flagTime;
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -122,9 +124,9 @@ varying vec2 vFlag;
 // The flag in units of its height (2 long): stripes, the crescent and the eight-pointed star.
 vec3 flagColor( vec2 p ) {
 	float fw = max( fwidth( p.y ), 1e-4 );
-	vec3 blue = vec3( 0.0, 0.46, 0.76 );
-	vec3 red = vec3( 0.86, 0.035, 0.05 );
-	vec3 green = vec3( 0.08, 0.34, 0.03 );
+	vec3 blue = ${glslRgb(FLAG_BLUE)};
+	vec3 red = ${glslRgb(FLAG_RED)};
+	vec3 green = ${glslRgb(FLAG_GREEN)};
 	vec3 c = mix( green, red, smoothstep( 1.0 / 3.0 - fw, 1.0 / 3.0 + fw, p.y ) );
 	c = mix( c, blue, smoothstep( 2.0 / 3.0 - fw, 2.0 / 3.0 + fw, p.y ) );
 	float outer = 1.0 - smoothstep( 0.15 - fw, 0.15 + fw, length( p - vec2( 0.94, 0.5 ) ) );
@@ -134,7 +136,7 @@ vec3 flagColor( vec2 p ) {
 	float ang = r > 1e-4 ? atan( q.x, q.y ) : 0.0;
 	float edge = mix( 0.07, 0.036, abs( fract( ang * 8.0 / 6.2832 + 0.5 ) - 0.5 ) * 2.0 );
 	float star = 1.0 - smoothstep( edge - fw, edge + fw, r );
-	return mix( c, vec3( 0.9 ), max( outer * ( 1.0 - inner ), star ) );
+	return mix( c, vec3( ${FLAG_WHITE.toFixed(3)} ), max( outer * ( 1.0 - inner ), star ) );
 }`,
       )
       .replace('#include <map_fragment>', '#include <map_fragment>\n\tdiffuseColor.rgb = flagColor( vFlag );')

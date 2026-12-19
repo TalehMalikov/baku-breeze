@@ -32,10 +32,11 @@ It covers the central Boulevard, Icherisheher (the Old City) with the Maiden Tow
 | Flame Towers | 40.3594 | 49.8267 |
 | Nizami Street | 40.3729 | 49.8404 |
 
-Two more boxes extend the map (M6):
+More boxes extend the map (M6 and after):
 
 - **Bayil cape** `40.338, 49.832, 40.354, 49.857`: State Flag Square and Baku Crystal Hall.
 - **East seafront** `40.366, 49.848, 40.381, 49.869`: Port Baku and the Crescent development.
+- **Victory Park** `40.372, 49.869, 40.379, 49.8742`: the strip east of the seafront box that holds the rest of Victory Park.
 
 Later areas: Heydar Aliyev Center (40.3953, 49.8669).
 
@@ -118,6 +119,8 @@ Buildings and the shoreline block you in every mode except flying. The address b
 **Highland Park's slope** is built after photos: the grand staircase climbs the hill from Gulustan Street in pale limestone flights between stepped parapets, with a light under every step's nosing after dark and tall lamp posts with five white globes at the landings; beside its top a curved balcony on corbels stands out from a carved retaining wall, with twin curved stairs climbing either side of it to the terrace. The funicular runs its two dark blue cars up and down the hill all day, passing on the loop halfway, in a cutting between rusticated limestone walls with stairs beside the track, through a tunnel under two streets, between its two glass-vaulted stations: the tall swept one at the foot facing the Boulevard and the low one at the top. You can walk the stairs and the cuttings. By the Old City's west wall, the Icherisheher metro entrance is its low glass pyramid in a white steel grid on a limestone plinth, with the entrance under a canopy hung from two masts.
 
 **The new skyline's glass:** the Port Baku Towers wear seamless, blue mirror glass with faint mullions, and every pane is tilted a hair off true, so the reflected sky and city break up the way real curtain walls do instead of mirroring like one flat sheet. Crescent City gets the same softer treatment. All the towers' glass reflects the sky at its real brightness rather than as dull gray-blue. At night, mostly dim rooms with a few bright and a few under cool LEDs speckle the glass, still speckled from across the bay rather than glowing as one slab.
+
+**Victory Park** (Zəfər Parkı, on the east seafront) is built after photos. The Victory Arch's two white pylons, 44 m tall at the entrance and stepping down along the park, are pleated with a fin for every column, with twisted blades inside and a pierced canopy of branches and leaves between their tops; at night the blades glow amber and the canopy gold. Beside it the round museum carries a tilted lawn on its roof, painted with a pale stone ornament and crowned by the chrome figure-of-eight Victory Monument, over a white ribbed ring and glass. Cascade pools, terraces with white seats, round plazas and the flag at the east end fill the park, among open lawns and rows of young trees.
 
 **The crossroads** are laid out from OpenStreetMap's crossings and signals: lane lines stop short of the junction, kerbs round off at the corners, and the zebras (in worn off-white paint) have lowered kerbs and yellow tactile paving. Signalled junctions get stop lines, lane arrows and black traffic lights on poles or mast arms, with visored three-lens heads, a green and red countdown, and pedestrian figures that flash before red. They change on a real cycle and the cars obey them. Blue crossing signs stand at the zebras without lights, no-entry and one-way signs where one-way streets meet a junction, and slate-blue street name plates ("... küçəsi") on the corner buildings. Phones skip the crossroads, so they stay as light as before.
 

@@ -1,5 +1,7 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, ShapeUtils, Vector2, type Camera } from 'three';
 import { FACADE_STYLES, type CityData, type FacadeStyle } from '../data/cityData';
+import { QUALITY } from '../render/quality';
+import { FacadeProps, updateFacadeProps } from './facadeProps';
 import { createFacadeMaterial } from './facades/material';
 import { STYLE_SPECS, type StyleSpec } from './facades/styles';
 import { RooftopClutter } from './rooftops';
@@ -445,6 +447,19 @@ function projects(style: FacadeStyle, seed: number, fl: number, col: number, bay
   return 0;
 }
 
+/** What the facade paints on a storey for the facade clutter: 0 a window, 1 or 2 a balcony, -1 a blank wall. */
+function storeyKind(style: FacadeStyle, seed: number, fl: number, col: number, bays: number): number {
+  if (style === 'oldcity' && iHash(seed, fl * 256 + col, 3) < 0.3) return -1;
+  return projects(style, seed, fl, col, bays);
+}
+
+/** The shader's facadeGround: which ground-floor tile a bay gets (0 a shopfront, 1 a door). */
+function groundVariant(style: FacadeStyle, seed: number, col: number): number {
+  const r = iHash(seed, col, 5);
+  const share = style === 'oldcity' ? 0.5 : style === 'classic' ? 0.78 : style === 'soviet' ? 0.6 : 0.75;
+  return r < share ? 0 : 1;
+}
+
 /**
  * Where a tile paints something that stands out of the wall, as fractions of
  * the tile: its sides (x), and heights (y, in tile meters) of its parts.
@@ -593,6 +608,8 @@ function addProjection(
 function addBuilding(
   out: GeometryBuilder,
   detail: GeometryBuilder,
+  props: FacadeProps,
+  key: string,
   rings: Float64Array[],
   height: number,
   minHeight: number,
@@ -696,6 +713,26 @@ function addBuilding(
           }
         }
       }
+      // Air conditioners, dishes, signs and awnings, on bays that lie on one straight edge.
+      if (props.enabled && bays > 0 && !floating && above > 2.5) {
+        for (let col = 0; col < bays; col++) {
+          const sa = total - (col + 0.95) * unit;
+          const sb = total - (col + 0.05) * unit;
+          let cum = 0;
+          let k = 0;
+          while (k < run.length && cum + lengths[k] < sb - 0.05) cum += lengths[k++];
+          if (k === run.length || sa < cum - 0.05) continue;
+          const i = run[k];
+          const j = (i + 1) % n;
+          const len = lengths[k];
+          if (len < 1) continue;
+          const ux = (r[j * 2] - r[i * 2]) / len;
+          const uz = (r[j * 2 + 1] - r[i * 2 + 1]) / len;
+          const sc = total - (col + 0.5) * unit - cum;
+          const frame = { x: r[i * 2] + ux * sc, z: r[i * 2 + 1] + uz * sc, ground, ux, uz, sx: unit / spec.bay, ky: layout[1] / spec.floor, kg: layout[0] / spec.ground };
+          props.bay(key, style, frame, layout, floors, (fl) => storeyKind(style, seed, fl, col, bays), groundVariant(style, seed, col), seed + col * 0.013);
+        }
+      }
     }
   });
 
@@ -742,6 +779,7 @@ const DETAIL_RANGE = 350; // meters from the camera to a tile's edge; beyond, th
 
 /** Shows the buildings' projecting parts on tiles near the camera only (far off they'd be a pixel deep). */
 export function updateBuildingDetail(camera: Camera, altitude: number): void {
+  updateFacadeProps(camera, altitude);
   const { x, z } = camera.position;
   const above = Math.max(altitude - 30, 0);
   for (const t of detailTiles) {
@@ -761,6 +799,8 @@ export function createBuildings(
   const tiles = new Map<string, { main: GeometryBuilder; detail: GeometryBuilder }>();
   const footprints: Footprint[] = [];
   const rooftops = new RooftopClutter();
+  // Phones keep the lighter city: no facade clutter.
+  const props = new FacadeProps(!QUALITY.low);
 
   for (const [id, h, mh, , polygon, styleIndex] of data.buildings) {
     if (skip.has(id)) continue;
@@ -783,7 +823,7 @@ export function createBuildings(
     // Heights are above the ground, measured from its lowest point under the footprint.
     const base = terrain.minHeightUnder(outer) - SINK;
     const style = FACADE_STYLES[styleIndex] ?? 'classic';
-    const roofY = addBuilding(tile.main, tile.detail, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
+    const roofY = addBuilding(tile.main, tile.detail, props, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
     if (!Number.isNaN(roofY)) rooftops.add(rings, roofY, h * s - SINK, style, id);
 
     if (mh * s < GROUND_CONTACT) footprints.push({ rings, minX, minZ, maxX, maxZ });
@@ -808,6 +848,6 @@ export function createBuildings(
     const [gx, gz] = key.split(',').map(Number);
     detailTiles.push({ mesh: near, cx: (gx + 0.5) * TILE, cz: (gz + 0.5) * TILE });
   }
-  group.add(rooftops.build());
+  group.add(rooftops.build(), props.build());
   return { group, footprints };
 }

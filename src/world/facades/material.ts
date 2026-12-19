@@ -160,7 +160,7 @@ float fNoise( vec2 p ) {
 }
 // Ground-floor variant 0 or 1 (shopfront or door).
 float facadeGround( float style, float seed, float col ) {
-	float r = fHash( vec3( seed * 71.0, col, 5.0 ) );
+	float r = iHash( seed, col, 5.0 ); // exact, so the shop signs (facadeProps.ts) land on the shopfronts
 	if ( style < 0.5 ) return r < 0.5 ? 0.0 : 1.0;
 	if ( style < 1.5 ) return r < 0.78 ? 0.0 : 1.0;
 	if ( style < 2.5 ) return r < 0.6 ? 0.0 : 1.0;

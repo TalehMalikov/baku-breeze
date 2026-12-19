@@ -17,6 +17,12 @@ export class Terrain {
    * DriveAtBaku district's curbs and pavements): meters at x, z, or null.
    */
   relief: ((x: number, z: number) => number) | null = null;
+  /**
+   * Walkable surfaces a landmark builds on or into the ground (Highland Park's
+   * stairs, the funicular's cutting): given x, z and the ground height there,
+   * the height to stand at. Drapes ignore it; people, lamps and the player follow it.
+   */
+  overlay: ((x: number, z: number, ground: number) => number) | null = null;
   private readonly normals: Float32Array;
   // Scratch output of weights(): three vertex indices and their weights.
   private readonly wi = new Int32Array(3);
@@ -61,8 +67,9 @@ export class Terrain {
 
   /** Ground height at a point, meters above the sea. */
   heightAt(x: number, z: number): number {
-    const h = this.heightIn(this.col(x), this.row(z), x, z);
-    return this.relief ? h + this.relief(x, z) : h;
+    let h = this.heightIn(this.col(x), this.row(z), x, z);
+    if (this.relief) h += this.relief(x, z);
+    return this.overlay ? this.overlay(x, z, h) : h;
   }
 
   /** Ground height at a point known to be in cell (i, j). */

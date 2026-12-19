@@ -32,6 +32,7 @@ import { ContextMenu } from './ui/contextMenu';
 import { Credits } from './ui/credits';
 import { TimePanel } from './ui/timePanel';
 import { createCity } from './world/city';
+import { highlandProps } from './world/landmarks/highlandSite';
 import { DAB_ON, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
 import { updateLandmarks } from './world/landmarks';
@@ -122,6 +123,8 @@ prepareDriveAtBaku();
 if (props) props = dabProps(props);
 const city = createCity(data, terrain, landmarks);
 scene.add(city.group);
+// Nor do they stand in Highland Park's stairs or the funicular's cutting.
+if (props) props = highlandProps(props);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
 const traffic = new Traffic(data, terrain);
 // No cars down the odd street the district built over.

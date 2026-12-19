@@ -43,8 +43,17 @@ export const lampLightUniforms = {
   lampRect: { value: new Vector4(0, 0, 1, 1) }, // x0, z0, 1 / width, 1 / depth (meters)
 };
 
+type BakedLamp = { x: number; z: number; kind: number; heading: number };
+const landmarkLamps: BakedLamp[] = [];
+
+/** Lamps a landmark draws itself (Highland Park's stairs), whose light joins the map when it is baked. */
+export function addLandmarkLamps(lamps: readonly BakedLamp[]): void {
+  landmarkLamps.push(...lamps);
+}
+
 /** Bakes the map from the lamps (positions in meters, heading in degrees toward the road). */
-export function bakeLampLight(lamps: readonly { x: number; z: number; kind: number; heading: number }[]): void {
+export function bakeLampLight(streetLamps: readonly BakedLamp[]): void {
+  const lamps = landmarkLamps.length ? streetLamps.concat(landmarkLamps) : streetLamps;
   if (!lamps.length) return;
   let x0 = Infinity;
   let z0 = Infinity;

@@ -14,13 +14,17 @@ import {
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { FacadeStyle } from '../data/cityData';
+import { QUALITY } from '../render/quality';
+import type { Hip } from './buildings';
 
 const CHUNK = 250;
 const DRAW_DISTANCE = 450; // meters to a chunk's edge (in 3D, so flying high drops it too)
 const MAX_ITEMS = 28; // per building
 
 /** Clutter kinds, in the order of MODELS. */
-const KIND = { ac: 0, tank: 1, dish: 2, hut: 3, vent: 4 } as const;
+const KIND = { ac: 0, tank: 1, dish: 2, hut: 3, vent: 4, dormer: 5 } as const;
+/** Vent dormers on the mansions' hipped roofs: computers only (phones keep their draw calls). */
+const DORMERS = !QUALITY.low;
 
 /** Roof clutter per 100 m² of roof, by facade style: AC units, water tanks, satellite dishes, vents. */
 const DENSITY: Record<FacadeStyle, [number, number, number, number]> = {
@@ -84,7 +88,30 @@ function models(): BufferGeometry[] {
     colored(at(new BoxGeometry(0.36, 0.8, 0.36), 0, 0.4, 0), '#ffffff'),
     colored(at(new BoxGeometry(0.46, 0.06, 0.46), 0, 0.83, 0), '#9a9690'),
   ]);
-  return [ac, tank, dish, hut, vent];
+  // A vent dormer, facing +z down the slope: a little gabled front with a dark louvre, its back
+  // buried in the roof. The instance color (the roof's) tints the sheet.
+  const w = 0.45;
+  const h = 0.62;
+  const peak = 0.98;
+  const back = -1.4;
+  const face = (pts: number[][], color: string) => {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(pts.flat(), 3));
+    g.computeVertexNormals();
+    return colored(g, color);
+  };
+  const tri = (a: number[], b: number[], c: number[], color: string) => face([a, b, c], color);
+  const quad = (a: number[], b: number[], c: number[], d: number[], color: string) => face([a, b, c, a, c, d], color);
+  const dormer = merged([
+    quad([-w, 0, 0], [w, 0, 0], [w, h, 0], [-w, h, 0], '#ffffff'), // front
+    tri([-w, h, 0], [w, h, 0], [0, peak, 0], '#ffffff'), // gable
+    quad([-0.26, 0.12, 0.01], [0.26, 0.12, 0.01], [0.26, 0.56, 0.01], [-0.26, 0.56, 0.01], '#2b2d2f'), // louvre
+    quad([w, 0, 0], [w, 0, back], [w, h, back], [w, h, 0], '#e8e8e8'), // sides
+    quad([-w, 0, back], [-w, 0, 0], [-w, h, 0], [-w, h, back], '#e8e8e8'),
+    quad([0, peak, 0], [w + 0.06, h - 0.04, 0.06], [w + 0.06, h - 0.04, back], [0, peak, back], '#ffffff'), // roof
+    quad([-w - 0.06, h - 0.04, 0.06], [0, peak, 0], [0, peak, back], [-w - 0.06, h - 0.04, back], '#ffffff'),
+  ]);
+  return [ac, tank, dish, hut, vent, dormer];
 }
 
 function pointInRing(x: number, z: number, r: Float64Array): boolean {
@@ -244,6 +271,87 @@ export class RooftopClutter {
         }
         push({ kind, x: p[0], y: roofY, z: p[1], yaw, sx: s, sy: s, sz: s, color });
       }
+    }
+  }
+
+  /**
+   * Clutter on a hipped roof: vent dormers low on the mansions' slopes, chimneys and vent
+   * stacks up near the ridge, and satellite dishes and air conditioners on the sheet.
+   */
+  addHipped(rings: Float64Array[], hip: Hip, style: FacadeStyle, id: number, roofColor: Color): void {
+    let area = ringArea(rings[0]);
+    for (const h of rings.slice(1)) area -= ringArea(h);
+    if (area < 30) return;
+    const random = rng(id * 3 + 1);
+    const edges: { ax: number; az: number; ux: number; uz: number; len: number }[] = [];
+    let total = 0;
+    for (const r of rings) {
+      const n = r.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const dx = r[j * 2] - r[i * 2];
+        const dz = r[j * 2 + 1] - r[i * 2 + 1];
+        const len = Math.hypot(dx, dz);
+        if (len < 3) continue;
+        edges.push({ ax: r[i * 2], az: r[i * 2 + 1], ux: dx / len, uz: dz / len, len });
+        total += len;
+      }
+    }
+    if (!total) return;
+    const placed: [number, number, number][] = [];
+    // A spot on a slope, f of the way up it, clear of the hips at the corners and of other items.
+    const spot = (f: number, radius: number): [number, number, number, number] | null => {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        let t = random() * total;
+        let e = edges[0];
+        for (const edge of edges) {
+          e = edge;
+          if (t < edge.len) break;
+          t -= edge.len;
+        }
+        const margin = hip.depth * f + radius + 0.4; // the hips cut in from each corner
+        if (e.len < margin * 2) continue;
+        const s = margin + random() * (e.len - margin * 2);
+        const ox = e.uz;
+        const oz = -e.ux;
+        const x = e.ax + e.ux * s - ox * hip.depth * f;
+        const z = e.az + e.uz * s - oz * hip.depth * f;
+        if (placed.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + radius + 0.3)) continue;
+        placed.push([x, z, radius]);
+        return [x, hip.eaves + hip.rise * f, z, Math.atan2(ox, oz)];
+      }
+      return null;
+    };
+    const push = (item: Item) => {
+      const key = `${Math.floor(item.x / CHUNK)},${Math.floor(item.z / CHUNK)}`;
+      let list = this.buckets.get(key);
+      if (!list) this.buckets.set(key, (list = []));
+      list.push(item);
+    };
+    const count = (perHundred: number) => {
+      const n = (area / 100) * perHundred;
+      return Math.min(Math.floor(n) + (random() < n % 1 ? 1 : 0), 8);
+    };
+    const sink = 0.45; // the downhill side of anything on a 24 degree slope sits this much lower per meter
+    if (DORMERS && style === 'classic') {
+      for (let k = count(0.14); k > 0; k--) {
+        const p = spot(0.22, 0.6);
+        if (p) push({ kind: KIND.dormer, x: p[0], y: p[1] - 0.05, z: p[2], yaw: p[3], sx: 1, sy: 1, sz: 1, color: roofColor });
+      }
+    }
+    for (let k = count(style === 'classic' ? 0.32 : 0.2); k > 0; k--) {
+      const p = spot(0.55 + random() * 0.35, 0.35);
+      const s = 0.9 + random() * 0.5;
+      if (p) push({ kind: KIND.vent, x: p[0], y: p[1] - sink * 0.3, z: p[2], yaw: p[3], sx: s * 1.3, sy: s * (1.6 + random()), sz: s * 1.3, color: HUT_COLORS[Math.floor(random() * HUT_COLORS.length)] });
+    }
+    for (let k = count(0.22); k > 0; k--) {
+      const p = spot(0.35 + random() * 0.4, 0.45);
+      const s = 0.75 + random() * 0.5;
+      if (p) push({ kind: KIND.dish, x: p[0], y: p[1] - sink * 0.2, z: p[2], yaw: (random() - 0.5) * 0.6, sx: s, sy: s, sz: s, color: AC_COLOR });
+    }
+    for (let k = count(0.18); k > 0; k--) {
+      const p = spot(0.2 + random() * 0.4, 0.48);
+      if (p) push({ kind: KIND.ac, x: p[0], y: p[1] - sink * 0.2, z: p[2], yaw: p[3], sx: 1, sy: 1, sz: 1, color: AC_COLOR });
     }
   }
 

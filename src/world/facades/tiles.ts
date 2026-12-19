@@ -434,6 +434,179 @@ export const STYLE_TILES: Record<FacadeStyle, Draw[]> = {
   modern: [modernUpper(0), modernUpper(1), modernUpper(2), modernGround(0), modernGround(1), modernTop, cladding, roof(53, 'membrane')],
 };
 
+// ---------------------------------------------------------------------------
+// Extra tiles, drawn on computers only (phones keep the smaller texture array):
+// the oil-boom mansions' wrought-iron balconies, pedimented windows, French
+// windows with a low iron rail, and renovated rectangular shopfronts, and the
+// Soviet blocks' ground-floor flats behind window grilles.
+
+const IRON: Mat = { color: '#1d1e1f', h: 0.62, tint: 0, rough: 0.45 };
+
+/** The wall behind an iron balcony: a French door over the stone slab, no balustrade (the railing stands out in 3D). */
+function classicIronWall(p: Painter): void {
+  classicWall(p);
+  const c = p.w / 2;
+  const ww = 1.32;
+  const top = 3.12;
+  const sill = 0.38;
+  p.fill(p.rect(c - ww / 2 - 0.18, sill, ww + 0.36, top - sill + 0.18), stone('#f3f3f3', 0.6));
+  p.fill(p.rect(c - ww / 2 - 0.06, sill, ww + 0.12, top - sill + 0.06), stone('#e8e8e8', 0.55));
+  p.window(c - ww / 2, sill, ww, top - sill, { frame: WHITE_FRAME, transom: (top - sill) * 0.72, revealColor: '#9a9a9a' });
+  // A shell or cartouche over the door, and the slab on two carved consoles.
+  p.fill(p.ellipse(c, top + 0.32, 0.36, 0.16), stone('#fafafa', 0.8));
+  p.fill(p.rect(c - 1.3, 0.2, 2.6, 0.18), stone('#f7f7f7', 0.86));
+  p.shade(c - 1.3, 0.02, 2.6, 0.18, 0.1, 0.45);
+  for (const s of [-1, 1]) p.fill(p.poly([[c + s * 0.95 - 0.09, 0.2], [c + s * 0.95 + 0.09, 0.2], [c + s * 0.95 + 0.05, -0.05], [c + s * 0.95 - 0.05, -0.05]]), stone('#f2f2f2', 0.8));
+}
+
+/**
+ * A wrought-iron railing on an empty tile (the 3D railing shows only where the
+ * iron is; the rest is cut away): top and bottom rails, a frieze of rings
+ * under the handrail, bars, and pairs of scrolls between them.
+ */
+function classicRailing(p: Painter): void {
+  p.fill(p.rect(0, 0, p.w, p.h), { color: '#000000', h: 0.5, tint: 1, rough: 0.9 });
+  const c = p.w / 2;
+  const x0 = c - 1.25;
+  const x1 = c + 1.25;
+  const y0 = 0.38;
+  const y1 = 1.32;
+  const empty: Mat = { color: '#000000', h: 0.5, tint: 1, rough: 0.9 };
+  p.fill(p.rect(x0, y1 - 0.07, x1 - x0, 0.07), IRON); // handrail
+  p.fill(p.rect(x0, y1 - 0.24, x1 - x0, 0.025), IRON); // under the frieze
+  p.fill(p.rect(x0, y0, x1 - x0, 0.05), IRON); // bottom rail
+  p.fill(p.rect(x0, y0 + 0.16, x1 - x0, 0.02), IRON);
+  for (const x of [x0, x1 - 0.05]) p.fill(p.rect(x, y0, 0.05, y1 - y0), IRON); // end posts
+  // The frieze: a row of rings.
+  const rings = 18;
+  for (let k = 0; k < rings; k++) {
+    const x = x0 + ((k + 0.5) * (x1 - x0)) / rings;
+    p.fill(p.ellipse(x, y1 - 0.155, 0.062, 0.062), IRON);
+    p.fill(p.ellipse(x, y1 - 0.155, 0.04, 0.04), empty);
+  }
+  // Bars, with pairs of C-scrolls back to back between every few.
+  const bars = 21;
+  for (let k = 1; k < bars; k++) {
+    const x = x0 + (k * (x1 - x0)) / bars;
+    p.fill(p.rect(x - 0.014, y0, 0.028, y1 - 0.24 - y0), IRON);
+  }
+  for (let k = 0; k < 5; k++) {
+    const x = x0 + ((k + 0.5) * (x1 - x0)) / 5;
+    for (const [dy, r] of [
+      [0.33, 0.13],
+      [0.66, 0.13],
+    ]) {
+      p.fill(p.ellipse(x, y0 + dy, r, r * 0.9), IRON);
+      p.fill(p.ellipse(x, y0 + dy, r - 0.03, r * 0.9 - 0.03), empty);
+    }
+    p.fill(p.rect(x - 0.016, y0 + 0.18, 0.032, 0.62), IRON);
+  }
+}
+
+/** A tall window under a triangular pediment on consoles, framed by flat pilasters. */
+function classicPediment(p: Painter): void {
+  classicWall(p);
+  const c = p.w / 2;
+  const ww = 1.3;
+  const top = 3.0;
+  const sill = 0.95;
+  for (const s of [-1, 1]) {
+    p.fill(p.rect(c + s * (ww / 2 + 0.3) - 0.13, sill - 0.1, 0.26, top - sill + 0.3), stone('#f4f4f4', 0.64));
+    p.shade(c + s * (ww / 2 + 0.3) + (s < 0 ? 0.13 : -0.17), sill, 0.04, top - sill, 0.12, 0.12);
+  }
+  p.fill(p.rect(c - ww / 2 - 0.08, sill, ww + 0.16, top - sill + 0.08), stone('#eaeaea', 0.56));
+  p.window(c - ww / 2, sill, ww, top - sill, { frame: WHITE_FRAME, transom: (top - sill) * 0.68, revealColor: '#9a9a9a' });
+  // Frieze, then the pediment and its cornice.
+  p.fill(p.rect(c - ww / 2 - 0.45, top + 0.2, ww + 0.9, 0.14), stone('#fafafa', 0.8));
+  p.fill(p.poly([[c - ww / 2 - 0.5, top + 0.34], [c + ww / 2 + 0.5, top + 0.34], [c, top + 0.78]]), stone('#f8f8f8', 0.76));
+  p.fill(p.poly([[c - ww / 2 - 0.3, top + 0.4], [c + ww / 2 + 0.3, top + 0.4], [c, top + 0.68]]), stone('#ececec', 0.62));
+  p.shade(c - ww / 2 - 0.45, top + 0.06, ww + 0.9, 0.14, 0, 0.4);
+  // Sill on corbels, with an apron panel under it.
+  p.fill(p.rect(c - ww / 2 - 0.3, sill - 0.13, ww + 0.6, 0.13), stone('#f8f8f8', 0.8));
+  p.fill(p.rect(c - ww / 2 + 0.05, sill - 0.62, ww - 0.1, 0.42), stone('#e8e8e8', 0.46));
+  p.shade(c - ww / 2, sill - 0.9, ww, 0.75, 0, 0.1);
+}
+
+/** A French window to the floor with a low wrought-iron rail across it, under a hood. */
+function classicJuliet(p: Painter): void {
+  classicWall(p);
+  const c = p.w / 2;
+  const ww = 1.32;
+  const top = 3.12;
+  const sill = 0.3;
+  p.fill(p.rect(c - ww / 2 - 0.18, sill, ww + 0.36, top - sill + 0.18), stone('#f3f3f3', 0.6));
+  p.window(c - ww / 2, sill, ww, top - sill, { frame: WHITE_FRAME, transom: (top - sill) * 0.74, revealColor: '#9a9a9a' });
+  p.fill(p.rect(c - ww / 2 - 0.34, top + 0.18, ww + 0.68, 0.17), stone('#fafafa', 0.82));
+  p.shade(c - ww / 2 - 0.34, top + 0.1, ww + 0.68, 0.08, 0, 0.4);
+  // The rail: a little stone ledge, posts, bars and a band of rings.
+  p.fill(p.rect(c - ww / 2 - 0.22, sill - 0.12, ww + 0.44, 0.12), stone('#f8f8f8', 0.84));
+  const x0 = c - ww / 2 - 0.12;
+  const x1 = c + ww / 2 + 0.12;
+  p.fill(p.rect(x0, sill + 0.9, x1 - x0, 0.05), IRON);
+  p.fill(p.rect(x0, sill + 0.02, x1 - x0, 0.04), IRON);
+  p.fill(p.rect(x0, sill + 0.72, x1 - x0, 0.02), IRON);
+  for (let k = 0; k <= 12; k++) p.fill(p.rect(x0 + (k * (x1 - x0)) / 12 - 0.012, sill + 0.02, 0.024, 0.9), IRON);
+  for (let k = 0; k < 4; k++) {
+    const x = x0 + ((k + 0.5) * (x1 - x0)) / 4;
+    p.fill(p.ellipse(x, sill + 0.42, 0.14, 0.16), IRON);
+    p.fill(p.ellipse(x, sill + 0.42, 0.11, 0.13), { ...GLASS });
+  }
+}
+
+/** A renovated shopfront: a rectangular opening in the rustication, a dark fascia over it, a glazed door to one side. */
+function classicShopfront(p: Painter): void {
+  const c = p.w / 2;
+  p.fill(p.rect(0, 0, p.w, p.h), stone('#e6e6e6', 0.55));
+  const rows = 8;
+  const ch = (p.h - 0.6) / rows;
+  for (let r = 0; r <= rows; r++) {
+    p.fill(p.rect(0, 0.45 + r * ch - 0.025, p.w, 0.05), stone('#b8b8b8', 0.3, 0.95));
+    p.shade(0, 0.45 + r * ch + 0.025, p.w, 0.05, 0.25, 0);
+  }
+  p.fill(p.rect(0, 0, p.w, 0.45), stone('#cfcfcf', 0.62, 0.8));
+  p.fill(p.rect(0, p.h - 0.32, p.w, 0.32), stone('#f4f4f4', 0.72));
+  p.shade(0, p.h - 0.4, p.w, 0.08, 0, 0.35);
+  const ow = 2.5;
+  const oh = 3.2;
+  p.fill(p.rect(c - ow / 2 - 0.12, 0, ow + 0.24, oh + 0.12), stone('#ededed', 0.6));
+  p.window(c - ow / 2, 0.08, ow, oh - 0.08, { frame: DARK_METAL, mullions: 1, transom: 2.5, revealColor: '#8c8c8c' });
+  // The door in the right half: glass to the floor with a push bar.
+  p.fill(p.rect(c + 0.08, 0.08, 1.0, 2.38), { color: '#2f3134', h: 0.32, tint: 0, rough: 0.45 });
+  p.fill(p.rect(c + 0.14, 0.14, 0.88, 2.26), GLASS);
+  p.fill(p.rect(c + 0.18, 1.0, 0.8, 0.04), { color: '#9a9ea2', h: 0.4, tint: 0, rough: 0.3 });
+  p.fill(p.rect(c - ow / 2, 0.08, ow / 2, 0.45), { color: '#3c3e41', h: 0.3, tint: 0, rough: 0.6 });
+}
+
+/** A Soviet block's ground-floor flat: a window behind a welded iron grille, over a plinth. */
+function sovietGrilles(p: Painter): void {
+  panelWall(p);
+  const c = p.w / 2;
+  p.fill(p.rect(0, 0, p.w, 0.6), stone('#c4c1b8', 0.55));
+  p.window(c - 0.75, 1.05, 1.5, 1.45, { frame: WHITE_FRAME, transom: 1.0, mullions: 1, reveal: 0.06, revealColor: '#9a9a9a' });
+  p.fill(p.rect(c - 0.82, 0.98, 1.64, 0.07), { color: '#b9bcbd', h: 0.65, tint: 0, rough: 0.4 });
+  const grille: Mat = { color: '#3a3b3c', h: 0.7, tint: 0, rough: 0.5 };
+  const gx0 = c - 0.85;
+  const gx1 = c + 0.85;
+  for (const y of [1.0, 1.75, 2.55]) p.fill(p.rect(gx0, y, gx1 - gx0, 0.035), grille);
+  for (let k = 0; k <= 8; k++) p.fill(p.rect(gx0 + (k * (gx1 - gx0)) / 8 - 0.015, 1.0, 0.03, 1.58), grille);
+  // A sunburst over the middle, as Baku's welders like them.
+  for (let k = 0; k < 5; k++) {
+    const a = (Math.PI * (k + 0.5)) / 5;
+    p.fill(p.poly([[c - 0.01, 1.76], [c + 0.01, 1.76], [c + Math.cos(a) * 0.6 + 0.01, 1.76 + Math.sin(a) * 0.75], [c + Math.cos(a) * 0.6 - 0.01, 1.76 + Math.sin(a) * 0.75]]), grille);
+  }
+  p.shade(c - 0.75, 0.6, 1.5, 0.4, 0, 0.16);
+}
+
+/** The extra tiles in layer order after the styles' own (computers only): style, layer kind (for its size), drawing. */
+export const EXTRA_TILES: { style: FacadeStyle; kind: number; draw: Draw }[] = [
+  { style: 'classic', kind: LAYER.upper, draw: classicIronWall }, // 8
+  { style: 'classic', kind: LAYER.upper, draw: classicRailing }, // 9
+  { style: 'classic', kind: LAYER.upper, draw: classicPediment }, // 10
+  { style: 'classic', kind: LAYER.upper, draw: classicJuliet }, // 11
+  { style: 'classic', kind: LAYER.ground, draw: classicShopfront }, // 12
+  { style: 'soviet', kind: LAYER.ground, draw: sovietGrilles }, // 13
+];
+
 /** Tile size in meters for each layer kind of a style. */
 export function tileMeters(style: FacadeStyle, layer: number): [number, number] {
   const s = STYLE_SPECS[style];

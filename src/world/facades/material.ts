@@ -11,13 +11,19 @@ import {
 import { FACADE_STYLES } from '../../data/cityData';
 import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
+import { QUALITY } from '../../render/quality';
 import { packLayer, Painter, TILE_SIZE, tileNoise } from './painter';
 import { STYLE_SPECS } from './styles';
-import { LAYERS_PER_STYLE, ROOF_TILE, STYLE_TILES, tileMeters } from './tiles';
+import { EXTRA_TILES, LAYERS_PER_STYLE, ROOF_TILE, STYLE_TILES, tileMeters } from './tiles';
+
+/** Computers get the extra tiles (iron balconies, pediments, shopfronts, grilles); phones keep the smaller array. */
+export const FACADE_EXTRA = !QUALITY.low;
 
 /** Paints every tile of every style into two texture arrays (albedo + glass; normal, tint mask, roughness). */
 function buildAtlas(): { map: DataArrayTexture; detail: DataArrayTexture } {
-  const layers = FACADE_STYLES.length * LAYERS_PER_STYLE;
+  const base = FACADE_STYLES.length * LAYERS_PER_STYLE;
+  const extra = FACADE_EXTRA ? EXTRA_TILES : [];
+  const layers = base + extra.length;
   const bytes = TILE_SIZE * TILE_SIZE * 4 * layers;
   const map = new Uint8Array(bytes);
   const detail = new Uint8Array(bytes);
@@ -29,6 +35,12 @@ function buildAtlas(): { map: DataArrayTexture; detail: DataArrayTexture } {
       draw(painter);
       packLayer(painter, STYLE_SPECS[style].grain, noise, map, detail, s * LAYERS_PER_STYLE + k);
     });
+  });
+  extra.forEach(({ style, kind, draw }, k) => {
+    const [w, h] = tileMeters(style, kind);
+    const painter = new Painter(w, h);
+    draw(painter);
+    packLayer(painter, STYLE_SPECS[style].grain, noise, map, detail, base + k);
   });
   const texture = (data: Uint8Array, srgb: boolean) => {
     const t = new DataArrayTexture(data, TILE_SIZE, TILE_SIZE, layers);
@@ -53,17 +65,25 @@ const recesses = FACADE_STYLES.map((s) => STYLE_SPECS[s].recess.toFixed(2)).join
 /**
  * The facade material. Each wall vertex carries:
  *   facade  = (u in bays from the wall run's right end, meters above the ground
- *              (negative on roofs), seed of the wall run, style + 8 * bays)
+ *              (negative on roofs), seed of the wall run, style + 8 * iron + 16 * bays,
+ *              where iron marks limestone buildings with wrought-iron balconies and
+ *              style 6 is the iron railing itself, standing out of the wall)
  *   facade2 = (ground-floor height, storey height, where the top band starts, wall top)
  *   tint    = the building's wall (or roof) color, linear
  * The fragment shader works out which tile (ground floor, storey, top band) and
  * which variant covers each point, samples it from the arrays with explicit
  * gradients (so tile edges don't show mipmap seams), and lights windows at night.
  */
-export function createFacadeMaterial(): MeshStandardMaterial {
-  const { map, detail } = buildAtlas();
+let atlas: ReturnType<typeof buildAtlas> | null = null;
+
+/**
+ * The facade material; `rail` makes the iron railings' variant, which cuts the railing out of
+ * its tile. Only that one discards, so the walls keep the GPU's early depth test.
+ */
+export function createFacadeMaterial(rail = false): MeshStandardMaterial {
+  const { map, detail } = (atlas ??= buildAtlas());
   const material = new MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
-  patchMaterial(material, 'facades', (shader) => {
+  patchMaterial(material, rail ? 'facades-rail' : 'facades', (shader) => {
     shader.uniforms.facadeMap = { value: map };
     shader.uniforms.facadeDetail = { value: detail };
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -99,6 +119,8 @@ vTint = tint;
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
+${FACADE_EXTRA ? '#define FACADE_EXTRA' : ''}
+${rail ? '#define FACADE_RAIL' : ''}
 uniform highp sampler2DArray facadeMap;
 uniform highp sampler2DArray facadeDetail;
 uniform float cityLights;
@@ -128,7 +150,7 @@ float iHash( float seed, float a, float b ) {
 	return float( h >> 8u ) / 16777216.0;
 }
 // Which upper-storey tile: 0-2 are variants, 6 is a blank wall.
-float facadeUpper( float style, float seed, float fl, float col, float bays ) {
+float facadeUpper( float style, float seed, float fl, float col, float bays, float iron ) {
 	float mirrored = min( col, bays - 1.0 - col ); // facades are symmetric
 	float perFloor = fHash( vec3( seed * 91.0, fl, 1.0 ) );
 	float perColumn = iHash( seed, mirrored, 2.0 );
@@ -140,7 +162,12 @@ float facadeUpper( float style, float seed, float fl, float col, float bays ) {
 		return perFloor < 0.5 ? 0.0 : 1.0;
 	}
 	if ( style < 1.5 ) { // limestone: one window type per storey, balconies in symmetric columns
-		if ( perColumn < 0.3 && fl < 2.5 && bays > 2.0 && col > 0.0 && col < bays - 1.0 ) return 2.0;
+		if ( perColumn < 0.3 && fl < 2.5 && bays > 2.0 && col > 0.0 && col < bays - 1.0 ) return iron > 0.5 ? 8.0 : 2.0;
+		#ifdef FACADE_EXTRA
+		// French windows behind a low iron rail (symmetric too), and whole storeys of pediments.
+		if ( iHash( seed, fl * 256.0 + mirrored, 12.0 ) < 0.15 ) return 11.0;
+		if ( perFloor > 0.78 ) return 10.0;
+		#endif
 		return perFloor < 0.55 ? 0.0 : 1.0;
 	}
 	if ( style < 2.5 ) { // Soviet: window columns and balcony columns, glazed in or not
@@ -158,10 +185,15 @@ float fNoise( vec2 p ) {
 	return mix( mix( fHash( vec3( i, 7.0 ) ), fHash( vec3( i + vec2( 1.0, 0.0 ), 7.0 ) ), f.x ),
 		mix( fHash( vec3( i + vec2( 0.0, 1.0 ), 7.0 ) ), fHash( vec3( i + vec2( 1.0, 1.0 ), 7.0 ) ), f.x ), f.y );
 }
-// Ground-floor variant 0 or 1 (shopfront or door).
+// Ground-floor variant: 0 or 1 (shopfront or door); on computers also 9 (a limestone
+// building's rectangular shopfront) and 10 (a Soviet ground-floor flat behind grilles).
 float facadeGround( float style, float seed, float col ) {
-	float r = fHash( vec3( seed * 71.0, col, 5.0 ) );
+	float r = iHash( seed, col, 5.0 ); // exact, so the shop signs (facadeProps.ts) land on the shopfronts
 	if ( style < 0.5 ) return r < 0.5 ? 0.0 : 1.0;
+	#ifdef FACADE_EXTRA
+	if ( style < 1.5 ) return r < 0.45 ? 0.0 : r < 0.78 ? 9.0 : 1.0;
+	if ( style < 2.5 ) return r < 0.42 ? 0.0 : r < 0.6 ? 10.0 : 1.0;
+	#endif
 	if ( style < 1.5 ) return r < 0.78 ? 0.0 : 1.0;
 	if ( style < 2.5 ) return r < 0.6 ? 0.0 : 1.0;
 	return r < 0.75 ? 0.0 : 1.0;
@@ -172,12 +204,24 @@ float facadeGround( float style, float seed, float col ) {
         /* glsl */ `#include <map_fragment>
 float fStyleCode = floor( vFacade.w + 0.5 );
 float fStyle = mod( fStyleCode, 8.0 );
-float fBays = floor( fStyleCode / 8.0 );
+float fIron = mod( floor( fStyleCode / 8.0 ), 2.0 );
+float fBays = floor( fStyleCode / 16.0 );
+float fRail = fStyle > 5.5 ? 1.0 : 0.0; // a limestone balcony's wrought-iron railing
+if ( fRail > 0.5 ) fStyle = 1.0;
 vec2 fdU = vec2( dFdx( vFacade.x ), dFdy( vFacade.x ) );
 vec2 fdV = vec2( dFdx( vFacade.y ), dFdy( vFacade.y ) );
 vec2 fdRx = dFdx( vRoofUV ) / ${ROOF_TILE.toFixed(1)};
 vec2 fdRy = dFdy( vRoofUV ) / ${ROOF_TILE.toFixed(1)};
 float fRoof = vFacade.y < -0.5 ? 1.0 : 0.0;
+// Hipped roofs' slopes and tops (v = -2): sheet metal, seamed down the slope (u along the eaves).
+float fPitched = vFacade.y < -1.5 ? 1.0 : 0.0;
+float fRibTilt = 0.0;
+float fMetalRough = 0.55;
+float fMetal = 0.0;
+// How the view position changes across the screen (derivatives outside any branch): on the
+// hipped roofs, this gives which way u runs, and the ribs lean the normal along it.
+vec3 fdPx = dFdx( - vViewPosition );
+vec3 fdPy = dFdy( - vViewPosition );
 float fCol = floor( vFacade.x );
 float fFloor = -3.0;
 float fZone = 1.0;
@@ -208,16 +252,30 @@ if ( fRoof > 0.5 ) {
 		float f = ( v - vFacade2.x ) / fZone;
 		fFloor = floor( f );
 		lv = fract( f );
-		fLayer = facadeUpper( fStyle, vFacade.z, fFloor, fCol, fBays );
+		fLayer = facadeUpper( fStyle, vFacade.z, fFloor, fCol, fBays, fIron );
+		#ifdef FACADE_EXTRA
+		if ( fRail > 0.5 ) fLayer = 9.0;
+		#endif
 	}
 	if ( fBays < 0.5 && fFloor > -2.0 ) fLayer = 6.0;
 	fUV = vec2( fract( vFacade.x ), lv );
 	fGx = vec2( fdU.x, fdV.x / fZone );
 	fGy = vec2( fdU.y, fdV.y / fZone );
 }
-fLayer += fStyle * ${LAYERS_PER_STYLE.toFixed(1)};
+// The tile within its style: 0-2 upper variants, 3-4 ground, 5 top, 6 blank, 7 roof; 8 and up
+// are the extra tiles after all the styles' own (computers only).
+float fKind = fLayer;
+fLayer = fKind < 7.5 ? fLayer + fStyle * ${LAYERS_PER_STYLE.toFixed(1)} : fLayer + ${(FACADE_STYLES.length * LAYERS_PER_STYLE - 8).toFixed(1)};
 vec4 fAlb = textureGrad( facadeMap, vec3( fUV, fLayer ), fGx, fGy );
 vec4 fDet = textureGrad( facadeDetail, vec3( fUV, fLayer ), fGx, fGy );
+// The railing is cut out of its tile where there's no iron (the tile's "empty" takes the wall's
+// tint); far off, where bars blend into the background, a screen-space dither keeps its share.
+#ifdef FACADE_RAIL
+{
+	float dither = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+	if ( fDet.b > 0.02 + 0.96 * dither ) discard;
+}
+#endif
 // Windows sit back in the wall. Through the opening (the glass at the wall face) the view ray
 // carries on to the glass, set back by the style's recess, and meets the reveal where it
 // leaves the opening first; the sun, followed back out from there, is blocked by the head
@@ -258,9 +316,41 @@ float fGlass = fAlb.a * ( 1.0 - fRoof );
 float fWin = fHash( vec3( fCol, fFloor, vFacade.z * 97.0 ) );
 vec3 fColor = fAlb.rgb * mix( vec3( 1.0 ), vTint, fDet.b );
 float fCurtainWall = fStyle > 2.5 && fStyle < 3.5 ? 1.0 : 0.0;
+vec3 fGlassTint = vec3( 0.2, 0.24, 0.28 );
+// Every flat in Baku has replaced its own windows: on one facade the frames come in white PVC,
+// brown and dark-stained wood and silver aluminum, and each glazed-in loggia has its own
+// cladding, frames and tinted glass. Picked per window (the 3D loggias show the same).
+if ( fRoof < 0.5 && fFloor >= 0.0 && fStyle < 2.5 ) {
+	float pick = iHash( vFacade.z, fFloor * 256.0 + fCol, 7.0 );
+	float pick2 = fract( pick * 7.31 );
+	float bare = step( fDet.b, 0.1 ) * step( fAlb.a, 0.5 ); // painted parts that don't take the wall's color
+	vec3 white = vec3( 0.8, 0.79, 0.76 );
+	vec3 brown = vec3( 0.13, 0.065, 0.03 );
+	vec3 dark = vec3( 0.055, 0.035, 0.022 );
+	vec3 silver = vec3( 0.42, 0.44, 0.45 );
+	if ( fStyle > 1.5 && fKind > 0.5 && fKind < 1.5 ) {
+		// A glazed-in loggia: cladding to 1.05 m, a band of frames and glass to 2.65 m.
+		float y = fUV.y * ${STYLE_SPECS.soviet.floor.toFixed(2)};
+		float lum = dot( fAlb.rgb, vec3( 0.333 ) );
+		if ( bare > 0.5 && y < 1.05 && fDet.a > 0.62 ) {
+			vec3 clad = pick < 0.18 ? vec3( 0.69, 0.66, 0.56 ) : pick < 0.36 ? vec3( 0.78, 0.77, 0.74 ) : pick < 0.5 ? vec3( 0.6, 0.53, 0.4 ) : pick < 0.62 ? vec3( 0.38, 0.48, 0.56 ) : pick < 0.72 ? vec3( 0.21, 0.13, 0.08 ) : pick < 0.82 ? vec3( 0.44, 0.5, 0.37 ) : pick < 0.91 ? vec3( 0.34, 0.34, 0.33 ) : vec3( 0.71, 0.64, 0.48 );
+			fColor = clad * clamp( lum / 0.66, 0.6, 1.15 );
+		} else if ( bare > 0.5 && y > 1.05 && y < 2.65 && fDet.a < 0.47 ) {
+			fColor = pick2 < 0.3 ? silver : pick2 < 0.68 ? white : pick2 < 0.86 ? brown : dark;
+		}
+		fGlassTint = pick2 < 0.5 ? fGlassTint : pick2 < 0.66 ? vec3( 0.3, 0.22, 0.14 ) : pick2 < 0.8 ? vec3( 0.13, 0.21, 0.32 ) : pick2 < 0.9 ? vec3( 0.15, 0.24, 0.2 ) : vec3( 0.32, 0.33, 0.34 );
+	} else if ( bare > 0.5 && abs( fDet.a - 0.5 ) < 0.04 && ( fKind < 2.5 || fKind > 7.5 ) && fRail < 0.5 ) {
+		// Window frames.
+		float keep = fStyle < 0.5 ? 0.55 : 0.3;
+		if ( pick >= keep ) {
+			float q = ( pick - keep ) / ( 1.0 - keep );
+			fColor = fStyle < 0.5 ? ( q < 0.6 ? white : brown ) : q < 0.5 ? white : q < 0.72 ? brown : q < 0.86 ? dark : silver;
+		}
+	}
+}
 // Window glass reflects the sky: a light, partly metallic surface stands in for glass's strong
 // reflection at a glance. Each pane is tilted a hair differently, so reflections vary.
-if ( fCurtainWall < 0.5 ) fColor = mix( fColor, vec3( 0.2, 0.24, 0.28 ) * ( 0.85 + 0.3 * fract( fWin * 3.7 ) ), fGlass );
+if ( fCurtainWall < 0.5 ) fColor = mix( fColor, fGlassTint * ( 0.85 + 0.3 * fract( fWin * 3.7 ) ), fGlass );
 // Curtains drawn to the sides (or closed) behind some upper windows, with soft pleats.
 float fOpen = fract( fWin * 5.1 ) * 0.22;
 float fCurtain = fGlass * ( 1.0 - fCurtainWall ) * step( 0.5, fWin ) * ( fFloor >= 0.0 ? 1.0 : 0.0 ) * step( fOpen, abs( fUV.x - 0.5 ) );
@@ -283,6 +373,27 @@ if ( fRoof < 0.5 ) {
 	float splash = 1.0 - smoothstep( 0.0, 1.6, y );
 	float grime = ( 0.15 + 0.85 * fAge ) * ( 0.55 * streak + 0.35 * patches * patches ) + 0.4 * splash;
 	fColor *= mix( vec3( 1.0 ), vec3( 0.8, 0.78, 0.76 ), clamp( grime, 0.0, 1.0 ) * ( 1.0 - 0.75 * fGlass ) );
+} else if ( fPitched > 0.5 ) {
+	// Standing-seam sheet: a rib every half meter down the slope, sheets a couple of meters long
+	// lapped across them, each sheet weathered its own way, dust and run-off streaking down the
+	// slope, and on bare galvanized sheet the odd rusty patch. Ribs fade to their average far off.
+	float su = vFacade.x / 0.5;
+	float sw = max( abs( fdU.x ), abs( fdU.y ) ) / 0.5;
+	float ribNear = 1.0 - smoothstep( 0.15, 0.45, sw );
+	float t = fract( su + 0.5 ) - 0.5;
+	float rib = 1.0 - smoothstep( 0.03, 0.09, abs( t ) );
+	fRibTilt = clamp( t / 0.06, -1.0, 1.0 ) * rib * ribNear * 0.7;
+	float sheet = fHash( vec3( floor( su ), floor( vFacade.z / 2.4 + fHash( vec3( floor( su ), 3.0, fAge ) ) ), fAge * 61.0 ) );
+	float streak = fNoise( vec2( vFacade.x * 1.7, vFacade.z * 0.18 ) + fAge * 40.0 );
+	float dust = fNoise( vRoofUV * 0.12 + fAge * 50.0 );
+	float sat = max( max( vTint.r, vTint.g ), vTint.b ) - min( min( vTint.r, vTint.g ), vTint.b );
+	float bare = 1.0 - smoothstep( 0.03, 0.08, sat ); // galvanized rather than painted
+	fColor = vTint * ( 0.9 + 0.16 * sheet ) * ( 0.86 + 0.2 * streak ) * ( 0.9 + 0.14 * dust );
+	fColor *= 1.0 + 0.06 * rib * ribNear;
+	float rust = bare * smoothstep( 0.7, 0.85, fNoise( vRoofUV * 0.21 + fAge * 17.0 ) ) * smoothstep( 0.55, 0.9, sheet );
+	fColor = mix( fColor, vec3( 0.42, 0.27, 0.17 ), rust * 0.45 );
+	fMetalRough = mix( 0.62, 0.42, bare ) + 0.12 * dust + 0.2 * rust;
+	fMetal = mix( 0.08, 0.3, bare ) * ( 1.0 - rust );
 } else {
 	// Flat roofs: patched bitumen and dust, in broad blotches.
 	fColor *= 0.8 + 0.36 * fNoise( vRoofUV * 0.15 + fAge * 50.0 );
@@ -294,17 +405,23 @@ diffuseColor.rgb *= fColor;`,
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `#include <roughnessmap_fragment>
-roughnessFactor = fReveal > 0.5 ? 0.88 : mix( fDet.a, 0.8, fCurtain );`,
+roughnessFactor = fPitched > 0.5 ? fMetalRough : fReveal > 0.5 ? 0.88 : mix( fDet.a, 0.8, fCurtain );`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
         /* glsl */ `#include <metalnessmap_fragment>
-metalnessFactor = fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.5 );`,
+metalnessFactor = fPitched > 0.5 ? fMetal : fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.5 );`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
-{
+if ( fPitched > 0.5 ) {
+	vec3 Ng = normalize( vNormal );
+	vec3 c2 = cross( fdPy, Ng );
+	vec3 c1 = cross( Ng, fdPx );
+	vec3 fTu = normalize( ( c2 * fdU.x + c1 * fdU.y ) * sign( dot( fdPx, c2 ) ) + 1e-9 );
+	normal = normalize( normal + fTu * fRibTilt );
+} else {
 	vec2 nxy = fDet.rg * 2.0 - 1.0;
 	vec3 tsn = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
 	normal = normalize( normalize( vFT ) * tsn.x + normalize( vFB ) * tsn.y + normal * tsn.z );

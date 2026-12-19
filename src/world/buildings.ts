@@ -1,6 +1,8 @@
 import { BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, ShapeUtils, Vector2, type Camera } from 'three';
 import { FACADE_STYLES, type CityData, type FacadeStyle } from '../data/cityData';
-import { createFacadeMaterial } from './facades/material';
+import { QUALITY } from '../render/quality';
+import { FacadeProps, updateFacadeProps } from './facadeProps';
+import { createFacadeMaterial, FACADE_EXTRA } from './facades/material';
 import { STYLE_SPECS, type StyleSpec } from './facades/styles';
 import { RooftopClutter } from './rooftops';
 import type { Terrain } from './terrain';
@@ -55,12 +57,202 @@ function pick<T>(list: T[], id: number, salt: number): T {
 }
 
 /** Wall and roof colors for one building: a palette color with a little brightness jitter. */
-function colors(spec: StyleSpec, id: number): { wall: Color; roof: Color } {
+function colors(spec: StyleSpec, id: number, hipped: boolean): { wall: Color; roof: Color } {
   const jitter = 0.95 + ((hash(id * 13) % 1000) / 1000) * 0.1;
   return {
     wall: new Color(pick(spec.walls, id, 1)).multiplyScalar(jitter),
-    roof: new Color(pick(spec.roofs, id, 2)),
+    roof: new Color(pick(hipped ? spec.metalRoofs : spec.roofs, id, 2)),
   };
+}
+
+/**
+ * Whether a building gets a hipped metal roof rather than a flat one: most of the
+ * oil-boom mansions (galvanized or painted sheet over a low hip, as Baku's center
+ * looks from above), many low Soviet blocks, and some new residential blocks.
+ */
+function hippedRoof(style: FacadeStyle, id: number, above: number, floating: boolean): boolean {
+  if (floating || above < 5) return false;
+  const r = (hash(id * 17 + 5) % 1000) / 1000;
+  if (style === 'classic') return r < 0.72;
+  if (style === 'soviet') return above < 17 && r < 0.3;
+  if (style === 'modern') return above < 40 && r < 0.15;
+  return false;
+}
+
+/**
+ * Rings offset into the building by d (outer rings shrink, courtyards grow), or
+ * null if d is more than the footprint allows: an edge folds back on itself or
+ * two edges cross.
+ */
+function insetRings(rings: Float64Array[], d: number): Float64Array[] | null {
+  const out: Float64Array[] = [];
+  for (const r of rings) {
+    const n = r.length / 2;
+    const normals: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const dx = r[j * 2] - r[i * 2];
+      const dz = r[j * 2 + 1] - r[i * 2 + 1];
+      const len = Math.hypot(dx, dz);
+      normals.push(len > 1e-6 ? [dz / len, -dx / len] : [0, 0]);
+    }
+    const q = new Float64Array(r.length);
+    for (let i = 0; i < n; i++) {
+      let na = normals[(i - 1 + n) % n];
+      let nb = normals[i];
+      if (na[0] === 0 && na[1] === 0) na = nb;
+      if (nb[0] === 0 && nb[1] === 0) nb = na;
+      let mx = na[0] + nb[0];
+      let mz = na[1] + nb[1];
+      const ml = Math.hypot(mx, mz);
+      if (ml < 1e-6) return null; // a spike folding straight back
+      mx /= ml;
+      mz /= ml;
+      const cos = mx * nb[0] + mz * nb[1];
+      if (cos < 0.25) return null; // too sharp a corner to inset cleanly
+      q[i * 2] = r[i * 2] - (mx / cos) * d;
+      q[i * 2 + 1] = r[i * 2 + 1] - (mz / cos) * d;
+    }
+    // Every edge keeps its direction (a shorter edge that flips has collapsed).
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ox = r[j * 2] - r[i * 2];
+      const oz = r[j * 2 + 1] - r[i * 2 + 1];
+      const nx = q[j * 2] - q[i * 2];
+      const nz = q[j * 2 + 1] - q[i * 2 + 1];
+      if (ox * nx + oz * nz < 0.05 * (ox * ox + oz * oz)) return null;
+    }
+    out.push(q);
+  }
+  // No two edges of the inset rings cross.
+  const segs: number[][] = [];
+  for (const q of out) {
+    const n = q.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      segs.push([q[i * 2], q[i * 2 + 1], q[j * 2], q[j * 2 + 1]]);
+    }
+  }
+  const cross = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number) => (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+  for (let a = 0; a < segs.length; a++) {
+    const [x1, z1, x2, z2] = segs[a];
+    for (let b = a + 1; b < segs.length; b++) {
+      const [x3, z3, x4, z4] = segs[b];
+      // Neighbours share an end: skip.
+      if ((x2 === x3 && z2 === z3) || (x1 === x4 && z1 === z4)) continue;
+      const d1 = cross(x3, z3, x4, z4, x1, z1);
+      const d2 = cross(x3, z3, x4, z4, x2, z2);
+      const d3 = cross(x1, z1, x2, z2, x3, z3);
+      const d4 = cross(x1, z1, x2, z2, x4, z4);
+      if (d1 * d2 < 0 && d3 * d4 < 0) return null;
+    }
+  }
+  return out;
+}
+
+const HIP_PITCH = Math.tan((24 * Math.PI) / 180); // rise per meter in from the eaves
+const HIP_INSET = 6.5; // meters: deeper buildings get a flat top between the slopes
+
+/**
+ * A hipped roof: slopes rise from every wall (and every courtyard wall) to a
+ * ridge or a flat top, as far in as the footprint allows. Its faces carry
+ * (meters along the eaves, -2, meters up the slope, style) so the shader lays
+ * standing seams down the slopes. Returns false where the footprint is too
+ * tangled or narrow for one (the building keeps a flat roof).
+ */
+/** Where a hipped roof's slopes run: from the walls (eaves) in by `depth` and up by `rise` to the inset rings. */
+export interface Hip {
+  eaves: number;
+  rise: number;
+  depth: number;
+  top: Float64Array[];
+}
+
+function addHippedRoof(out: GeometryBuilder, rings: Float64Array[], eaves: number, styleIndex: number, layout: readonly number[], color: Color): Hip | null {
+  let lo = 0;
+  let hi = HIP_INSET;
+  let best = insetRings(rings, hi);
+  if (best) lo = hi;
+  else {
+    for (let k = 0; k < 9; k++) {
+      const mid = (lo + hi) / 2;
+      const q = insetRings(rings, mid);
+      if (q) {
+        lo = mid;
+        best = q;
+      } else hi = mid;
+    }
+  }
+  if (!best || lo < 1.2) return null;
+  // Stop a little short of where the slopes would meet, leaving a narrow ridge.
+  const d = lo < HIP_INSET ? lo * 0.94 : lo;
+  const top = lo < HIP_INSET ? insetRings(rings, d) : best;
+  if (!top) return null;
+  const rise = d * HIP_PITCH;
+  const slope = Math.hypot(d, rise);
+  rings.forEach((r, ri) => {
+    const q = top[ri];
+    const n = r.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = r[i * 2];
+      const az = r[i * 2 + 1];
+      const bx = r[j * 2];
+      const bz = r[j * 2 + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 1e-6) continue;
+      const ux = (bx - ax) / len;
+      const uz = (bz - az) / len;
+      const ox = uz; // outward, along the ground
+      const oz = -ux;
+      const nrm = [(ox * rise) / slope, d / slope, (oz * rise) / slope];
+      const along = (x: number, z: number) => (x - ax) * ux + (z - az) * uz;
+      const p = [
+        [ax, eaves, az],
+        [bx, eaves, bz],
+        [q[j * 2], eaves + rise, q[j * 2 + 1]],
+        [q[i * 2], eaves + rise, q[i * 2 + 1]],
+      ];
+      const f = [
+        [0, -2, 0, styleIndex],
+        [len, -2, 0, styleIndex],
+        [along(q[j * 2], q[j * 2 + 1]), -2, slope, styleIndex],
+        [along(q[i * 2], q[i * 2 + 1]), -2, slope, styleIndex],
+      ];
+      quad(out, p, f, nrm, layout, color);
+    }
+  });
+  // The flat top (or ridge strip), seamed along the building's longest wall.
+  const outer = rings[0];
+  let mx = 1;
+  let mz = 0;
+  let longest = 0;
+  for (let i = 0; i < outer.length / 2; i++) {
+    const j = (i + 1) % (outer.length / 2);
+    const dx = outer[j * 2] - outer[i * 2];
+    const dz = outer[j * 2 + 1] - outer[i * 2 + 1];
+    const l = Math.hypot(dx, dz);
+    if (l > longest) [longest, mx, mz] = [l, dx / l, dz / l];
+  }
+  const contour: Vector2[] = [];
+  const holes: Vector2[][] = [];
+  top.forEach((q, k) => {
+    const pts: Vector2[] = [];
+    for (let i = 0; i < q.length; i += 2) pts.push(new Vector2(q[i], q[i + 1]));
+    if (k === 0) contour.push(...pts);
+    else holes.push(pts);
+  });
+  const all = contour.concat(...holes);
+  const up = [0, 1, 0];
+  const y = eaves + rise;
+  for (const [a, b, c] of ShapeUtils.triangulateShape(contour, holes)) {
+    const pa = all[a];
+    let pb = all[b];
+    let pc = all[c];
+    if ((pb.y - pa.y) * (pc.x - pa.x) - (pb.x - pa.x) * (pc.y - pa.y) < 0) [pb, pc] = [pc, pb];
+    for (const pt of [pa, pb, pc]) out.vertex(pt.x, y, pt.y, up, [pt.x * mx + pt.y * mz, -2, slope + 0.5, styleIndex], layout, color);
+  }
+  return { eaves, rise, depth: d, top };
 }
 
 /** Storey layout above the ground: ground floor, storey height, start of the top band, wall top. */
@@ -264,6 +456,34 @@ function projects(style: FacadeStyle, seed: number, fl: number, col: number, bay
 }
 
 /**
+ * What the facade paints on a storey for the facade clutter: 0 a window, 1 or 2 a balcony,
+ * -1 a blank wall or (on computers) a limestone French window behind a low iron rail.
+ */
+function storeyKind(style: FacadeStyle, seed: number, fl: number, col: number, bays: number): number {
+  if (style === 'oldcity' && iHash(seed, fl * 256 + col, 3) < 0.3) return -1;
+  const kind = projects(style, seed, fl, col, bays);
+  if (FACADE_EXTRA && style === 'classic' && !kind && iHash(seed, fl * 256 + Math.min(col, bays - 1 - col), 12) < 0.15) return -1;
+  return kind;
+}
+
+/**
+ * The shader's facadeGround: which ground-floor tile a bay gets (0 a shopfront, 1 a door; on
+ * computers 2 a limestone building's rectangular shopfront, 3 a Soviet flat behind grilles).
+ */
+function groundVariant(style: FacadeStyle, seed: number, col: number): number {
+  const r = iHash(seed, col, 5);
+  if (FACADE_EXTRA && style === 'classic') return r < 0.45 ? 0 : r < 0.78 ? 2 : 1;
+  if (FACADE_EXTRA && style === 'soviet') return r < 0.42 ? 0 : r < 0.6 ? 3 : 1;
+  const share = style === 'oldcity' ? 0.5 : style === 'classic' ? 0.78 : style === 'soviet' ? 0.6 : 0.75;
+  return r < share ? 0 : 1;
+}
+
+/** Limestone buildings with wrought-iron balconies instead of stone balustrades (computers only). */
+function ironBalconies(style: FacadeStyle, id: number): boolean {
+  return FACADE_EXTRA && style === 'classic' && hash(id * 13 + 5) % 100 < 55;
+}
+
+/**
  * Where a tile paints something that stands out of the wall, as fractions of
  * the tile: its sides (x), and heights (y, in tile meters) of its parts.
  */
@@ -306,6 +526,7 @@ function addProjection(
   layout: readonly number[],
   color: Color,
   stack = 1,
+  rail: GeometryBuilder | null = null,
 ): void {
   const spec = STYLE_SPECS[style];
   const P = PROJECTIONS[style];
@@ -340,7 +561,33 @@ function addProjection(
   const uPost0 = col + P.x1 - P.post;
   const uPost1 = col + P.x0 + P.post;
 
-  if (style === 'classic') {
+  if (style === 'classic' && rail) {
+    // A wrought-iron balcony: the stone slab, and the railing, front and returns, as thin
+    // see-through panels (both faces) showing the railing tile (code style 6).
+    const y0 = base + 0.2 * k;
+    const yS = base + 0.38 * k;
+    const yR = base + 1.32 * k;
+    level(s0, s1, 0, D, y0, y0 + 0.05 * k, down);
+    front(s0, s1, D, y0, yS, outward);
+    side(s0, D, y0, yS, uPost0, left);
+    side(s1, D, y0, yS, uPost1, right);
+    level(s0, s1, 0, D, yS, yS - 0.05 * k, up);
+    const railCode = 6 + (run.code - (run.code % 8));
+    const ra = (u: number, v: number) => [u, v, run.seed, railCode];
+    const e = 0.02;
+    const d = D - 0.04;
+    const r = (p: number[][], f: number[][], n: number[]) => quad(rail, p, f, n, layout, color);
+    const ua = col + P.x1;
+    const ub = col + P.x0;
+    const du = d / run.unit;
+    for (const n of [outward, inward]) {
+      const outside = n === outward;
+      r([pt(s0 + e, d, yS), pt(s1 - e, d, yS), pt(s1 - e, d, yR), pt(s0 + e, d, yR)], [ra(ua, yS), ra(ub, yS), ra(ub, yR), ra(ua, yR)], n);
+      // The returns to the wall show the railing's ends, running in from its corners.
+      r([pt(s0 + e, 0, yS), pt(s0 + e, d, yS), pt(s0 + e, d, yR), pt(s0 + e, 0, yR)], [ra(ua - du, yS), ra(ua, yS), ra(ua, yR), ra(ua - du, yR)], outside ? left : right);
+      r([pt(s1 - e, 0, yS), pt(s1 - e, d, yS), pt(s1 - e, d, yR), pt(s1 - e, 0, yR)], [ra(ub + du, yS), ra(ub, yS), ra(ub, yR), ra(ub + du, yR)], outside ? right : left);
+    }
+  } else if (style === 'classic') {
     const y0 = base + 0.2 * k;
     const yS = base + 0.38 * k;
     const yR = base + 1.32 * k;
@@ -411,6 +658,11 @@ function addProjection(
 function addBuilding(
   out: GeometryBuilder,
   detail: GeometryBuilder,
+  rail: GeometryBuilder,
+  props: FacadeProps,
+  rooftops: RooftopClutter,
+  covered: (x: number, z: number, self: number) => number,
+  key: string,
   rings: Float64Array[],
   height: number,
   minHeight: number,
@@ -421,11 +673,18 @@ function addBuilding(
 ): number {
   const spec = STYLE_SPECS[style];
   const styleIndex = FACADE_STYLES.indexOf(style);
-  const { wall: wallColor, roof: roofColor } = colors(spec, id);
   const above = height - ground;
   const layout = storeys(spec, above);
-  // A parapet hides the roof, except on small or floating structures.
-  const parapet = !floating && above > 4 ? Math.min(spec.parapet, above * 0.2) : 0;
+  // A hipped roof starts at the top of the walls; otherwise a parapet hides the flat roof,
+  // except on small or floating structures.
+  let hipped = hippedRoof(style, id, above, floating);
+  const hipColors = hipped ? colors(spec, id, true) : null;
+  const hip = hipped && hipColors ? addHippedRoof(out, rings, height, styleIndex, layout, hipColors.roof) : null;
+  if (hip && hipColors) rooftops.addHipped(rings, hip, style, id, hipColors.roof);
+  else hipped = false;
+  const { wall: wallColor, roof: roofColor } = hipped && hipColors ? hipColors : colors(spec, id, false);
+  const parapet = !hipped && !floating && above > 4 ? Math.min(spec.parapet, above * 0.2) : 0;
+  const iron = ironBalconies(style, id);
   const roofY = height - parapet;
 
   // Walls. Outer rings are counterclockwise in x/z and holes clockwise, so (dz, -dx) points outward.
@@ -443,7 +702,7 @@ function addBuilding(
       const bays = total >= spec.bay * 0.6 ? Math.max(Math.round(total / spec.bay), 1) : 0;
       const unit = bays ? total / bays : spec.bay;
       const seed = (hash(id * 31 + runIndex++) % 9973) / 9973;
-      const code = styleIndex + 8 * bays;
+      const code = styleIndex + 8 * (iron ? 1 : 0) + 16 * bays;
       let s = 0;
       run.forEach((i, k) => {
         seeds[ri][i] = seed;
@@ -505,9 +764,33 @@ function addBuilding(
             // Soviet glazed-in loggias stacked one above another become one box.
             let stack = 1;
             if (style === 'soviet' && variant === 1) while (fl + stack < top && projects(style, seed, fl + stack, col, bays) === 1) stack++;
-            addProjection(detail, style, variant, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor, stack);
+            addProjection(detail, style, variant, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor, stack, iron ? rail : null);
             fl += stack - 1;
           }
+        }
+      }
+      // Air conditioners, dishes, signs and awnings, on bays that lie on one straight edge.
+      if (props.enabled && bays > 0 && !floating && above > 2.5) {
+        for (let col = 0; col < bays; col++) {
+          const sa = total - (col + 0.95) * unit;
+          const sb = total - (col + 0.05) * unit;
+          let cum = 0;
+          let k = 0;
+          while (k < run.length && cum + lengths[k] < sb - 0.05) cum += lengths[k++];
+          if (k === run.length || sa < cum - 0.05) continue;
+          const i = run[k];
+          const j = (i + 1) % n;
+          const len = lengths[k];
+          if (len < 1) continue;
+          const ux = (r[j * 2] - r[i * 2]) / len;
+          const uz = (r[j * 2 + 1] - r[i * 2 + 1]) / len;
+          const sc = total - (col + 0.5) * unit - cum;
+          const x = r[i * 2] + ux * sc;
+          const z = r[i * 2 + 1] + uz * sc;
+          const frame = { x, z, ground, ux, uz, sx: unit / spec.bay, ky: layout[1] / spec.floor, kg: layout[0] / spec.ground };
+          // Up to where a building next door covers this wall. Courtyards (holes) get no shops.
+          const clear = covered(x + uz * 0.6, z - ux * 0.6, id) - ground;
+          props.bay(key, style, frame, layout, floors, (fl) => storeyKind(style, seed, fl, col, bays), ri === 0 ? groundVariant(style, seed, col) : -1, seed + col * 0.013, clear);
         }
       }
     }
@@ -518,6 +801,7 @@ function addBuilding(
     if (profiles.length) addLedges(out, rings, profiles, ground, layout, seeds, styleIndex, spec, wallColor);
   }
 
+  if (hipped) return Number.NaN;
   // Flat roof (and a floor if the building floats, like a canopy).
   const contour: Vector2[] = [];
   const holes: Vector2[][] = [];
@@ -555,12 +839,50 @@ const DETAIL_RANGE = 350; // meters from the camera to a tile's edge; beyond, th
 
 /** Shows the buildings' projecting parts on tiles near the camera only (far off they'd be a pixel deep). */
 export function updateBuildingDetail(camera: Camera, altitude: number): void {
+  updateFacadeProps(camera, altitude);
   const { x, z } = camera.position;
   const above = Math.max(altitude - 30, 0);
   for (const t of detailTiles) {
     const dx = Math.max(Math.abs(x - t.cx) - TILE / 2, 0);
     const dz = Math.max(Math.abs(z - t.cz) - TILE / 2, 0);
     t.mesh.visible = Math.hypot(dx, dz, above) < DETAIL_RANGE;
+  }
+}
+
+/** Building footprints on a grid, to tell where a wall is hidden by the building next door. */
+class Neighbours {
+  private readonly cells = new Map<string, { id: number; ring: Float64Array; top: number }[]>();
+  private static readonly CELL = 40;
+
+  add(id: number, ring: Float64Array, top: number, minX: number, minZ: number, maxX: number, maxZ: number): void {
+    const C = Neighbours.CELL;
+    for (let gx = Math.floor(minX / C); gx <= Math.floor(maxX / C); gx++) {
+      for (let gz = Math.floor(minZ / C); gz <= Math.floor(maxZ / C); gz++) {
+        const key = `${gx},${gz}`;
+        let list = this.cells.get(key);
+        if (!list) this.cells.set(key, (list = []));
+        list.push({ id, ring, top });
+      }
+    }
+  }
+
+  /** The top (world y) of the tallest other building standing over (x, z), or -Infinity. */
+  cover(x: number, z: number, self: number): number {
+    const C = Neighbours.CELL;
+    let top = -Infinity;
+    for (const b of this.cells.get(`${Math.floor(x / C)},${Math.floor(z / C)}`) ?? []) {
+      if (b.id === self || b.top <= top) continue;
+      const r = b.ring;
+      const n = r.length / 2;
+      let inside = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const zi = r[i * 2 + 1];
+        const zj = r[j * 2 + 1];
+        if (zi > z !== zj > z && x < ((r[j * 2] - r[i * 2]) * (z - zi)) / (zj - zi) + r[i * 2]) inside = !inside;
+      }
+      if (inside) top = b.top;
+    }
+    return top;
   }
 }
 
@@ -571,12 +893,16 @@ export function createBuildings(
   skip: ReadonlySet<number> = new Set(),
 ): { group: Group; footprints: Footprint[] } {
   const s = 1 / data.precision;
-  const tiles = new Map<string, { main: GeometryBuilder; detail: GeometryBuilder }>();
+  const tiles = new Map<string, { main: GeometryBuilder; detail: GeometryBuilder; rail: GeometryBuilder }>();
   const footprints: Footprint[] = [];
   const rooftops = new RooftopClutter();
+  // Phones keep the lighter city: no facade clutter.
+  const props = new FacadeProps(!QUALITY.low);
 
-  for (const [id, h, mh, , polygon, styleIndex] of data.buildings) {
-    if (skip.has(id)) continue;
+  // Every footprint first (the skipped ones too: landmarks and the district stand there), so
+  // signs and awnings stay off walls the building next door covers.
+  const neighbours = new Neighbours();
+  const all = data.buildings.map(([id, h, mh, , polygon]) => {
     const rings = polygon.map((r) => Float64Array.from(r, (v) => v * s));
     const outer = rings[0];
     let minX = Infinity;
@@ -589,23 +915,31 @@ export function createBuildings(
       minZ = Math.min(minZ, outer[i + 1]);
       maxZ = Math.max(maxZ, outer[i + 1]);
     }
-
-    const key = `${Math.floor((minX + maxX) / 2 / TILE)},${Math.floor((minZ + maxZ) / 2 / TILE)}`;
-    let tile = tiles.get(key);
-    if (!tile) tiles.set(key, (tile = { main: new GeometryBuilder(), detail: new GeometryBuilder() }));
     // Heights are above the ground, measured from its lowest point under the footprint.
     const base = terrain.minHeightUnder(outer) - SINK;
+    if (mh * s < GROUND_CONTACT) neighbours.add(id, outer, base + h * s, minX, minZ, maxX, maxZ);
+    return { rings, minX, minZ, maxX, maxZ, base };
+  });
+  const covered = (x: number, z: number, self: number) => neighbours.cover(x, z, self);
+
+  data.buildings.forEach(([id, h, mh, , , styleIndex], index) => {
+    if (skip.has(id)) return;
+    const { rings, minX, minZ, maxX, maxZ, base } = all[index];
+    const key = `${Math.floor((minX + maxX) / 2 / TILE)},${Math.floor((minZ + maxZ) / 2 / TILE)}`;
+    let tile = tiles.get(key);
+    if (!tile) tiles.set(key, (tile = { main: new GeometryBuilder(), detail: new GeometryBuilder(), rail: new GeometryBuilder() }));
     const style = FACADE_STYLES[styleIndex] ?? 'classic';
-    const roofY = addBuilding(tile.main, tile.detail, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
+    const roofY = addBuilding(tile.main, tile.detail, tile.rail, props, rooftops, covered, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
     if (!Number.isNaN(roofY)) rooftops.add(rings, roofY, h * s - SINK, style, id);
 
     if (mh * s < GROUND_CONTACT) footprints.push({ rings, minX, minZ, maxX, maxZ });
-  }
+  });
 
   const material = createFacadeMaterial();
+  let railMaterial: ReturnType<typeof createFacadeMaterial> | undefined;
   const group = new Group();
   group.name = 'buildings';
-  for (const [key, { main, detail }] of tiles) {
+  for (const [key, { main, detail, rail }] of tiles) {
     const mesh = new Mesh(main.build(), material);
     mesh.name = `buildings-${key}`;
     mesh.castShadow = true;
@@ -620,7 +954,15 @@ export function createBuildings(
     group.add(near);
     const [gx, gz] = key.split(',').map(Number);
     detailTiles.push({ mesh: near, cx: (gx + 0.5) * TILE, cz: (gz + 0.5) * TILE });
+    if (!rail.positions.length) continue;
+    // The iron railings: cut out in the shader, so they cast no (solid) shadow.
+    const railing = new Mesh(rail.build(), (railMaterial ??= createFacadeMaterial(true)));
+    railing.name = `buildings-rail-${key}`;
+    railing.receiveShadow = true;
+    railing.renderOrder = -1;
+    group.add(railing);
+    detailTiles.push({ mesh: railing, cx: (gx + 0.5) * TILE, cz: (gz + 0.5) * TILE });
   }
-  group.add(rooftops.build());
+  group.add(rooftops.build(), props.build());
   return { group, footprints };
 }

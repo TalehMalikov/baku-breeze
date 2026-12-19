@@ -576,11 +576,11 @@ export function createFunicular(terrain: Terrain, limestone: Material): Funicula
     vaultEnd(UPPER_STATION, H + WALL, base(UPPER_STATION), 2.9, base(UPPER_STATION), 1, [2.0, railAt(UPPER_STATION) + 4.1]);
   }
 
-  const stationGlass = { tint: 0x8fbfc4, pane: [1.9, 1.9] as [number, number], mullion: 0.03, frame: [0.86, 0.88, 0.9] as [number, number, number], night: 0.34, nightFade: 7, nightColor: [0.86, 0.72, 1.0] as [number, number, number] };
+  const stationGlass = { tint: 0x8fbfc4, pane: [1.9, 1.9] as [number, number], mullion: 0.022, frame: [0.86, 0.88, 0.9] as [number, number, number], night: 0.24, nightFade: 7, nightColor: [0.86, 0.72, 1.0] as [number, number, number] };
   const meshes: [MeshBuilder, Material, string, boolean][] = [
     [walls, limestone, 'funicular-walls', true],
     [walk, stoneMaterial('paving', { tint: 0xf4ead8 }), 'funicular-stairs', true],
-    [bed, stoneMaterial('granite', { tint: 0x8c8782, roughness: 0.8 }), 'funicular-bed', true],
+    [bed, stoneMaterial('paving', { tint: 0x9a958f, roughness: 0.9 }), 'funicular-bed', true],
     [rails, steelMaterial(0x6d6a66), 'funicular-rails', false],
     [dark, new MeshStandardMaterial({ color: 0x0b0a09, roughness: 1, metalness: 0 }), 'funicular-tunnels', false],
     [glass, paneGlass({ ...stationGlass, diagrid: true }), 'funicular-glass', false],

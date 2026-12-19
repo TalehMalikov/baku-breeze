@@ -1,13 +1,29 @@
-import { BufferGeometry, Color, ShapeUtils, Vector2, type Material, type Mesh, type Object3D } from 'three';
+import {
+  BufferGeometry,
+  Color,
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  RedFormat,
+  RepeatWrapping,
+  ShapeUtils,
+  UnsignedByteType,
+  Vector2,
+  type Material,
+  type Mesh,
+  type Object3D,
+} from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { BusStopsData } from '../data/busStopsData';
 import type { PropsData } from '../data/propsData';
+import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
+import { QUALITY } from '../render/quality';
 import { AZADLIQ, AZADLIQ_HEADING, AZADLIQ_OUTLINE, azadliqFrame, azadliqWorld, insideAzadliq } from './azadliqLayout';
 import { DrapeBuilder } from './drape';
 import { DAB_ON } from './driveAtBaku';
 import { GROUND_KIND } from './groundDetail';
-import { DRAPE_LIFT } from './surfaces';
+import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from './surfaces';
 import type { Terrain } from './terrain';
 
 /**
@@ -28,12 +44,15 @@ import type { Terrain } from './terrain';
  *   row of long octagonal cartouches inlaid in dark red granite, centered on
  *   the building.
  *
- * It is drawn with the roads, in their mesh and material (one draw call, with
- * their lighting, shadows and lamp light); the asphalt, the paint and the
- * granite are added to that material for our vertices only, which carry a
- * marker in their color. The asphalt is a shade darker and more even than our
- * streets': fresh and dark in the photos, and it meets DriveAtBaku's dark
- * asphalt on every side. The paint is the streets' white.
+ * On computers it is a mesh of its own, drawn as the roads are (their layer,
+ * lighting, shadows and lamp light) but with a lighter shader: the roads'
+ * procedural grain is costly over a square that can fill the screen, so its
+ * grain comes from a small noise texture instead. On phones it goes into the
+ * roads' mesh (a draw call fewer) and takes their shader's grain; the asphalt,
+ * the paint and the granite are added to that material for our vertices only,
+ * which carry a marker in their color. The asphalt is darker and more even
+ * than our streets': fresh and dark in the photos, and the same tone as
+ * DriveAtBaku's asphalt where they meet. The paint is the streets' white.
  */
 
 /**
@@ -81,9 +100,16 @@ export function createAzadliqGround(terrain: Terrain): BufferGeometry | null {
   return builder.build();
 }
 
-/** Puts our ground into the roads' mesh and adds the paint and the granite to their material. */
+/**
+ * Adds our ground to the city: as a mesh of its own on computers, into the roads' mesh (with the
+ * paint and the granite added to their material) on phones.
+ */
 export function joinAzadliqGround(city: Object3D, ground: BufferGeometry | null): void {
   if (!ground) return;
+  if (!QUALITY.low) {
+    city.add(surfaceMesh(ground, azadliqMaterial(), LAYER.roads, 'azadliq-square'));
+    return;
+  }
   const roads = city.getObjectByName('roads') as Mesh | undefined;
   if (!roads) return;
   const merged = mergeGeometries([roads.geometry, ground]);
@@ -92,12 +118,52 @@ export function joinAzadliqGround(city: Object3D, ground: BufferGeometry | null)
   ground.dispose();
   merged.computeBoundingSphere();
   roads.geometry = merged;
-  addAzadliqPaint(roads.material as Material);
+  // The roads' ground shader has worked out the grain (gFine, gMid, gBig) for the pixel already.
+  addAzadliqPaint(roads.material as Material, '');
+}
+
+const NOISE_SIZE = 128;
+
+/** Our own material: the roads' lighting, shadows and lamp light, with the grain from a noise texture. */
+function azadliqMaterial(): Material {
+  const material = surfaceMaterial({ roughness: 0.88 });
+  const data = new Uint8Array(NOISE_SIZE * NOISE_SIZE);
+  let seed = 0x2545f491;
+  for (let i = 0; i < data.length; i++) {
+    // xorshift: the same grain every time.
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    data[i] = (seed >>> 0) & 255;
+  }
+  const noise = new DataTexture(data, NOISE_SIZE, NOISE_SIZE, RedFormat, UnsignedByteType);
+  noise.wrapS = noise.wrapT = RepeatWrapping;
+  noise.magFilter = LinearFilter;
+  noise.minFilter = LinearMipmapLinearFilter;
+  noise.generateMipmaps = true;
+  noise.unpackAlignment = 1;
+  noise.needsUpdate = true;
+  patchMaterial(material, 'azadliq-ground', (shader) => {
+    shader.uniforms.azqNoiseMap = { value: noise };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 surface;\nvarying vec4 vSurface;\nvarying vec2 vGroundXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;\nvGroundXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      '#include <common>\nuniform sampler2D azqNoiseMap;\nvarying vec4 vSurface;\nvarying vec2 vGroundXZ;',
+    );
+  });
+  // The grain at the ground shader's three scales (groundDetail.ts), mipmapped to its average far off.
+  const n = (scale: number, offset: number) => `texture( azqNoiseMap, vGroundXZ * ${(scale / NOISE_SIZE).toFixed(6)} + ${offset.toFixed(2)} ).r`;
+  addAzadliqPaint(material, `float gFine = ${n(1.9, 0)};\n\tfloat gMid = ${n(0.11, 0.37)};\n\tfloat gBig = ${n(0.013, 0.71)};`);
+  addLampLight(material);
+  return material;
 }
 
 const f = (v: number) => v.toFixed(3);
 
-function addAzadliqPaint(material: Material): void {
+/** Our asphalt, paint and granite, for our vertices. `grain` declares gFine, gMid and gBig where the shader hasn't. */
+function addAzadliqPaint(material: Material, grain: string): void {
   const A = AZADLIQ;
   const lane = (A.avenueEdge - A.curb) / A.lanes;
   patchMaterial(material, 'azadliq-square', (shader) => {
@@ -129,6 +195,7 @@ float azqHash( vec2 p ) {
 #ifdef USE_COLOR
 if ( vColor.r > 1.5 ) {
 	// Azadliq Square (azadliqSquare.ts): meters along the avenue and across toward Government House.
+	${grain}
 	vec2 q = vec2( vSurface.y, vSurface.z * ${f(ACROSS_SCALE)} );
 	vec2 qw = max( fwidth( q ), vec2( 1e-4 ) );
 	if ( vColor.g > 1.5 ) {
@@ -160,7 +227,7 @@ if ( vColor.r > 1.5 ) {
 		// each 4.5 m run of the square a shade of its own, with faint joints between the runs.
 		bool avenue = q.y < ${f(A.avenueEdge)};
 		float run = avenue ? floor( ( q.y - ${f(A.curb)} ) / ${f(lane)} ) : 20.0 + floor( ( q.y - ${f(A.avenueEdge)} ) / 4.5 );
-		// The grain is the ground shader's own noise (groundDetail.ts), already worked out for this pixel.
+		// The grain at the ground shader's scales (groundDetail.ts).
 		float grain = gFine * 0.6 + gMid * 0.4;
 		vec3 c = vec3( 0.034, 0.034, 0.0325 ) * ( 0.84 + 0.32 * grain ) * ( 0.93 + 0.14 * azqHash( vec2( run, 3.0 ) ) );
 		c *= 0.94 + 0.12 * gBig;

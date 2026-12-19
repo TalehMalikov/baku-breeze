@@ -581,12 +581,15 @@ export function treeForms(): { name: string; species: TreeSpecies; count: number
 }
 
 /**
- * Development: every form standing in a row at (x, z) facing +z, near level in front and mid
- * behind, for a sheet of the models.
+ * Development: every form standing in a row at (x, z) facing +z, near level in front, mid
+ * 30 m behind and the far crown 60 m behind, for a sheet of the models. (Set
+ * treeUniforms.treeLod.w to 0 to keep the far row from being cut out near the camera.)
  */
 function lineup(x: number, z: number, y: number, spacing = 14): Group {
   const mats = treeMaterials();
   const models = treeModels(TREE_SPECIES).flat();
+  const farGeo = (built.far ??= farGeometry());
+  const farPalmGeo = (built.farPalm ??= farPalmGeometry());
   const g = new Group();
   g.name = 'tree-lineup';
   const m = new Matrix4();
@@ -600,9 +603,22 @@ function lineup(x: number, z: number, y: number, spacing = 14): Group {
       im.frustumCulled = false;
       g.add(im);
     }
+    if (model.species === 'shrub') return;
+    const palm = model.species === 'palm';
+    const im = new InstancedMesh(palm ? farPalmGeo : farGeo, mats.far, 1);
+    const [bottom, height, radius] = model.fit;
+    if (palm) m.makeTranslation(x + i * spacing, y, z - 60);
+    else m.compose(new Vector3(x + i * spacing, y + bottom - 0.5 * height, z - 60), new Quaternion(), new Vector3(radius * 2, height, radius * 2));
+    im.setMatrixAt(0, m);
+    const c = model.leaf;
+    im.setColorAt(0, new Color(c.r / FAR_LEAF.r, c.g / FAR_LEAF.g, c.b / FAR_LEAF.b).multiplyScalar(palm ? 0.9 : 0.78));
+    im.castShadow = im.receiveShadow = true;
+    im.customDepthMaterial = palm ? mats.farPalmDepth : mats.farDepth;
+    im.frustumCulled = false;
+    g.add(im);
   });
   return g;
 }
 
 // Handy in the browser console while developing: plant trees, or line every form up.
-if (import.meta.env.DEV) Object.assign(window, { plantTrees, treeLineup: lineup, treeForms, treeFormSpecs: FORMS });
+if (import.meta.env.DEV) Object.assign(window, { plantTrees, treeLineup: lineup, treeForms, treeFormSpecs: FORMS, treeUniforms });

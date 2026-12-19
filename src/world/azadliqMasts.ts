@@ -13,8 +13,8 @@ import type { Terrain } from './terrain';
  * just behind the sidewalk, each with a frame of six floodlights at the top
  * aimed down at the avenue (as in the parade photos from above). Their light
  * is an even wash over the avenue and the square, baked into the lamp map with
- * the street lamps' (a close grid of pools), rather than the street lights'
- * pools with dark gaps between them.
+ * the street lamps' (a grid of broad, dim pools), rather than the street
+ * lights' pools with dark gaps between them.
  */
 
 const POLE = 16; // meters to the top of the pole
@@ -85,14 +85,15 @@ export function createAzadliqMasts(terrain: Terrain): InstancedMesh | null {
 }
 
 function addLight(heading: number): void {
-  // A wash of light as pools of the lamp map's LED kinds in staggered rows: brightest over the
-  // avenue (about the city's lit streets' brightest), dimming across the square toward the building.
+  // An even wash of the lamp map's floodlight kind (4: high, broad and dim) in staggered rows,
+  // about as bright over the avenue as the city's lit streets, dimming across the square toward
+  // the building; the lamps along the building's foot (kind 3) light the forecourt warmer.
   const deg = (heading * 180) / Math.PI;
   const rows: [across: number, step: number, kind: number][] = [
-    [-10, 22, 2],
-    [5, 22, 2],
-    [25, 26, 2],
-    [47, 26, 2],
+    [-10, 20, 4],
+    [8, 20, 4],
+    [28, 26, 4],
+    [50, 26, 4],
     [63, 24, 3],
     // The forecourt, lit up before the building as in the night photos.
     [84, 18, 3],

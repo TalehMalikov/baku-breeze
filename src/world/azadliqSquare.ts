@@ -121,16 +121,7 @@ float azqHash( vec2 p ) {
 	q += dot( q, q.yzx + 33.33 );
 	return fract( ( q.x + q.y ) * q.z );
 }
-float azqNoise( vec2 p ) {
-	vec2 i = floor( p );
-	vec2 f = fract( p );
-	f = f * f * ( 3.0 - 2.0 * f );
-	return mix( mix( azqHash( i ), azqHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( azqHash( i + vec2( 0.0, 1.0 ) ), azqHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-}
-// Noise that fades to 0.5 where its cells shrink below a pixel (w = fwidth of p).
-float azqNoiseAA( vec2 p, vec2 w ) {
-	return mix( azqNoise( p ), 0.5, clamp( max( w.x, w.y ) * 1.5 - 0.5, 0.0, 1.0 ) );
-}`,
+`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
@@ -152,7 +143,7 @@ if ( vColor.r > 1.5 ) {
 		float far = clamp( max( gw.x, gw.y ) * 3.0 - 0.3, 0.0, 1.0 );
 		float slab = mix( e.x * e.y, 0.98, far );
 		float h = mix( azqHash( floor( g ) + 17.0 ), 0.5, far );
-		vec3 granite = mix( vec3( 0.305, 0.3, 0.29 ), vec3( 0.35, 0.343, 0.332 ), h ) * ( 0.95 + 0.1 * azqNoiseAA( q * 0.9, qw * 0.9 ) );
+		vec3 granite = mix( vec3( 0.305, 0.3, 0.29 ), vec3( 0.35, 0.343, 0.332 ), h ) * ( 0.95 + 0.1 * gFine );
 		vec3 c = mix( granite * 0.72, granite, slab );
 		// A darker curb course along the square.
 		c = mix( c, vec3( 0.17, 0.168, 0.162 ), 1.0 - smoothstep( 0.6 - qw.y, 0.6 + qw.y, q.y - ${f(A.forecourt.c0)} ) );
@@ -169,9 +160,10 @@ if ( vColor.r > 1.5 ) {
 		// each 4.5 m run of the square a shade of its own, with faint joints between the runs.
 		bool avenue = q.y < ${f(A.avenueEdge)};
 		float run = avenue ? floor( ( q.y - ${f(A.curb)} ) / ${f(lane)} ) : 20.0 + floor( ( q.y - ${f(A.avenueEdge)} ) / 4.5 );
-		float grain = azqNoiseAA( q * 1.9, qw * 1.9 ) * 0.6 + azqNoiseAA( q * 0.23 + 4.0, qw * 0.23 ) * 0.4;
-		vec3 c = vec3( 0.056, 0.056, 0.058 ) * ( 0.84 + 0.32 * grain ) * ( 0.93 + 0.14 * azqHash( vec2( run, 3.0 ) ) );
-		c *= 0.94 + 0.12 * azqNoise( q * vec2( 0.012, 0.03 ) + 7.0 );
+		// The grain is the ground shader's own noise (groundDetail.ts), already worked out for this pixel.
+		float grain = gFine * 0.6 + gMid * 0.4;
+		vec3 c = vec3( 0.034, 0.034, 0.0325 ) * ( 0.84 + 0.32 * grain ) * ( 0.93 + 0.14 * azqHash( vec2( run, 3.0 ) ) );
+		c *= 0.94 + 0.12 * gBig;
 		if ( !avenue ) c *= 1.0 - 0.25 * azqLine( mod( q.y - ${f(A.avenueEdge)} + 2.25, 4.5 ) - 2.25, 0.03, qw.y );
 		float white = 0.0;
 		float yellow = 0.0;

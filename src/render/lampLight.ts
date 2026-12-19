@@ -30,11 +30,12 @@ const KINDS = [
   { height: 8.4, reach: 26, peak: 1.0 }, // modern street lights: LED heads over the road
   { height: 9.6, reach: 24, peak: 0.75 }, // the Boulevard's double-arm LED lamps
   { height: 6.0, reach: 15, peak: 0.6 }, // the Boulevard's four-globe lamps
+  { height: 16, reach: 45, peak: 0.2 }, // floodlights on tall masts (Azadliq Square): a broad, even wash
 ];
 // Where the lights are aimed: the modern heads hang out over the road.
-const REACH_OUT = [0, 2.2, 0, 0];
+const REACH_OUT = [0, 2.2, 0, 0, 0];
 // Which channel each kind lights: warm globes (red) or LEDs (green).
-const CHANNEL = [0, 1, 1, 0];
+const CHANNEL = [0, 1, 1, 0, 1];
 const FULL = 1.6; // map value 255: a lamp's peak plus most of a neighbor's
 
 /** Shared by every lamp-lit material. */

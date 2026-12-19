@@ -1,5 +1,5 @@
 import { Color, MeshPhysicalMaterial } from 'three';
-import { VM_SURFACES } from '../player/models/vehicleParts';
+import { VEHICLE_UNIT, VM_SURFACES } from '../player/models/vehicleParts';
 import { addLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 
@@ -76,7 +76,7 @@ ${tables()}`,
 	vVmSurf = surf;
 	vVmEmit = VM_EMIT[ vmId ] * mix( VM_GLOW[ vmId ].x, VM_GLOW[ vmId ].y, clamp( vmCityLights / 0.7, 0.0, 1.0 ) );
 	// Less sky reaches low down, under the sills and in the wheel arches.
-	vVmAO = mix( 0.45, 1.0, smoothstep( 0.08, 0.6, position.y ) );
+	vVmAO = mix( 0.45, 1.0, smoothstep( 0.08, 0.6, position.y * ${f(VEHICLE_UNIT)} ) );
 }`,
     );
     shader.vertexShader = vs;

@@ -16,7 +16,7 @@ import { BUS_ROAD_CLASSES, type BusStopsData } from '../data/busStopsData';
 import { laneCount, type CityData } from '../data/cityData';
 import { BUS_AXLES, BUS_FRONT_DOOR, BUS_LENGTH, BUS_WIDTH, createTrafficBusGeometry } from '../player/models/bus';
 import { createVehicleGeometry, FLEET, paintOf, type Detail } from '../player/models/fleet';
-import { paintColor } from '../player/models/vehicleParts';
+import { paintColor, VEHICLE_UNIT } from '../player/models/vehicleParts';
 import { InstanceRing } from '../render/instanceRing';
 import { QUALITY } from '../render/quality';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
@@ -176,6 +176,7 @@ class CarLayer {
     this.mesh.receiveShadow = true;
     this.mesh.count = 0;
     this.mesh.name = name;
+    this.mesh.userData.unit = VEHICLE_UNIT;
   }
 
   add(matrix: Matrix4, color: Color): void {
@@ -188,6 +189,8 @@ class CarLayer {
     this.mesh.count = this.count;
     this.mesh.instanceMatrix = this.matrices.advance(this.count);
     this.mesh.instanceColor = this.colors.advance(this.count);
+    // Most layers are empty most of the time (a type nobody sees at that distance): skip them altogether.
+    this.mesh.visible = this.count > 0;
     this.count = 0;
   }
 }
@@ -258,7 +261,7 @@ export class Traffic {
   private readonly quat = new Quaternion();
   private readonly euler = new Euler(0, 0, 0, 'YXZ');
   private readonly pos = new Vector3();
-  private readonly one = new Vector3(1, 1, 1);
+  private readonly unit = new Vector3(VEHICLE_UNIT, VEHICLE_UNIT, VEHICLE_UNIT); // vehicle geometry is stored in these units
   private readonly sample = { x: 0, z: 0, dx: 0, dz: 0 };
 
   constructor(
@@ -1076,7 +1079,7 @@ export class Traffic {
       this.euler.set(car.pitch, car.heading, 0);
       this.quat.setFromEuler(this.euler);
       this.pos.set(car.x, car.y, car.z);
-      this.matrix.compose(this.pos, this.quat, this.one);
+      this.matrix.compose(this.pos, this.quat, this.unit);
       // A bus at a stop opens its doors a moment after pulling up, and closes them a moment before it leaves.
       const open = car.bus && car.dwell > 1.2 && car.dwellAll - car.dwell > 0.8;
       (d < near ? (open ? this.openBus : this.near[car.style]) : d < middle ? this.middle[car.style] : this.far[car.style]).add(this.matrix, car.color);

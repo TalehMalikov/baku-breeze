@@ -80,7 +80,11 @@ export class Parts {
     return this.list.reduce((t, p) => t + (p.geo.index ? p.geo.index.count : p.geo.getAttribute('position').count) / 3, 0);
   }
 
-  /** One indexed geometry with position, normal and vmat. */
+  /**
+   * One indexed geometry with position, normal and vmat, packed small: positions
+   * as 16-bit fractions of VEHICLE_UNIT (a quarter of a millimeter apart) and
+   * normals as bytes, 13 bytes a vertex instead of 28.
+   */
   build(): BufferGeometry {
     const parts = this.list.map(({ geo, id, rgb }) => {
       const g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -93,7 +97,29 @@ export class Parts {
       return g;
     });
     const geo = mergeVertices(mergeGeometries(parts, false)!);
+    geo.setAttribute('position', pack(geo.getAttribute('position').array, Int16Array, 32767 / VEHICLE_UNIT));
+    geo.setAttribute('normal', pack(geo.getAttribute('normal').array, Int8Array, 127));
     geo.computeBoundingSphere();
     return geo;
   }
+}
+
+/**
+ * Vehicle geometry is stored in units of this many meters (every point lies
+ * within it of the vehicle's middle): whoever places a vehicle scales its
+ * matrix by it.
+ */
+export const VEHICLE_UNIT = 8;
+
+function pack(src: ArrayLike<number>, Type: Int16ArrayConstructor | Int8ArrayConstructor, scale: number): BufferAttribute {
+  const out = new Type(src.length);
+  const max = Type === Int16Array ? 32767 : 127;
+  let clipped = 0;
+  for (let i = 0; i < src.length; i++) {
+    const v = Math.round(src[i] * scale);
+    if (Math.abs(v) > max) clipped++;
+    out[i] = Math.max(-max, Math.min(max, v));
+  }
+  if (clipped && import.meta.env.DEV) console.warn(`vehicle geometry: ${clipped} values out of range`);
+  return new BufferAttribute(out, 3, true);
 }

@@ -1,4 +1,5 @@
-import { Group, type Material } from 'three';
+import { Group, type Material, type Mesh } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { PropsData } from '../../data/propsData';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
@@ -31,6 +32,16 @@ export function createHighlandSite(terrain: Terrain, limestone: Material): { gro
   const stairs = createHighlandStairs(terrain, limestone);
   const funicular = createFunicular(terrain, limestone);
   group.add(stairs.group, funicular.group);
+  // The stairs' and the funicular's limestone walls share their material: one mesh.
+  const a = group.getObjectByName('highland-walls') as Mesh | undefined;
+  const b = group.getObjectByName('funicular-walls') as Mesh | undefined;
+  const merged = a && b ? mergeGeometries([a.geometry, b.geometry]) : null;
+  if (a && b && merged) {
+    a.geometry.dispose();
+    b.geometry.dispose();
+    a.geometry = merged;
+    b.removeFromParent();
+  }
   clearRings.push(...stairs.clear, ...funicular.clear);
   lanterns.push(...funicular.lanterns);
   return { group, footprints: [], surfaces: [...stairs.surfaces, ...funicular.surfaces] };

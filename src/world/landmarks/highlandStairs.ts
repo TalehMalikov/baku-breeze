@@ -1,12 +1,13 @@
-import { BoxGeometry, Color, CylinderGeometry, Group, InstancedMesh, Matrix4, Mesh, type BufferGeometry, type Material, type MeshStandardMaterial } from 'three';
+import { BoxGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type Material, type MeshStandardMaterial } from 'three';
 import { addLampLight, addLandmarkLamps } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import { addDrapeCut } from '../drape';
-import { at, globe, merge, part } from '../propKit';
+import { at, merge, part } from '../propKit';
 import type { Terrain } from '../terrain';
 import { balusterGeometry, Balustrades } from './balustrade';
 import { litPartsMaterial } from './highlandMaterials';
+import { nearOnly } from './nearOnly';
 import { MeshBuilder, ringArea, type V2, type V3 } from './meshBuilder';
 import { stoneMaterial } from './stone';
 
@@ -294,14 +295,14 @@ export function createHighlandStairs(terrain: Terrain, limestone: Material): Hig
   const stepsMesh = new Mesh(steps.build(), stepStone());
   stepsMesh.name = 'highland-steps';
   stepsMesh.receiveShadow = true;
-  stepsMesh.castShadow = true;
+  stepsMesh.castShadow = !QUALITY.low;
   const wallMesh = new Mesh(walls.build(), limestone);
   wallMesh.name = 'highland-walls';
   wallMesh.receiveShadow = true;
   wallMesh.castShadow = true;
   const balusters = rails.build(balusterGeometry(QUALITY.low ? 5 : 8), balusterStone());
   balusters.name = 'highland-balusters';
-  group.add(stepsMesh, wallMesh, balusters, lampMesh);
+  group.add(stepsMesh, wallMesh, nearOnly(balusters, 450, 200), nearOnly(lampMesh, 900, 350));
 
   const surfaces: Surface[] = [
     {
@@ -635,11 +636,24 @@ function lampPost(): BufferGeometry {
     arm.translate(ca * 0.3, 4.3, sa * 0.3);
     parts.push(part(arm, dark));
     parts.push(part(at(new CylinderGeometry(0.09, 0.05, 0.1, 6), ca * 0.58, 4.45, sa * 0.58), dark));
-    parts.push(part(at(globe(0.19), ca * 0.58, 4.68, sa * 0.58), glass, 1.6));
+    parts.push(part(at(roundGlobe(0.19), ca * 0.58, 4.68, sa * 0.58), glass, 1.6));
   }
   parts.push(part(at(new CylinderGeometry(0.1, 0.06, 0.12, 6), 0, 4.94, 0), dark));
-  parts.push(part(at(globe(0.22), 0, 5.2, 0), glass, 1.7));
+  parts.push(part(at(roundGlobe(0.22), 0, 5.2, 0), glass, 1.7));
   return merge(parts);
+}
+
+/** A globe round enough to stand beside at eye level. */
+function roundGlobe(r: number): BufferGeometry {
+  const g = new IcosahedronGeometry(r, QUALITY.low ? 0 : 1);
+  const pos = g.getAttribute('position');
+  const nrm = g.getAttribute('normal');
+  const v = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    nrm.setXYZ(i, v.x, v.y, v.z);
+  }
+  return g;
 }
 
 /** The steps' pale stone, with a strip of light under every nosing after dark washing down the riser and onto the tread below. */

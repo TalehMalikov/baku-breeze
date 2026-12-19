@@ -8,8 +8,10 @@ import {
   Vector2,
   type Material,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
+import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import { DrapeBuilder } from '../drape';
@@ -18,6 +20,7 @@ import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from '../surfaces';
 import type { Terrain } from '../terrain';
 import { paneGlass, steelMaterial } from './highlandMaterials';
 import { MeshBuilder, offsetRing, ringArea, type V2, type V3 } from './meshBuilder';
+import { nearOnly } from './nearOnly';
 
 /**
  * Icherisheher metro station's pavilion (2008): a low three-sided glass
@@ -135,7 +138,8 @@ export function createMetroPyramid(terrain: Terrain, stone: Material): { group: 
   const glassMesh = new Mesh(glass.build(), glassMaterial);
   glassMesh.name = 'metro-glass';
   glassMesh.receiveShadow = true;
-  glassMesh.castShadow = true;
+  // Glass this clear casts no solid shadow.
+  glassMesh.castShadow = false;
   group.add(glassMesh);
 
   // The entrance: a glass porch in the middle of the west face, a flat canopy
@@ -239,7 +243,8 @@ export function createMetroPyramid(terrain: Terrain, stone: Material): { group: 
 
   const steelMesh = new Mesh(steel.build(), steelMaterial(0xd4d7d9));
   steelMesh.name = 'metro-steel';
-  steelMesh.castShadow = steelMesh.receiveShadow = true;
+  steelMesh.receiveShadow = true;
+  steelMesh.castShadow = !QUALITY.low;
   group.add(steelMesh);
 
   const porchMaterial = paneGlass({ tint: 0x4a5c62, pane: [1.43, 3.0], mullion: 0.025, frame: [0.78, 0.8, 0.81], night: 1.1, nightFade: 3, reflection: 0.8 });
@@ -247,10 +252,12 @@ export function createMetroPyramid(terrain: Terrain, stone: Material): { group: 
   porchMesh.name = 'metro-porch-glass';
   group.add(porchMesh);
 
-  const stepsMesh = new Mesh(stepsMb.build(), stone);
-  stepsMesh.name = 'metro-steps';
-  stepsMesh.receiveShadow = stepsMesh.castShadow = true;
-  group.add(stepsMesh);
+  // The porch's steps are the plinth's stone: one mesh.
+  const plinthGeometry = mergeGeometries([plinthMesh.geometry, stepsMb.build()]);
+  if (plinthGeometry) {
+    plinthMesh.geometry.dispose();
+    plinthMesh.geometry = plinthGeometry;
+  }
 
   // The sign over the doors: BAKI METROPOLİTENİ and the station's name, white on blue.
   const signMb = new MeshBuilder();
@@ -265,7 +272,7 @@ export function createMetroPyramid(terrain: Terrain, stone: Material): { group: 
   }
   const signMesh = new Mesh(signMb.build(), signMaterial());
   signMesh.name = 'metro-sign';
-  group.add(signMesh);
+  group.add(nearOnly(signMesh, 600, 250));
 
   group.add(plazaMesh(ring, P, terrain));
 

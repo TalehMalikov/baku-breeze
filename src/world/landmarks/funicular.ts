@@ -1,4 +1,6 @@
-import { BoxGeometry, Color, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, ShapeUtils, Vector2, Vector3, type BufferGeometry, type Material } from 'three';
+import { BoxGeometry, Color, Euler, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, Quaternion, ShapeUtils, Vector2, Vector3, type BufferGeometry, type Material } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addLampLight } from '../../render/lampLight';
 import { QUALITY } from '../../render/quality';
 import { addDrapeCut } from '../drape';
 import { at, merge, part } from '../propKit';
@@ -7,6 +9,7 @@ import { litPartsMaterial, paneGlass, steelMaterial } from './highlandMaterials'
 import { boxOf, padWalls, type Surface } from './highlandStairs';
 import { MeshBuilder, ringArea, type V2, type V3 } from './meshBuilder';
 import { rod } from './metroPyramid';
+import { nearOnly } from './nearOnly';
 import { stoneMaterial } from './stone';
 
 /**
@@ -577,12 +580,36 @@ export function createFunicular(terrain: Terrain, limestone: Material): Funicula
   }
 
   const stationGlass = { tint: 0x8fbfc4, pane: [1.9, 1.9] as [number, number], mullion: 0.022, frame: [0.86, 0.88, 0.9] as [number, number, number], night: 0.24, nightFade: 7, nightColor: [0.86, 0.72, 1.0] as [number, number, number] };
+  // The floor of it all in one mesh, colored per part: the stairs' pale stone,
+  // the grey track bed and sleepers, the dark rails and the tunnels' gloom.
+  const floorParts: [MeshBuilder, number][] = [
+    [walk, 0xf4ead8],
+    [bed, 0x9a958f],
+    [rails, 0x55524e],
+    [dark, 0x0b0a09],
+  ];
+  const floorGeometry = mergeGeometries(
+    floorParts.filter(([mb]) => mb.vertexCount).map(([mb, hex]) => {
+      const geo = mb.build();
+      const c = new Color(hex);
+      const n = geo.getAttribute('position').count;
+      const colors = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);
+      geo.setAttribute('color', new Float32BufferAttribute(colors, 3));
+      return geo;
+    }),
+  );
+  if (floorGeometry) {
+    const floorMaterial = stoneMaterial('paving', { roughness: 0.9 });
+    floorMaterial.vertexColors = true;
+    addLampLight(floorMaterial);
+    const floor = new Mesh(floorGeometry, floorMaterial);
+    floor.name = 'funicular-floor';
+    floor.receiveShadow = true;
+    group.add(floor);
+  }
   const meshes: [MeshBuilder, Material, string, boolean][] = [
     [walls, limestone, 'funicular-walls', true],
-    [walk, stoneMaterial('paving', { tint: 0xf4ead8 }), 'funicular-stairs', true],
-    [bed, stoneMaterial('paving', { tint: 0x9a958f, roughness: 0.9 }), 'funicular-bed', true],
-    [rails, steelMaterial(0x6d6a66), 'funicular-rails', false],
-    [dark, new MeshStandardMaterial({ color: 0x0b0a09, roughness: 1, metalness: 0 }), 'funicular-tunnels', false],
     [glass, paneGlass({ ...stationGlass, diagrid: true }), 'funicular-glass', false],
     [ends, paneGlass({ ...stationGlass, pane: [1.5, 2.2] }), 'funicular-glass-ends', false],
     [steel, steelMaterial(0xd9dde0), 'funicular-steel', true],
@@ -593,13 +620,14 @@ export function createFunicular(terrain: Terrain, limestone: Material): Funicula
     mesh.name = name;
     mesh.receiveShadow = true;
     mesh.castShadow = shadow;
-    group.add(mesh);
+    // Steel ribs only near the camera.
+    group.add(name === 'funicular-steel' ? nearOnly(mesh, 700, 300) : mesh);
   }
 
   // The cars.
   const carMesh = new InstancedMesh(carGeometry(), litPartsMaterial('funicular-car', { roughness: 0.28, metalness: 0.35 }), 2);
   carMesh.name = 'funicular-cars';
-  carMesh.castShadow = true;
+  carMesh.castShadow = !QUALITY.low;
   carMesh.receiveShadow = true;
   carMesh.frustumCulled = false;
   group.add(carMesh);

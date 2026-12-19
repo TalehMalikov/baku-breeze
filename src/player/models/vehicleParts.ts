@@ -25,6 +25,7 @@ export const VM = {
   LED: 13, // a bus's destination display: amber LEDs
   MIRROR: 14, // mirror glass
   FIXED: 15, // paint in a fixed color (a truck's box, a bus's stripes)
+  SIGN: 16, // a cab's roof sign: lit softly after dark
 } as const;
 
 /**
@@ -40,7 +41,7 @@ export const VM_SURFACES: { surf: [number, number, number, number]; emit: string
   { surf: [0.2, 1, 0, 0.75], emit: '#000000', day: 0, night: 0, color: '#c4c8cc' }, // CHROME
   { surf: [0.5, 0, 0, 0], emit: '#000000', day: 0, night: 0, color: '#e6e6e0' }, // PLATE
   { surf: [0.2, 0, 0, 0], emit: '#fff6e6', day: 1.6, night: 4, color: '#ffffff' }, // LAMP
-  { surf: [0.06, 0, 1, 0.5], emit: '#dfe8ff', day: 0, night: 0.01, color: '#0a0e12' }, // CABIN
+  { surf: [0.06, 0, 1, 0.5], emit: '#dfe8ff', day: 0, night: 0.015, color: '#0a0e12' }, // CABIN
   { surf: [0.9, 0, 0, 0], emit: '#000000', day: 0, night: 0, color: '#19191b' }, // RUBBER
   { surf: [0.3, 0.85, 0, 0.75], emit: '#000000', day: 0, night: 0, color: '#b0b4b8' }, // ALLOY
   { surf: [0.5, 0.35, 0, 0.3], emit: '#000000', day: 0, night: 0, color: '#3b3d40' }, // SATIN
@@ -48,6 +49,7 @@ export const VM_SURFACES: { surf: [number, number, number, number]; emit: string
   { surf: [0.3, 0, 0.5, 0.4], emit: '#ff9b20', day: 0.9, night: 1.6, color: '#140d06' }, // LED
   { surf: [0.04, 1, 0, 0.9], emit: '#000000', day: 0, night: 0, color: '#a7afb8' }, // MIRROR
   { surf: [0.38, 0.06, 1, 0.7], emit: '#000000', day: 0, night: 0, color: '#e2e3e0' }, // FIXED
+  { surf: [0.3, 0, 0.6, 0.4], emit: '#ffd27a', day: 0, night: 0.45, color: '#e9dfb4' }, // SIGN
 ];
 
 /**

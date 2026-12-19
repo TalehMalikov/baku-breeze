@@ -446,8 +446,9 @@ function nose(p: Parts, d: Detail, L: Look): void {
       else {
         const z = B.zf + bow(x);
         p.add(VM.CHROME, new CylinderGeometry(lw / 2 + 0.018, lw / 2 + 0.018, 0.05, 14).rotateX(Math.PI / 2).translate(x, ly, z - 0.01));
-        p.add(VM.LENS, new CircleGeometry(lw / 2, 14).rotateY(Math.PI).translate(x, ly, z - 0.03));
-        p.add(VM.LAMP, new CircleGeometry(lw / 7, 8).rotateY(Math.PI).translate(x, ly, z - 0.031));
+        // The lens sits just in front of the chrome bezel's face, which shows as a ring around it.
+        p.add(VM.LENS, new CircleGeometry(lw / 2, 14).rotateY(Math.PI).translate(x, ly, z - 0.037));
+        p.add(VM.LAMP, new CircleGeometry(lw / 7, 8).rotateY(Math.PI).translate(x, ly, z - 0.038));
         p.add(VM.AMBER, new BoxGeometry(0.07, 0.05, 0.03).translate(x * 1.16, ly - 0.17, B.zf + bow(x * 1.16) - 0.01));
       }
     } else {
@@ -560,7 +561,7 @@ function sides(p: Parts, d: Detail, L: Look): void {
   }
   if (L.sign) {
     const roof = topY(-0.25);
-    p.add(VM.LENS, new BoxGeometry(0.42, 0.1, 0.13).translate(0, roof + 0.065, -0.25), '#e9dfb4'); // lit after dark
+    p.add(VM.SIGN, new BoxGeometry(0.42, 0.1, 0.13).translate(0, roof + 0.065, -0.25)); // lit after dark
     p.add(VM.TRIM, new BoxGeometry(0.48, 0.025, 0.17).translate(0, roof + 0.012, -0.25));
   }
 }
@@ -578,7 +579,7 @@ function wheel(p: Parts, d: Detail, style: WheelStyle, R: number, W: number, x: 
   const out = W / 2;
   if (d === 'middle') {
     p.add(VM.RUBBER, place(new CylinderGeometry(R, R, W, 8, 1, true).rotateZ(Math.PI / 2)));
-    if (!inner) p.add(style === 'steel' ? VM.SATIN : VM.ALLOY, place(new CircleGeometry(rimR, 8).rotateY(Math.PI / 2).translate(out - 0.01, 0, 0)), style === 'steel' ? '#6d7074' : undefined);
+    if (!inner) p.add(style === 'steel' || style === 'cover' ? VM.SATIN : VM.ALLOY, place(new CircleGeometry(rimR, 8).rotateY(Math.PI / 2).translate(out - 0.01, 0, 0)), style === 'steel' ? '#6d7074' : style === 'cover' ? '#9a9ea2' : undefined);
     return;
   }
   const segs = d === 'near' ? 18 : 10;
@@ -606,8 +607,9 @@ function wheel(p: Parts, d: Detail, style: WheelStyle, R: number, W: number, x: 
   if (style === 'steel' || style === 'cover') {
     // Painted steel, or a silver plastic cover with slots.
     const steel = style === 'steel';
-    disc(rimR, out - 0.03, steel ? VM.SATIN : VM.ALLOY, steel ? '#5d6064' : '#a9adb1');
-    ring(rimR * 0.82, rimR, out - 0.012, steel ? VM.SATIN : VM.ALLOY, steel ? '#76797d' : '#c3c6c9');
+    // Both satin: a plastic cover is painted silver, not polished metal, and goes mid-grey in the shade.
+    disc(rimR, out - 0.03, VM.SATIN, steel ? '#5d6064' : '#8c9094');
+    ring(rimR * 0.82, rimR, out - 0.012, VM.SATIN, steel ? '#76797d' : '#a6aaae');
     if (d === 'near') {
       for (let k = 0; k < 6; k++) {
         const a = (k / 6) * Math.PI * 2;

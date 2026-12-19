@@ -30,14 +30,16 @@ function insideRing(x: number, z: number, ring: readonly number[]): boolean {
  * The city's junctions: their layout (junctions.ts), painted onto the roads
  * (junctionMarkings.ts), their traffic lights (trafficLights.ts), which the
  * cars obey, and their signs and street name plates (roadSigns.ts). Phones get
- * the paint only: no lights or signs, and the cars there go on taking turns at
- * every junction.
+ * none of it, so they are no heavier: the cars there go on taking turns at every
+ * junction.
  */
 export class Crossroads {
   readonly layout: JunctionLayout;
   readonly group = new Group();
   readonly lights: TrafficLights | null = null;
   readonly signs: RoadSigns | null = null;
+  /** Triangles the paint added to the roads' mesh. */
+  paintedTriangles = 0;
   /** The lights' clock, seconds. */
   private clock = 0;
   /** Each signalled cluster's two phases' state for the cars (0 green, 1 amber, 2 red), at 2 id + phase. */
@@ -52,7 +54,8 @@ export class Crossroads {
   ) {
     const excluded: Excluded = (x, z) =>
       Math.hypot(x - GOVERNMENT_SQUARE.x, z - GOVERNMENT_SQUARE.z) < GOVERNMENT_SQUARE.r || (oldCity !== null && insideRing(x, z, oldCity)) || elsewhere(x, z);
-    this.layout = buildJunctions(data, info, excluded);
+    // Phones: none of it (no heavier than before: the paint would add to the roads' triangles).
+    this.layout = QUALITY.low ? { nodes: [], clusters: [], crossings: [], byKey: new Map(), precision: data.precision } : buildJunctions(data, info, excluded);
     this.group.name = 'crossroads';
     this.state = new Uint8Array(this.layout.clusters.length * 2);
     // A random moment in the cycle, so a fresh visit doesn't find every light just turned green.
@@ -65,7 +68,10 @@ export class Crossroads {
 
   /** Paints the junctions onto the roads, after the roads themselves. */
   paint(builder: DrapeBuilder): void {
-    paintJunctions(builder, this.layout, { light: QUALITY.low });
+    if (QUALITY.low) return;
+    const before = builder.positions.length;
+    paintJunctions(builder, this.layout);
+    this.paintedTriangles = (builder.positions.length - before) / 9;
   }
 
   /** Makes the cars stop at the lights' stop lines on red. */

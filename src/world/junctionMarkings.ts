@@ -264,40 +264,25 @@ function midBlockStops(builder: DrapeBuilder, c: Crossing): void {
   if (c.oneway <= 0) quad(builder, x + c.dx * back, z + c.dz * back, c.dx, c.dz, -c.half + 0.35, c.oneway ? c.half - 0.35 : -0.12, -0.45, 0.45);
 }
 
-export interface PaintOptions {
-  /** Phones: the zebras and the lights' stop lines only. */
-  light: boolean;
-}
-
-export function paintJunctions(builder: DrapeBuilder, layout: JunctionLayout, options: PaintOptions): void {
-  if (!options.light) {
-    for (const c of layout.crossings) if (c.patch) patch(builder, c);
-    for (const node of layout.nodes) {
-      // Plain residential crossroads have no markings to end; still round their corners.
-      const marked = node.arms.some((a) => a.half >= 3);
-      if (node.cluster.signalled || !node.through) {
-        if (marked || node.corners.length) fullBox(builder, node);
-      } else {
-        if (marked) throughRoad(builder, node);
-        node.arms.forEach((arm, i) => {
-          if (!node.through!.includes(arm)) mouth(builder, node, i);
-        });
-      }
+export function paintJunctions(builder: DrapeBuilder, layout: JunctionLayout): void {
+  for (const c of layout.crossings) if (c.patch) patch(builder, c);
+  for (const node of layout.nodes) {
+    // Plain residential crossroads have no markings to end; still round their corners.
+    const marked = node.arms.some((a) => a.half >= 3);
+    if (node.cluster.signalled || !node.through) {
+      if (marked || node.corners.length) fullBox(builder, node);
+    } else {
+      if (marked) throughRoad(builder, node);
+      node.arms.forEach((arm, i) => {
+        if (!node.through!.includes(arm)) mouth(builder, node, i);
+      });
     }
-    for (const node of layout.nodes) for (const c of node.corners) kerb(builder, c);
   }
+  for (const node of layout.nodes) for (const c of node.corners) kerb(builder, c);
   for (const c of layout.crossings) if (c.kind) zebra(builder, c);
   for (const c of layout.crossings) if (c.midBlock) midBlockStops(builder, c);
   for (const node of layout.nodes) {
     if (!node.cluster.signalled) continue;
-    for (const arm of node.arms) if (arm.entry && arm.stop >= 0 && arm.lanesIn > 0) (options.light ? stopOnly : approach)(builder, arm);
+    for (const arm of node.arms) if (arm.entry && arm.stop >= 0 && arm.lanesIn > 0) approach(builder, arm);
   }
-}
-
-function stopOnly(builder: DrapeBuilder, arm: Arm): void {
-  const s = on(arm, arm.stop);
-  const lo = arm.center - arm.half;
-  const hi = arm.flow === -1 ? arm.center + arm.half : arm.center;
-  builder.setSurface(JUNCTION_KIND.stop);
-  quad(builder, s.x, s.z, s.dx, s.dz, lo + 0.35, hi - 0.12, -0.45, 0.45);
 }

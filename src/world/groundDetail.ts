@@ -2,7 +2,7 @@ import { CanvasTexture, NoColorSpace, RepeatWrapping, Vector4, type Material } f
 import { LANE_WIDTH } from '../data/cityData';
 import { bboxToWorld, CITY_AREAS } from '../data/geo';
 import { patchMaterial } from '../render/patches';
-import { arrowAtlas, JUNCTION_GLSL, JUNCTION_GLSL_TOP } from './junctionPaint';
+import { arrowAtlas, JUNCTION_GLSL, JUNCTION_GLSL_TOP, JUNCTIONS_ON } from './junctionPaint';
 
 /** The city's boxes in world x/z (minX, minZ, maxX, maxZ): paving inside them, soil far outside. */
 const cityRects = {
@@ -91,7 +91,7 @@ export function addGroundDetail(material: Material): void {
   patchMaterial(material, 'ground-detail', (shader) => {
     shader.uniforms.cityRects = cityRects;
     shader.uniforms.grassMap = { value: grassTexture() };
-    shader.uniforms.junctionArrows = { value: arrowAtlas() };
+    if (JUNCTIONS_ON) shader.uniforms.junctionArrows = { value: arrowAtlas() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 surface;\nvarying vec4 vSurface;\nvarying vec2 vGroundXZ;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurface = surface;\nvGroundXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
@@ -103,7 +103,7 @@ varying vec4 vSurface;
 varying vec2 vGroundXZ;
 uniform vec4 cityRects[ ${CITY_AREAS.length} ];
 uniform sampler2D grassMap;
-uniform sampler2D junctionArrows;
+${JUNCTIONS_ON ? 'uniform sampler2D junctionArrows;' : ''}
 // Distance to the nearest of the city's boxes (0 inside one).
 float cityDistance( vec2 p ) {
 	float d = 1e9;

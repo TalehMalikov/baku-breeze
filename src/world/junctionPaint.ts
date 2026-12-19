@@ -1,4 +1,8 @@
 import { CanvasTexture, LinearMipmapLinearFilter, NoColorSpace, type Texture } from 'three';
+import { QUALITY } from '../render/quality';
+
+/** Phones get no junction paint (crossroads.ts), so the roads' shader leaves it out too. */
+export const JUNCTIONS_ON = !QUALITY.low;
 
 /**
  * How the junctions are painted on the roads: extra surface kinds the road
@@ -105,7 +109,7 @@ export function arrowAtlas(): Texture {
 }
 
 /** GLSL, at the top of the ground's color code (uniform control flow): the marking frame's derivatives. */
-export const JUNCTION_GLSL_TOP = /* glsl */ `
+export const JUNCTION_GLSL_TOP = !JUNCTIONS_ON ? '' : /* glsl */ `
 vec2 gJdx = dFdx( vSurface.yz );
 vec2 gJdy = dFdy( vSurface.yz );`;
 
@@ -113,7 +117,7 @@ vec2 gJdy = dFdy( vSurface.yz );`;
  * GLSL inside the asphalt branch, after the lane markings: the junction kinds,
  * over the asphalt `gc`, with the roads' paint `gPaint` and kerb `gKerb`.
  */
-export const JUNCTION_GLSL = /* glsl */ `
+export const JUNCTION_GLSL = !JUNCTIONS_ON ? '' : /* glsl */ `
 if ( gKind > 8.5 ) {
 	vec2 jq = vSurface.yz;
 	vec2 jw = max( abs( gJdx ) + abs( gJdy ), vec2( 1e-4 ) );

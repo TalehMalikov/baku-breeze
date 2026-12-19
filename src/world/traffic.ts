@@ -49,6 +49,13 @@ const JUNCTION_ZONE = 14; // meters before a junction where a car asks to cross 
 const MERGE_COS = Math.cos((35 * Math.PI) / 180); // lanes meeting closer to parallel than this merge or fork
 const MERGE_ZONE = 35; // meters either side of a merge or fork where cars on the other lane count as ahead
 const GIVE_UP = 7; // seconds a car waits at a junction before going anyway
+// A jam that never clears (cars waiting on one another round a block or a junction, or for room in
+// a lane that never frees up): the car at its head, once it has stood this many seconds with no
+// light, bus stop or player to wait for, starts over somewhere else if it is out of sight, or else
+// squeezes through for a few seconds, and the queue behind it moves up as usual.
+const STUCK = 20;
+const UNSTICK = 4;
+const UNSTICK_SEEN = 250; // meters from the camera within which it squeezes through rather than starting over
 
 /** A stop line at traffic lights: meters along the lane, and which light (crossroads.ts) it obeys. */
 export interface SignalStop {
@@ -110,6 +117,13 @@ interface Car {
   // right of the new lane) and the lane being left (-1 once clear of it).
   lat: number;
   fromSub: number;
+  // The car it is following (-1 none), whether it is waiting for a reason (a red light, its bus stop,
+  // the player, or a car ahead doing so), seconds it has stood still without one, and seconds left
+  // squeezing through a jam that wouldn't clear.
+  lead: number;
+  calm: boolean;
+  stuck: number;
+  unstick: number;
   // Near the end of its stretch: the lane it will take in the next one, and the point just past
   // the junction it is headed for (NaN when not near the end).
   nsub: number;
@@ -882,7 +896,7 @@ export class Traffic {
           lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: bus ? 0.75 + Math.random() * 0.1 : 0.85 + Math.random() * 0.25, next: -1, claimed: -1,
           claimLane: -1, wait: 0, style, bus, len: bus ? BUS_LENGTH : FLEET[style].length, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
           stopLane: -1, stopS: 0, stopAt: 0, stopId: -1, served: -1, dwell: 0, pull: 0, curbShift: 0, lat: 0, fromSub: -1,
-          nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevSub: 0, dwellAll: 0,
+          nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevSub: 0, dwellAll: 0, lead: -1, calm: false, stuck: 0, unstick: 0,
         };
         this.cars.push(car);
         if (!this.place(car)) car.lane = -1;
@@ -917,6 +931,16 @@ export class Traffic {
         if (!this.place(car)) continue;
       }
       if (Math.hypot(car.x - cx, car.z - cz) > LIVE && !this.place(car)) continue;
+      // The head of a jam that won't clear (the car ahead, if any, has stood there no longer and isn't
+      // already squeezing through) gets going again.
+      if (car.unstick <= 0 && car.stuck > STUCK) {
+        const o = car.lead >= 0 ? this.cars[car.lead] : null;
+        if (!o || (o.unstick <= 0 && o.v < 0.5 && o.stuck <= car.stuck)) {
+          car.stuck = 0;
+          car.lead = -1;
+          if (Math.hypot(car.x - cx, car.z - cz) < UNSTICK_SEEN || !this.place(car)) car.unstick = UNSTICK;
+        }
+      }
 
       let lane = this.lanes[car.lane];
       if (car.next < 0) {
@@ -925,7 +949,10 @@ export class Traffic {
       }
       const toEnd = lane.length - car.s;
       this.leader(i, car);
-      let gap = this.gap;
+      car.lead = this.lead;
+      const leadGap = this.gap;
+      // Squeezing through a stuck jam: past the cars in the way.
+      let gap = car.unstick > 0 ? Infinity : this.gap;
       let leadSpeed = this.leadSpeed;
 
       // Wait at the stop line, clear of the junction box, until the junction ahead is clear (on a
@@ -952,7 +979,7 @@ export class Traffic {
       }
       if (held && car.claimed === lane.to && car.claimLane === car.lane) this.release(car);
       const stopBack = Math.min(Math.max(this.radius[lane.to] + 1, 2.5), lane.length * 0.5);
-      if (!held && toEnd < JUNCTION_ZONE + stopBack && this.crossing[lane.to] && !atStop) {
+      if (!held && car.unstick <= 0 && toEnd < JUNCTION_ZONE + stopBack && this.crossing[lane.to] && !atStop) {
         if (car.claimed >= 0 && car.claimed !== lane.to && car.lane !== car.claimLane) this.release(car);
         if (!this.claim(car, lane.to)) {
           car.wait += dt;
@@ -977,6 +1004,7 @@ export class Traffic {
       }
 
       // Give way to the player when they're in the road ahead.
+      let blocked = false;
       if (obstacle) {
         const ox = obstacle.x - car.x;
         const oz = obstacle.z - car.z;
@@ -988,6 +1016,7 @@ export class Traffic {
         if (ahead > 0 && ahead < 40 && side < 1.8 && ahead - reach < gap) {
           gap = Math.max(ahead - reach, 0.1);
           leadSpeed = 0;
+          blocked = true;
         }
       }
 
@@ -999,6 +1028,11 @@ export class Traffic {
       const acc = Math.min(Math.max(ACCEL * (free - interact), -9), ACCEL);
       car.v = Math.min(Math.max(v + acc * dt, 0), this.busCap);
       car.s += car.v * dt;
+      const front = car.lead >= 0 ? this.cars[car.lead] : null;
+      car.calm = held || atStop || blocked || (front !== null && front.calm && leadGap < 12);
+      if (car.calm || car.v > 1.5 || car.unstick > 0) car.stuck = 0;
+      else if (car.v < 0.5) car.stuck += dt;
+      if (car.unstick > 0) car.unstick -= dt;
       // Moving over: steer across, faster when moving.
       if (car.lat !== 0) {
         const step = (0.7 + 0.25 * car.v) * dt;
@@ -1027,13 +1061,13 @@ export class Traffic {
         if (!this.roomAt(car.next, best, enter, i)) {
           let free = -1;
           for (let k = 0; k < offs.length; k++) if (this.roomAt(car.next, k, enter, i) && (free < 0 || Math.abs(offs[k] - prevOffset) < Math.abs(offs[free] - prevOffset))) free = k;
-          if (free < 0) {
+          if (free < 0 && car.unstick <= 0) {
             // No room yet (another car just turned in): wait here.
             car.s = lane.length;
             car.v = 0;
             break;
           }
-          best = free;
+          if (free >= 0) best = free;
         }
         car.s = enter;
         car.prevLane = car.lane;

@@ -230,6 +230,18 @@ function headRing(y: number, grow: number, extra: Partial<Ring> = {}): Ring {
   return { y, rx: HEAD.rx * k + grow, zf: HEAD.rz * 0.94 * k + grow, zb: HEAD.rz * 1.05 * k + grow, ...extra };
 }
 
+/**
+ * Tips a knit hat back: its lower edge rises at the front onto the forehead and drops at the back toward
+ * the nape, while the crown stays where it is (sheared rather than turned, so the head can't poke through).
+ */
+function tipBack(g: BufferGeometry, rise: number): BufferGeometry {
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) - p.getZ(i) * rise * (1 - smooth(HEAD.y + 0.02, HEAD.y + 0.13, p.getY(i))));
+  g.computeVertexNormals();
+  fixNormals(g);
+  return g;
+}
+
 /** A sphere moved into the head's shape. */
 function head(d: Detail): BufferGeometry {
   const s = new SphereGeometry(1, d.head[0], d.head[1]);
@@ -480,17 +492,20 @@ export function personGeometry(level: keyof typeof DETAIL = 'close'): BufferGeom
 
   // A knit beanie with a turned-up cuff, slouched a little at the back.
   add(
-    loft(
-      [
-        headRing(1.655, 0.016),
-        headRing(1.69, 0.017),
-        headRing(1.695, 0.012),
-        headRing(1.72, 0.011, { cz: 0.006 }),
-        headRing(1.75, 0.011, { cz: 0.012 }),
-        { y: 1.778, rx: 0.045, zf: 0.042, zb: 0.052, cz: 0.016 },
-        { y: 1.786, rx: 0.012, zf: 0.012, cz: 0.016 },
-      ],
-      R,
+    tipBack(
+      loft(
+        [
+          headRing(1.655, 0.016),
+          headRing(1.69, 0.017),
+          headRing(1.695, 0.012),
+          headRing(1.72, 0.011, { cz: 0.006 }),
+          headRing(1.75, 0.011, { cz: 0.012 }),
+          { y: 1.778, rx: 0.045, zf: 0.042, zb: 0.052, cz: 0.016 },
+          { y: 1.786, rx: 0.012, zf: 0.012, cz: 0.016 },
+        ],
+        R,
+      ),
+      0.22,
     ),
     REGION.accent,
     LIMB.head,
@@ -622,7 +637,7 @@ export function personGeometry(level: keyof typeof DETAIL = 'close'): BufferGeom
     LIMB.trunk,
     shown(WEAR.crossbody),
   );
-  add(new TorusGeometry(0.235, 0.0055, 3, d.fine ? 22 : 14).scale(1, 1, 0.56).rotateX(Math.PI / 2).rotateZ(-0.68).translate(0.0, 1.235, 0.004), REGION.bag, LIMB.trunk, shown(WEAR.crossbody));
+  add(new TorusGeometry(0.25, 0.0055, 3, d.fine ? 22 : 14).scale(1, 0.58, 1).rotateX(Math.PI / 2).rotateZ(0.74).translate(0.0, 1.25, 0.004), REGION.bag, LIMB.trunk, shown(WEAR.crossbody));
   // A shopping bag in the right hand, and its handles.
   add(new BoxGeometry(0.11, 0.32, 0.29).translate(0.23, 0.6, -0.05), REGION.bag, LIMB.armR, shown(WEAR.shoppingBag));
   add(new BoxGeometry(0.012, 0.13, 0.1).translate(0.225, 0.8, -0.05), REGION.bag, LIMB.armR, shown(WEAR.shoppingBag));

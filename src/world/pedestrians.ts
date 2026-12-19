@@ -24,6 +24,7 @@ const STAY_RANGE = 230; // spots closer than this get their people
 const HIDE_ABOVE = 260; // camera altitude above which nobody is drawn (they'd be specks)
 const NEAR = QUALITY.low ? 32 : 45; // closer than this people get the full body
 const CLOSE = QUALITY.low ? 0 : 14; // and closer than this its finest version (not on phones)
+const CLOSE_MAX = 64; // at most this many at the finest; the rest get the full body
 const JUMP = 150; // the camera moved this far in one frame (a link, a jump): start the crowd afresh around it
 const STRIDE = 1.45; // meters per full walking cycle for an average person
 
@@ -182,18 +183,20 @@ class Looks {
 /** One level of detail: an instanced mesh plus the per-person data its shader reads. */
 class Crowd {
   readonly mesh: InstancedMesh;
-  private readonly matrices = new InstanceRing(TOTAL, 16);
-  private readonly rings = {
-    iColA: new InstanceRing(TOTAL, 4),
-    iColB: new InstanceRing(TOTAL, 4),
-    iAnim: new InstanceRing(TOTAL, 4),
-    iBody: new InstanceRing(TOTAL, 4),
-  };
+  private readonly matrices: InstanceRing;
+  private readonly rings: Record<'iColA' | 'iColB' | 'iAnim' | 'iBody', InstanceRing>;
   count = 0;
 
-  constructor(geometry: BufferGeometry, material: MeshStandardMaterial, name: string, shadows: boolean) {
+  constructor(geometry: BufferGeometry, material: MeshStandardMaterial, name: string, shadows: boolean, readonly capacity = TOTAL) {
+    this.matrices = new InstanceRing(capacity, 16);
+    this.rings = {
+      iColA: new InstanceRing(capacity, 4),
+      iColB: new InstanceRing(capacity, 4),
+      iAnim: new InstanceRing(capacity, 4),
+      iBody: new InstanceRing(capacity, 4),
+    };
     for (const [key, ring] of Object.entries(this.rings)) geometry.setAttribute(key, ring.current);
-    this.mesh = new InstancedMesh(geometry, material, TOTAL);
+    this.mesh = new InstancedMesh(geometry, material, capacity);
     this.mesh.instanceMatrix = this.matrices.current;
     this.mesh.frustumCulled = false; // people are culled one by one
     this.mesh.castShadow = shadows;
@@ -222,6 +225,7 @@ class Crowd {
 
   finish(): void {
     this.mesh.count = this.count;
+    this.mesh.visible = this.count > 0; // an empty crowd costs no draw calls
     this.mesh.instanceMatrix = this.matrices.advance(this.count);
     for (const [key, ring] of Object.entries(this.rings)) this.mesh.geometry.setAttribute(key, ring.advance(this.count));
     this.count = 0;
@@ -359,7 +363,7 @@ export class Pedestrians {
     for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1 });
     for (let i = 0; i < TOTAL; i++) this.clock[i] = Math.random() * 100;
     const m = peopleMaterial();
-    this.close = CLOSE > 0 ? new Crowd(personGeometry('close'), m, 'pedestrians-close', true) : null;
+    this.close = CLOSE > 0 ? new Crowd(personGeometry('close'), m, 'pedestrians-close', true, CLOSE_MAX) : null;
     this.near = new Crowd(personGeometry('mid'), m, 'pedestrians-near', true);
     this.far = new Crowd(farPersonGeometry(), m, 'pedestrians-far', false);
     this.group.add(this.near.mesh, this.far.mesh);
@@ -652,6 +656,6 @@ export class Pedestrians {
 
   /** The level of detail for someone this far from the camera. */
   private crowdAt(d: number): Crowd {
-    return d < CLOSE && this.close ? this.close : d < NEAR ? this.near : this.far;
+    return d < CLOSE && this.close && this.close.count < CLOSE_MAX ? this.close : d < NEAR ? this.near : this.far;
   }
 }

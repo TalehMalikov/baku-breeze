@@ -329,9 +329,11 @@ vec3 pPose( vec3 p, vec3 n, out mat3 R, out vec3 obj ) {
 const VARYINGS = /* glsl */ `
 varying vec3 vPersonColor;
 varying vec3 vPersonObj;
-flat varying vec4 vPersonPart;
-flat varying vec2 vPersonBits;
-flat varying vec3 vPersonHair;`;
+// The same at all three corners of a triangle. Not flat: flat varyings make ANGLE's Direct3D 11
+// backend (Chrome on Windows) draw through a geometry shader, which tripled the people's cost.
+varying vec4 vPersonPart;
+varying vec2 vPersonBits; // the few things worn that the fragment shader needs (small, so exact), the style bits
+varying vec3 vPersonHair;`;
 
 /** A cheap hash of a point. */
 const HASH = /* glsl */ `
@@ -397,7 +399,7 @@ float pSheen = 0.0;
 			float m = beard == 3 ? max( tache, 0.35 * max( jaw, side ) ) : max( max( jaw, tache ), side );
 			c = mix( c, hair * ( 0.75 + 0.3 * pNoise( o * 900.0 ) ), m * ( beard == 1 ? 0.42 : 0.88 ) );
 		}
-		if ( ( wearBits & ${1 << WEAR.hair} ) != 0 ) {
+		if ( ( wearBits & 1 ) != 0 ) {
 			vec3 qn = q / vec3( ${f(HEAD.rx)}, ${f(HEAD.ry)}, ${f(HEAD.rz)} );
 			float jitter = ( pNoise( o * 300.0 ) - 0.5 ) * 0.06;
 			float male = 1.0 - female;
@@ -414,7 +416,7 @@ float pSheen = 0.0;
 			pRough = mix( 0.6, 0.5, hm );
 			pH = hm * strands * 0.0004;
 		} else pRough = 0.5;
-	} else if ( region == ${REGION.skin} || ( region == ${REGION.hand} && ( wearBits & ${1 << WEAR.gloves} ) == 0 ) ) {
+	} else if ( region == ${REGION.skin} || ( region == ${REGION.hand} && ( wearBits & 2 ) == 0 ) ) {
 		pRough = 0.58;
 		if ( region == ${REGION.hand} ) {
 			// Fingers.
@@ -423,7 +425,7 @@ float pSheen = 0.0;
 		}
 	} else if ( region == ${REGION.hand} ) {
 		pRough = 0.5; // leather or knit gloves
-	} else if ( region == ${REGION.top} || region == ${REGION.fur} && ( wearBits & ${1 << WEAR.fur} ) == 0 ) {
+	} else if ( region == ${REGION.top} || region == ${REGION.fur} && ( wearBits & 4 ) == 0 ) {
 		bool body = limb == ${LIMB.trunk} || limb == ${LIMB.hem};
 		bool front = body && o.z < - 0.045;
 		if ( fabric == 1 ) {
@@ -488,7 +490,7 @@ float pSheen = 0.0;
 		bool legs = limb == ${LIMB.legR} || limb == ${LIMB.legL};
 		vec2 lc = vec2( sign( o.x ) * 0.09, 0.012 );
 		float legFront = smoothstep( 0.0, - 0.05, o.z - lc.y );
-		if ( legs && ( wearBits & ${1 << WEAR.boots} ) != 0 && o.y < 0.45 ) {
+		if ( legs && ( wearBits & 8 ) != 0 && o.y < 0.45 ) {
 			pRough = 0.38;
 			c *= 0.95 + 0.1 * pNoise( o * 50.0 );
 		} else if ( skirtPart ) {
@@ -603,7 +605,7 @@ transformed = pPosed;
 	vPersonColor = c;
 	vPersonObj = pObj;
 	vPersonPart = vec4( aPart, fract( iColA.x * 0.000731 + iColB.y * 0.000419 ) );
-	vPersonBits = iBody.xy;
+	vPersonBits = vec2( float( pWears( ${WEAR.hair} ) ) + 2.0 * float( pWears( ${WEAR.gloves} ) ) + 4.0 * float( pWears( ${WEAR.fur} ) ) + 8.0 * float( pWears( ${WEAR.boots} ) ), iBody.y );
 	vPersonHair = pColor( iColA.z );
 }`,
       );

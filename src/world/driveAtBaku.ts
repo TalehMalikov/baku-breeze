@@ -21,6 +21,7 @@ import { addLampLight } from '../render/lampLight';
 import { addBounce, addHaze, cityLightUniforms, patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import { compileFor } from '../render/warmUp';
+import { AZADLIQ_OUTLINE, onAzadliqAvenue } from './azadliqLayout';
 import { setDrapeHole } from './drape';
 import { makeDabArea, type DabArea } from './driveAtBakuArea';
 import { DAB_CLOSED, DAB_OUTLINE, DAB_ROADS } from './driveAtBakuOutline';
@@ -48,16 +49,24 @@ export const DAB_THEIR_GOVERNMENT_HOUSE = params.get('dab-gh') === '1';
 export const DAB_TREES: 'ours' | 'theirs' = params.get('dab-trees') === 'theirs' ? 'theirs' : 'ours';
 
 let area: DabArea | null = null;
-/** The district's outline, cut into indexed triangles on first use. */
+/** The district's outline, cut into indexed triangles on first use. Azadliq Square, ours, is a hole in it. */
 export function dabArea(): DabArea {
-  return (area ??= DAB_SMALL ? makeDabArea([[DAB_REGION]]) : makeDabArea(DAB_OUTLINE, 0.1));
+  return (area ??= DAB_SMALL ? makeDabArea([[DAB_REGION, AZADLIQ_OUTLINE]]) : makeDabArea(DAB_OUTLINE, 0.1));
 }
 
-/** Before the city is built: the land, roads and areas leave the district bare for their ground. */
+/**
+ * Before the city is built: the land, roads and areas leave the district bare
+ * for their ground, and Azadliq Square for ours (azadliqSquare.ts, laid before this).
+ */
 export function prepareDriveAtBaku(): void {
   if (!DAB_ON) return;
   const a = dabArea();
-  setDrapeHole({ box: a.box, outside: (poly) => a.outside(poly) });
+  const square = makeDabArea([[AZADLIQ_OUTLINE]]);
+  const [b, s] = [a.box, square.box];
+  setDrapeHole({
+    box: { x0: Math.min(b.x0, s.x0), z0: Math.min(b.z0, s.z0), x1: Math.max(b.x1, s.x1), z1: Math.max(b.z1, s.z1) },
+    outside: (poly) => a.outside(poly).flatMap((p) => square.outside(p)),
+  });
 }
 
 /** OSM buildings the district draws instead: those whose outline's middle lies inside it. */
@@ -159,11 +168,14 @@ export function dabProps(props: PropsData): PropsData {
   };
 }
 
-/** Inside the district and on his carriageway, where our roads don't draw it (null without the district). */
+/**
+ * Inside the district and on his carriageway, or on Neftchilar Avenue before
+ * Azadliq Square, where our roads don't draw it (null without the district).
+ */
 export function dabCarriageway(): ((x: number, z: number) => boolean) | null {
   if (!DAB_ON) return null;
   const a = dabArea();
-  return (x, z) => a.inside(x, z) && dabRoads().inside(x, z);
+  return (x, z) => (a.inside(x, z) && dabRoads().inside(x, z)) || onAzadliqAvenue(x, z);
 }
 
 /** Where his buildings stand on our streets, which our cars keep out of (null without the district). */

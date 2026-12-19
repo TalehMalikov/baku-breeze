@@ -13,6 +13,8 @@
  * written to src/world/driveAtBakuOutline.ts, leaving out our own landmarks,
  * the Old City and the Boulevard. `--low` (phones): the Government House
  * district only (DAB_REGION in src/world/driveAtBakuRegion.ts), smaller textures, no trees.
+ * Both leave out Azadliq Square and the avenue in front of Government House
+ * (AZADLIQ_OUTLINE in src/world/azadliqLayout.ts), which the app draws itself.
  *
  * Fitting: one similarity transform (DAB_TRANSFORM), then a smooth field of a
  * few meters that moves his roads onto OpenStreetMap's (least squares on
@@ -35,6 +37,7 @@ import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization, KHRTextureT
 import { cloneDocument, prune, quantize, reorder, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
+import { AZADLIQ_OUTLINE } from '../../src/world/azadliqLayout.ts';
 import { makeDabArea, type DabArea } from '../../src/world/driveAtBakuArea.ts';
 import { DAB_EDGE_FADE, DAB_REGION, DAB_TRANSFORM } from '../../src/world/driveAtBakuRegion.ts';
 import {
@@ -758,6 +761,31 @@ function closedRoads(roofs: Int32Array, comps: Comp[], prims: Prim[], keep: Set<
   return traceMask(g, dilate(hit, w, h, 2), 0.5);
 }
 
+/** Whether a point lies inside a ring (flat x, z; even-odd). */
+function inRing(x: number, z: number, r: readonly number[]): boolean {
+  let inside = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    if (r[i + 1] > z !== r[j + 1] > z && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Azadliq Square and the avenue before Government House are ours (azadliqSquare.ts): the outline
+ * goes in as a hole, exactly, in the polygon round it (the Government House district is filled
+ * whole, so nothing else lies there).
+ */
+function withAzadliqHole(polygons: number[][][]): number[][][] {
+  const [x, z] = AZADLIQ_OUTLINE;
+  const holder = polygons.find((p) => inRing(x, z, p[0]) && !p.slice(1).some((r) => inRing(x, z, r)));
+  if (!holder) throw new Error('Azadliq Square lies outside the district');
+  for (let k = 0; k < AZADLIQ_OUTLINE.length; k += 2) {
+    if (!inRing(AZADLIQ_OUTLINE[k], AZADLIQ_OUTLINE[k + 1], holder[0])) throw new Error('Azadliq Square reaches out of the district');
+  }
+  holder.push([...AZADLIQ_OUTLINE]);
+  return polygons;
+}
+
 function writeOutlineModule(polys: number[][][], roads: number[][][], closed: number[][][]): void {
   // Decimeters, each point as base-36 steps from the one before: compact in the bundle.
   const encode = (r: number[]) => {
@@ -1320,6 +1348,7 @@ async function main(): Promise<void> {
   } else {
     polygons = outline(ours, oursRoofs, comps, osm);
   }
+  polygons = withAzadliqHole(polygons);
   const area = makeDabArea(polygons);
   const side = new SideField(area);
 

@@ -139,6 +139,16 @@ interface Car {
   pitch: number;
 }
 
+/** Whether lane `b` carries straight on from lane `a` (within 20 degrees where they meet). */
+function straightOn(a: Lane, b: Lane): boolean {
+  const n = a.pts.length;
+  const ax = a.pts[n - 2] - a.pts[n - 4];
+  const az = a.pts[n - 1] - a.pts[n - 3];
+  const bx = b.pts[2] - b.pts[0];
+  const bz = b.pts[3] - b.pts[1];
+  return ax * bx + az * bz > 0.94 * Math.hypot(ax, az) * Math.hypot(bx, bz);
+}
+
 /** Where the lanes run, meters right of the lane's line: as many as the markings show. */
 function laneOffsets(lane: Lane): number[] {
   const h = lane.half;
@@ -558,14 +568,18 @@ export class Traffic {
     let lane = this.lanes[car.lane];
     let at = s;
     let offset = this.offsets[car.lane][car.sub];
+    // Straight on, the lanes' lines run on into each other and a jump across is steered over
+    // (`lat`), so the path keeps this lane's offset beyond either end.
     if (s > lane.length && car.next >= 0) {
       at = s - lane.length;
-      offset = this.offsets[car.next][Math.max(car.nsub, 0)];
-      lane = this.lanes[car.next];
+      const next = this.lanes[car.next];
+      if (!straightOn(lane, next)) offset = this.offsets[car.next][Math.max(car.nsub, 0)];
+      lane = next;
     } else if (s < 0 && car.prevLane >= 0) {
-      lane = this.lanes[car.prevLane];
+      const prev = this.lanes[car.prevLane];
+      if (!straightOn(prev, lane)) offset = this.offsets[car.prevLane][car.prevSub];
+      lane = prev;
       at = lane.length + s;
-      offset = this.offsets[car.prevLane][car.prevSub];
     }
     const on = Math.min(Math.max(at, 0), lane.length);
     sampleLane(lane, on, offset + side, 0, this.sample);
@@ -1027,8 +1041,13 @@ export class Traffic {
         // Keep to the closest lane (buses to the curb lane, where their stops are), with the odd
         // lane change, but only into a lane with room.
         let best = this.entrySub(car, car.next);
+        const straight = straightOn(lane, this.lanes[car.next]);
         if (!car.bus && offs.length > 1 && Math.random() < 0.15) {
           const other = Math.min(Math.max(best + (Math.random() < 0.5 ? -1 : 1), 0), offs.length - 1);
+          if (this.roomAt(car.next, other, enter, i)) best = other;
+        } else if (!car.bus && straight && offs.length > this.offsets[car.lane].length && Math.random() < 0.6) {
+          // Where the road widens straight on, cars spread over the new lanes.
+          const other = Math.floor(Math.random() * offs.length);
           if (this.roomAt(car.next, other, enter, i)) best = other;
         }
         if (!this.roomAt(car.next, best, enter, i)) {
@@ -1042,6 +1061,10 @@ export class Traffic {
           }
           best = free;
         }
+        // Straight on, a lane that lies further across (the road widens or narrows) is steered over
+        // to, like a lane change, rather than jumped to.
+        const jump = prevOffset - offs[best];
+        if (straight && Math.abs(jump) < 16) car.lat += jump;
         car.s = enter;
         car.prevLane = car.lane;
         car.prevSub = car.sub;

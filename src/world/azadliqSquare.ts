@@ -152,7 +152,7 @@ if ( vColor.r > 1.5 ) {
 		float far = clamp( max( gw.x, gw.y ) * 3.0 - 0.3, 0.0, 1.0 );
 		float slab = mix( e.x * e.y, 0.98, far );
 		float h = mix( azqHash( floor( g ) + 17.0 ), 0.5, far );
-		vec3 granite = mix( vec3( 0.29, 0.285, 0.275 ), vec3( 0.37, 0.362, 0.35 ), h ) * ( 0.95 + 0.1 * azqNoiseAA( q * 0.9, qw * 0.9 ) );
+		vec3 granite = mix( vec3( 0.305, 0.3, 0.29 ), vec3( 0.35, 0.343, 0.332 ), h ) * ( 0.95 + 0.1 * azqNoiseAA( q * 0.9, qw * 0.9 ) );
 		vec3 c = mix( granite * 0.72, granite, slab );
 		// A darker curb course along the square.
 		c = mix( c, vec3( 0.17, 0.168, 0.162 ), 1.0 - smoothstep( 0.6 - qw.y, 0.6 + qw.y, q.y - ${f(A.forecourt.c0)} ) );

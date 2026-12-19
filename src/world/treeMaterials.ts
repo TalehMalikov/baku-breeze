@@ -1,0 +1,211 @@
+import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector4, type Material, type WebGLProgramParametersWithUniforms } from 'three';
+import { addLampLight } from '../render/lampLight';
+import { patchMaterial } from '../render/patches';
+import { WOOD_UV, leafAtlas, patchLeafCards } from './treeCrowns';
+import { THINNING } from './treeModels';
+
+/*
+ * Materials for the city's trees: one for a tree's leaf cards and wood
+ * together (so each form is one draw call), and one for the far crowns. Every
+ * tree is the same instanced model as its neighbours of the same form, so the
+ * vertex shader makes each its own: a smooth warp seeded by where the tree
+ * stands (the bend of its trunk and limbs, the lobes of its crown) and a share
+ * of its leaf cards dropped at random (its own gaps). The shadow pass runs the
+ * same code, so shadows match the trees that cast them.
+ */
+
+/** Uniforms shared by the tree materials. */
+export const treeUniforms = {
+  /** Meters each tree's crown is warped by (at most, high in the crown). */
+  treeWarp: { value: 0.45 },
+  /** Share of each tree's leaf cards dropped. */
+  treeThin: { value: THINNING },
+  /** Where the levels of detail were last chosen: camera x, z, height above the ground (for the cutoff), and the mid range. */
+  treeLod: { value: new Vector4(0, 0, 0, 0) },
+  /** Meters per level-of-detail cell. */
+  treeCell: { value: 40 },
+};
+
+const NOISE = /* glsl */ `
+float treeHash( vec3 p ) {
+	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
+	p += dot( p, p.yzx + 33.33 );
+	return fract( ( p.x + p.y ) * p.z );
+}
+float treeNoise( vec3 x ) {
+	vec3 i = floor( x );
+	vec3 f = fract( x );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( mix( treeHash( i ), treeHash( i + vec3( 1, 0, 0 ) ), f.x ), mix( treeHash( i + vec3( 0, 1, 0 ) ), treeHash( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+	            mix( mix( treeHash( i + vec3( 0, 0, 1 ) ), treeHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( treeHash( i + vec3( 0, 1, 1 ) ), treeHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+}`;
+
+/** GLSL after begin_vertex: thins and warps each instance. */
+const WARP = /* glsl */ `
+#ifdef USE_INSTANCING
+{
+	vec3 treeAt = instanceMatrix[ 3 ].xyz;
+	float s1 = fract( sin( dot( treeAt.xz, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+	float s2 = fract( s1 * 7.31 + 0.17 );
+	float s3 = fract( s1 * 13.7 + 0.43 );
+	if ( aCard >= 0.0 && fract( aCard + s2 * 5.17 ) < treeThin ) transformed = vec3( 0.0 );
+	vec3 q = transformed * 0.33 + vec3( s1, s2, s3 ) * 40.0;
+	float treeUp = smoothstep( 0.5, 6.0, transformed.y );
+	transformed += vec3( sin( q.y + q.z * 0.7 ), 0.5 * sin( q.x * 0.8 + q.z ), sin( q.x + q.y * 0.9 ) ) * ( treeWarp * treeUp );
+}
+#endif`;
+
+function addWarp(material: Material): void {
+  patchMaterial(material, 'tree-warp', (shader: WebGLProgramParametersWithUniforms) => {
+    shader.uniforms.treeWarp = treeUniforms.treeWarp;
+    shader.uniforms.treeThin = treeUniforms.treeThin;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float treeWarp;\nuniform float treeThin;\nattribute float aCard;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WARP}`);
+  });
+}
+
+/** GLSL after begin_vertex: hides far crowns in the cells the near and mid trees are drawn in. */
+const CUTOUT = /* glsl */ `
+#ifdef USE_INSTANCING
+{
+	vec2 cc = ( floor( instanceMatrix[ 3 ].xz / treeCell ) + 0.5 ) * treeCell;
+	vec2 dd = max( abs( treeLod.xy - cc ) - 0.5 * treeCell, 0.0 );
+	if ( length( vec3( dd, treeLod.z ) ) < treeLod.w ) transformed = vec3( 0.0 );
+}
+#endif`;
+
+function addCutout(material: Material): void {
+  patchMaterial(material, 'tree-cutout', (shader: WebGLProgramParametersWithUniforms) => {
+    shader.uniforms.treeLod = treeUniforms.treeLod;
+    shader.uniforms.treeCell = treeUniforms.treeCell;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec4 treeLod;\nuniform float treeCell;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${CUTOUT}`);
+  });
+}
+
+let kit: {
+  trees: MeshStandardMaterial;
+  far: MeshStandardMaterial;
+  treesDepth: MeshDepthMaterial;
+  farDepth: MeshDepthMaterial;
+} | null = null;
+
+/** The tree materials, made once at startup (so the warm-up prepares them). */
+export function treeMaterials(): NonNullable<typeof kit> {
+  if (kit) return kit;
+  const trees = new MeshStandardMaterial({ map: leafAtlas(), alphaTest: 0.5, side: DoubleSide, vertexColors: true, roughness: 1, metalness: 0, envMapIntensity: 0.7 });
+  trees.defines = { TREE_WOOD_FLAG: '' };
+  patchLeafCards(trees);
+  addBark(trees);
+  // Crowns over a lit street glow from below.
+  addLampLight(trees, { perVertex: true, strength: 0.55 });
+  addWarp(trees);
+  const far = farCrownMaterial();
+  const treesDepth = new MeshDepthMaterial();
+  addWarp(treesDepth);
+  const farDepth = new MeshDepthMaterial();
+  addCutout(farDepth);
+  kit = { trees, far, treesDepth, farDepth };
+  return kit;
+}
+
+/**
+ * The wood drawn with the leaves: told apart by the one texel it samples. It is
+ * opaque (no edge-on fading, no light through it), seen from outside only, and
+ * carries its bark: ridges and dark furrows (black locust, mulberry, pine) or the
+ * plane tree's peeling patches of olive-gray over cream, in the model's own
+ * space so each limb keeps its pattern.
+ */
+function addBark(material: MeshStandardMaterial): void {
+  patchMaterial(material, 'bark', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aBark;\nvarying float vBark;\nvarying vec3 vBarkPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = aBark;\nvBarkPos = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vBark;\nvarying vec3 vBarkPos;\nfloat treeWood = 0.0;\n${NOISE}`)
+      .replace(
+        '#include <clipping_planes_fragment>',
+        /* glsl */ `#include <clipping_planes_fragment>
+treeWood = step( abs( vMapUv.x - ${WOOD_UV[0].toFixed(7)} ) + abs( vMapUv.y - ${WOOD_UV[1].toFixed(7)} ), 2e-4 );
+if ( treeWood > 0.5 && ! gl_FrontFacing ) discard;`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+if ( treeWood > 0.5 ) {
+	diffuseColor.a = 1.0;
+	float barkK = abs( vBark );
+	float fur = treeNoise( vBarkPos * vec3( 7.0, 1.2, 7.0 ) ) * 0.65 + treeNoise( vBarkPos * vec3( 17.0, 3.0, 17.0 ) + 5.0 ) * 0.35;
+	if ( vBark > 1.5 ) {
+		// A crown's core: mottled like leaves in shade, so it never reads as a smooth egg.
+		float clump = treeNoise( vBarkPos * 2.2 ) * 0.6 + treeNoise( vBarkPos * 5.5 + 3.0 ) * 0.4;
+		diffuseColor.rgb *= mix( 0.55, 1.2, clump );
+	} else if ( vBark > 0.0 ) {
+		// Ridges and dark furrows between them.
+		diffuseColor.rgb *= mix( 1.0, mix( 0.45, 1.15, smoothstep( 0.3, 0.62, fur ) ), barkK );
+	} else if ( vBark < 0.0 ) {
+		// Peeling plates: cream where the old bark has flaked off, olive-gray where it hasn't.
+		float plate = smoothstep( 0.44, 0.56, treeNoise( vBarkPos * vec3( 2.6, 1.6, 2.6 ) + 11.0 ) * 0.75 + fur * 0.25 );
+		diffuseColor.rgb *= mix( vec3( 1.0 ), mix( vec3( 0.8, 0.82, 0.72 ), vec3( 1.34, 1.3, 1.12 ), plate ), barkK );
+	}
+}`,
+      );
+  });
+}
+
+/**
+ * The far crowns: leaf clumps from world-space noise (as bump and color
+ * variation), and ragged crown edges cut where the surface turns away from
+ * the eye, so crowns read as leaves rather than smooth blobs. Hidden where the
+ * near and mid trees stand.
+ */
+function farCrownMaterial(): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+  patchMaterial(material, 'foliage', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vec4 leafWorld = modelMatrix * vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+leafWorld = modelMatrix * instanceMatrix * vec4( transformed, 1.0 );
+#endif
+vLeafPos = leafWorld.xyz;
+vLeafy = color.g > color.r * 1.05 ? 1.0 : 0.0;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;\n${NOISE}`)
+      .replace(
+        '#include <clipping_planes_fragment>',
+        /* glsl */ `#include <clipping_planes_fragment>
+float leafClump = treeNoise( vLeafPos * 2.0 ) * 0.45 + treeNoise( vLeafPos * 5.0 ) * 0.33 + treeNoise( vLeafPos * 11.0 ) * 0.22;
+if ( vLeafy > 0.5 ) {
+	float facing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
+	if ( leafClump < ( 1.0 - facing ) * 0.85 - 0.1 ) discard;
+}`,
+      )
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif ( vLeafy > 0.5 ) diffuseColor.rgb *= mix( vec3( 0.72, 0.74, 0.8 ), vec3( 1.22, 1.2, 1.02 ), leafClump );')
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `#include <normal_fragment_maps>
+if ( vLeafy > 0.5 ) {
+	// Bump from the clump noise (Mikkelsen's surface-gradient method).
+	vec3 sp = - vViewPosition;
+	vec3 sx = dFdx( sp );
+	vec3 sy = dFdy( sp );
+	vec2 dh = vec2( dFdx( leafClump ), dFdy( leafClump ) ) * 1.3;
+	vec3 r1 = cross( sy, normal );
+	vec3 r2 = cross( normal, sx );
+	float det = dot( sx, r1 );
+	vec3 bumped = abs( det ) * normal - sign( det ) * ( dh.x * r1 + dh.y * r2 );
+	normal = dot( bumped, bumped ) > 1e-20 ? normalize( bumped ) : normal;
+}`,
+      );
+  });
+  addLampLight(material, { perVertex: true, strength: 0.5 });
+  addCutout(material);
+  return material;
+}

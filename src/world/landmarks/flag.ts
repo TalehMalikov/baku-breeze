@@ -1,7 +1,6 @@
 import {
   AdditiveBlending,
   BufferGeometry,
-  Color,
   CylinderGeometry,
   DataTexture,
   DoubleSide,
@@ -429,9 +428,8 @@ function flagMaterial(motion: FlagMotion, floods: Vector3[]): MeshPhysicalMateri
     roughness: 0.32,
     metalness: 0,
     side: DoubleSide,
-    sheen: 0.25,
-    sheenRoughness: 0.3,
-    sheenColor: new Color(0.35, 0.35, 0.35),
+    // Satin is smooth and glossy, not fuzzy: no velvet sheen, which washed the
+    // sunlit red to pink (209,93,94 on screen against about 200,20,40 in photos).
     specularIntensity: 0.5,
   });
   const flood = floods.map((p) => `vec3( ${f(p.x)}, ${f(p.y)}, ${f(p.z)} )`);

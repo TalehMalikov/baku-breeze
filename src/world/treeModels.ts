@@ -631,7 +631,7 @@ function core(form: Form, crown: Crown, wood: Wood, mid: boolean, seed: number, 
   const env = crown.env;
   const leaf = new Color(form.leaf).multiplyScalar(form.coreShade ?? 0.58);
   const c = new Color();
-  const shade = (p: Vector3) => c.copy(leaf).multiplyScalar(0.7 + 0.45 * Math.min(Math.max((p.y - env.bottom) / (env.top - env.bottom), 0), 1));
+  const shade = (p: Vector3) => c.copy(leaf).multiplyScalar(0.72 + 0.6 * Math.min(Math.max((p.y - env.bottom) / (env.top - env.bottom), 0), 1));
   const h = (env.top - env.bottom) / 2;
   const at = crown.center.clone();
   at.y = env.bottom + (env.top - env.bottom) * env.peak * 0.9 + h * (1 - env.peak) * 0.2;
@@ -1136,13 +1136,21 @@ function growPalm(f: Palm, seed: number): [TreeGeometries, TreeGeometries, Crown
   return [{ leaves: leaves(false, r), wood: wood(false) }, { leaves: leaves(true, rng(seed + 1)), wood: wood(true) }, crown];
 }
 
+/** How many of a species' forms phones keep (fewer draw calls): two of the common street and park trees, one of the rest. */
+const PHONE_FORMS: Record<TreeSpecies, number> = { broadleaf: 2, mulberry: 2, acacia: 2, pine: 2, cypress: 1, olive: 1, palm: 1, shrub: 1 };
+
+/** A species' forms. */
+function formsOf(sp: TreeSpecies): Form[] {
+  return QUALITY.low ? FORMS[sp].slice(0, PHONE_FORMS[sp]) : FORMS[sp];
+}
+
 let models: TreeModel[][] | null = null;
 
 /** Every species' forms, in TREE_SPECIES order of `species`, built once. */
 export function treeModels(species: readonly TreeSpecies[]): TreeModel[][] {
   if (models) return models;
   models = species.map((sp, si) =>
-    FORMS[sp].map((form, fi) => {
+    formsOf(sp).map((form, fi) => {
       const seed = 1000 + si * 97 + fi * 13;
       const [near, mid, crown] =
         form.kind === 'broad' ? growBroad(form, seed, TILE[sp])
@@ -1176,5 +1184,5 @@ function oneGeometry({ leaves, wood }: TreeGeometries): BufferGeometry {
 
 /** The forms' shares of a species' trees: [in parks and lawns, along streets]. */
 export function formWeights(sp: TreeSpecies): [number, number][] {
-  return FORMS[sp].map((f) => f.weight);
+  return formsOf(sp).map((f) => f.weight);
 }

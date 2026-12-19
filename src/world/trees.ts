@@ -35,16 +35,23 @@ import { FORMS, formWeights, treeModels, type TreeModel } from './treeModels';
  * whole street of plane trees is a couple of draw calls) whenever the camera
  * has moved or turned enough; cells out of view (and out of reach of their
  * shadows) are left out. The far crowns stay put in 250 m chunks and hide, in
- * their vertex shader, in the cells the near and mid trees are drawn in.
+ * their vertex shader, in the cells the near and mid trees are drawn in. Only
+ * the near trees cast their own shadows; beyond them the far crowns cast the
+ * shadows (a little shrunk), the mid trees' too.
  */
 const CHUNK = 250;
 const CELL = 40;
 const NEAR = QUALITY.low ? 55 : 95;
 const MID = QUALITY.low ? 240 : 380;
+/** Flying higher than this above the ground, the mid range shrinks by MID_DROP m per meter climbed (seen from high up, the far crowns do). */
+const MID_HIGH = QUALITY.low ? 100 : 150;
+const MID_DROP = 0.8;
 /** Beyond this, trees are lost in the haze and not drawn at all. */
 const FAR = QUALITY.low ? 1700 : 2200;
 /** Bushes are small: beyond this they aren't drawn either. */
-const SHRUB_FAR = QUALITY.low ? 260 : 420;
+const SHRUB_FAR = QUALITY.low ? 150 : 420;
+/** Bushes are drawn in full this far (phones draw them in full all the way, with one draw call fewer). */
+const SHRUB_NEAR = QUALITY.low ? SHRUB_FAR : Math.min(NEAR, SHRUB_FAR);
 /** Tree beds (grates, curbs, planters) are drawn in chunks within this of the camera. */
 const BEDS_NEAR = QUALITY.low ? 120 : 155;
 
@@ -381,16 +388,17 @@ function build(all: readonly TreeSpot[], group: Group, terrain: Terrain): void {
       mesh.count = 0;
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
-      // Bushes are many and low: their shadows would cost more than they show.
-      mesh.castShadow = !shrub;
+      // Bushes are many and low: their shadows would cost more than they show. The mid trees'
+      // shadows are cast by their far crowns (cheaper, and as good at that distance).
+      mesh.castShadow = !shrub && level === 'near';
       mesh.customDepthMaterial = mats.treesDepth;
       mesh.name = `trees-${level}-${f.model.name}`;
       group.add(mesh);
       return { mesh, matrix, color, filled: 0 };
     };
-    const reachNear = shrub ? Math.min(NEAR, SHRUB_FAR) : NEAR;
-    const reachMid = shrub ? SHRUB_FAR : MID;
-    f.pools = [make(f.model.near, most(list, reachNear), 'near'), make(f.model.mid, Math.max(most(list, reachMid), 1), 'mid')];
+    const reachNear = shrub ? SHRUB_NEAR : NEAR;
+    const reachMid = shrub ? (SHRUB_NEAR < SHRUB_FAR ? SHRUB_FAR : 0) : MID;
+    f.pools = [make(f.model.near, most(list, reachNear), 'near'), make(f.model.mid, reachMid ? Math.max(most(list, reachMid), 1) : 1, 'mid')];
   });
 
   // Far crowns and tree beds, by chunk.
@@ -432,7 +440,7 @@ function build(all: readonly TreeSpot[], group: Group, terrain: Terrain): void {
       mesh.computeBoundingSphere();
       mesh.receiveShadow = true;
       mesh.castShadow = true;
-      mesh.customDepthMaterial = mats.farDepth;
+      mesh.customDepthMaterial = palms ? mats.farPalmDepth : mats.farDepth;
       mesh.name = `${palms ? 'palms' : 'trees'}-far-${key}`;
       group.add(mesh);
       chunk.far.push(mesh);
@@ -492,9 +500,9 @@ export function updateTrees(camera: Camera, altitude: number): void {
     const dx = Math.max(Math.abs(x - c.cx) - CHUNK / 2, 0);
     const dz = Math.max(Math.abs(z - c.cz) - CHUNK / 2, 0);
     const d = Math.hypot(dx, dz, above);
-    // Wholly inside the mid range, a chunk's far crowns are all cut out: don't draw it at all.
+    // Wholly inside the near range, a chunk's far crowns are all cut out, shadows too: don't draw it at all.
     const farthest = Math.hypot(Math.abs(last.x - c.cx) + CHUNK / 2, Math.abs(last.z - c.cz) + CHUNK / 2, last.above);
-    const far = d < FAR && farthest >= MID;
+    const far = d < FAR && farthest >= NEAR;
     for (const mesh of c.far) mesh.visible = far;
     for (const mesh of c.beds) mesh.visible = d < BEDS_NEAR;
   }
@@ -507,7 +515,9 @@ function fill(camera: Camera, x: number, z: number, above: number): void {
   last.z = z;
   last.above = above;
   last.dir.copy(look);
-  treeUniforms.treeLod.value.set(x, z, above, MID);
+  const mid = Math.fround(Math.max(MID - Math.max(above - MID_HIGH, 0) * MID_DROP, NEAR));
+  treeUniforms.treeLod.value.set(x, z, above, mid);
+  treeUniforms.treeShadowLod.value.set(x, z, above, NEAR);
   // The view cone, widened by what turning a little more would bring in.
   const cam = camera as PerspectiveCamera;
   const half = Math.atan(Math.tan(((cam.fov ?? 60) * Math.PI) / 360) * Math.hypot(1, cam.aspect ?? 1.8)) + 0.2;
@@ -522,7 +532,7 @@ function fill(camera: Camera, x: number, z: number, above: number): void {
       const dx = Math.max(Math.abs(x - cell.x) - CELL / 2, 0);
       const dz = Math.max(Math.abs(z - cell.z) - CELL / 2, 0);
       cell.d = Math.hypot(dx, dz, above);
-      if (cell.d >= MID) continue;
+      if (cell.d >= mid) continue;
       toCell.set(cell.x - camera.position.x, cell.y + 6 - camera.position.y, cell.z - camera.position.z);
       const dist = toCell.length();
       if (dist > AROUND) {
@@ -536,12 +546,11 @@ function fill(camera: Camera, x: number, z: number, above: number): void {
   order.sort((a, b) => a.d - b.d);
   for (const f of forms) if (f.pools) f.pools[0].filled = f.pools[1].filled = 0;
   for (const cell of order) {
-    const level = cell.d < NEAR ? 0 : 1;
     const runs = cell.runs;
     for (let r = 0; r < runs.length; r += 3) {
       const f = forms[runs[r]];
       if (!f.pools || (f.shrub && cell.d >= SHRUB_FAR)) continue;
-      const pool = f.pools[level];
+      const pool = f.pools[cell.d < (f.shrub ? SHRUB_NEAR : NEAR) ? 0 : 1];
       const first = runs[r + 1];
       const n = Math.min(runs[r + 2], pool.matrix.count - pool.filled);
       if (n <= 0) continue;

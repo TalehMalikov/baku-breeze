@@ -22,6 +22,8 @@ export const treeUniforms = {
   treeThin: { value: THINNING },
   /** Where the levels of detail were last chosen: camera x, z, height above the ground (for the cutoff), and the mid range. */
   treeLod: { value: new Vector4(0, 0, 0, 0) },
+  /** The same for the shadows: the far crowns cast them for every tree but the near ones. */
+  treeShadowLod: { value: new Vector4(0, 0, 0, 0) },
   /** Meters per level-of-detail cell. */
   treeCell: { value: 40 },
 };
@@ -75,21 +77,34 @@ const CUTOUT = /* glsl */ `
 }
 #endif`;
 
-function addCutout(material: Material): void {
+function addCutout(material: Material, shadow = false): void {
   patchMaterial(material, 'tree-cutout', (shader: WebGLProgramParametersWithUniforms) => {
-    shader.uniforms.treeLod = treeUniforms.treeLod;
+    shader.uniforms.treeLod = shadow ? treeUniforms.treeShadowLod : treeUniforms.treeLod;
     shader.uniforms.treeCell = treeUniforms.treeCell;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform vec4 treeLod;\nuniform float treeCell;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${CUTOUT}`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${shadow ? SHRINK : ''}${CUTOUT}`);
   });
 }
+
+/**
+ * A far crown casting the shadow of a mid tree is drawn a little smaller (round its axis, and
+ * toward its middle, 1 m up in its own units, for the round crowns): the mid tree's outer leaves
+ * then stand in the light, as they do on the tree itself.
+ */
+const SHRINK = /* glsl */ `
+transformed.xz *= 0.8;
+#ifdef FAR_ROUND
+if ( transformed.y > 0.45 ) transformed.y = 1.0 + ( transformed.y - 1.0 ) * 0.85;
+#endif
+`;
 
 let kit: {
   trees: MeshStandardMaterial;
   far: MeshStandardMaterial;
   treesDepth: MeshDepthMaterial;
   farDepth: MeshDepthMaterial;
+  farPalmDepth: MeshDepthMaterial;
 } | null = null;
 
 /** The tree materials, made once at startup (so the warm-up prepares them). */
@@ -106,8 +121,11 @@ export function treeMaterials(): NonNullable<typeof kit> {
   const treesDepth = new MeshDepthMaterial();
   addWarp(treesDepth);
   const farDepth = new MeshDepthMaterial();
-  addCutout(farDepth);
-  kit = { trees, far, treesDepth, farDepth };
+  farDepth.defines = { FAR_ROUND: '' };
+  addCutout(farDepth, true);
+  const farPalmDepth = new MeshDepthMaterial();
+  addCutout(farPalmDepth, true);
+  kit = { trees, far, treesDepth, farDepth, farPalmDepth };
   return kit;
 }
 

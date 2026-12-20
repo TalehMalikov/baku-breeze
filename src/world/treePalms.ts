@@ -251,7 +251,7 @@ const NEAR: Detail = QUALITY.low
   ? { fronds: 0.55, spokes: 4, rows: [0.45, 0.75, 1], stalk: 1, grow: 1.1, skirtCards: 10, dead: 0.5, sides: 6, rings: 8, spears: 1 }
   : { fronds: 1, spokes: 8, rows: [0.3, 0.55, 0.78, 1], stalk: 2, grow: 1, skirtCards: 28, dead: 1, sides: 10, rings: 18, spears: 2 };
 const MID: Detail = QUALITY.low
-  ? { fronds: 0.38, spokes: 3, rows: [0.55, 1], stalk: 1, grow: 1.2, skirtCards: 6, dead: 0.3, sides: 4, rings: 4, spears: 0 }
+  ? { fronds: 0.3, spokes: 3, rows: [0.55, 1], stalk: 1, grow: 1.26, skirtCards: 4, dead: 0.17, sides: 4, rings: 3, spears: 0 }
   : { fronds: 0.55, spokes: 4, rows: [0.5, 1], stalk: 1, grow: 1.14, skirtCards: 10, dead: 0.5, sides: 5, rings: 6, spears: 0 };
 
 /** Leaf geometry: position, normal, uv, color; never thinned. */

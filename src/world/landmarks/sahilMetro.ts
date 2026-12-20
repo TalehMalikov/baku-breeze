@@ -201,8 +201,8 @@ function scriptMaterial(): MeshStandardMaterial {
   ] as [string, number][]) {
     // As large as fits the row (the fallback fonts differ in width).
     const font = (px: number) => `italic bold ${px}px "Brush Script MT", "Segoe Script", "Lucida Handwriting", cursive`;
-    g.font = font(200);
-    const px = Math.min(200, Math.floor((200 * 940) / Math.max(g.measureText(text).width, 1)));
+    g.font = font(230);
+    const px = Math.min(230, Math.floor((230 * 980) / Math.max(g.measureText(text).width, 1)));
     g.font = font(px);
     g.lineWidth = 14;
     g.strokeStyle = '#f3d9d9';
@@ -224,9 +224,10 @@ function scriptMaterial(): MeshStandardMaterial {
 }
 
 /**
- * A portal on a front, centered at `c`: polished dark granite piers and lintel
- * proud of the wall, glass doors, a steel canopy on two ties, the sign band on
- * the lintel and an M blade sign off one pier.
+ * A portal on a front, centered at `o`: a frame of polished dark granite
+ * standing a meter and a bit out of the wall (piers and a deep lintel), glass
+ * doors set back in it, a thin steel canopy over the pavement on two ties,
+ * the sign band across the lintel and a lit M blade sign off one pier.
  */
 function portal(
   f: Front,
@@ -239,53 +240,58 @@ function portal(
   const { granite, glass, steel, sign } = parts;
   const ang = angleOf(f);
   const half = width / 2;
-  const doorTop = g + 4.2;
-  const lintelTop = g + 5.6;
-  // Piers either side, and the lintel across.
+  const depth = 1.3; // how far the frame stands out of the wall
+  const doorTop = g + 3.5;
+  const lintelTop = g + 4.75;
+  // Piers either side, and the lintel across (its underside shows).
   for (const s of [-1, 1]) {
-    const c = at(f, s * (half + 0.35), 0.2);
-    granite.box(c[0], c[1], g - 0.3, lintelTop, 0.7, 0.4, ang);
+    const c = at(f, s * (half + 0.4), depth / 2);
+    granite.box(c[0], c[1], g - 0.3, lintelTop, 0.8, depth, ang);
   }
-  const l = at(f, 0, 0.2);
-  granite.box(l[0], l[1], doorTop, lintelTop, width + 1.4, 0.4, ang);
-  // The step: a granite threshold across the doors.
-  const t = at(f, 0, 0.5);
-  granite.box(t[0], t[1], g - 0.3, g + 0.06, width + 1.4, 1.0, ang);
-  // The doors: glass across the opening, a little in front of the wall (it covers the shopfront there).
-  const a = at(f, -half, 0.08);
-  const b = at(f, half, 0.08);
-  glass.wall(a[0], a[1], b[0], b[1], g + 0.06, doorTop, g + 0.06, doorTop);
-  // Door frames: a mullion every 1.8 m and a transom at 2.5 m.
+  const l = at(f, 0, depth / 2);
+  granite.box(l[0], l[1], doorTop, lintelTop, width + 0.02, depth, ang, true);
+  // A thin cap along the lintel's top edge.
+  const cap = at(f, 0, depth / 2 + 0.05);
+  granite.box(cap[0], cap[1], lintelTop, lintelTop + 0.12, width + 1.8, depth + 0.1, ang);
+  // The step: a granite threshold across the doors and out onto the pavement.
+  const t = at(f, 0, depth / 2 + 0.3);
+  granite.box(t[0], t[1], g - 0.3, g + 0.08, width + 1.6, depth + 0.6, ang);
+  // The doors: glass across the opening, set back in the frame.
+  const inset = depth - 0.45;
+  const a = at(f, -half, inset);
+  const b = at(f, half, inset);
+  glass.wall(a[0], a[1], b[0], b[1], g + 0.08, doorTop, g + 0.08, doorTop);
+  // Door frames: a mullion every 1.8 m or so and a transom at 2.5 m.
   const n = Math.max(2, Math.round(width / 1.8));
   for (let i = 0; i <= n; i++) {
-    const m = at(f, -half + (width * i) / n, 0.12);
-    steel.box(m[0], m[1], g + 0.06, doorTop, 0.09, 0.1, ang);
+    const m = at(f, -half + (width * i) / n, inset + 0.05);
+    steel.box(m[0], m[1], g + 0.08, doorTop, 0.09, 0.1, ang);
   }
-  const tr = at(f, 0, 0.12);
+  const tr = at(f, 0, inset + 0.05);
   steel.box(tr[0], tr[1], g + 2.45, g + 2.55, width, 0.1, ang);
-  // The canopy: a thin steel plate reaching over the pavement, tied back to the wall.
-  const reach = 2.4;
-  const cp = at(f, 0, 0.4 + reach / 2);
-  steel.box(cp[0], cp[1], doorTop + 0.1, doorTop + 0.32, width + 1.6, reach, ang, true);
+  // The canopy: a thin steel plate reaching over the pavement from the lintel's foot, tied back above it.
+  const reach = 1.9;
+  const cp = at(f, 0, depth + reach / 2);
+  steel.box(cp[0], cp[1], doorTop + 0.02, doorTop + 0.2, width + 1.6, reach, ang, true);
   for (const s of [-1, 1]) {
-    const w0 = at(f, s * (half - 0.2), 0.42);
-    const w1 = at(f, s * (half - 0.2), 0.4 + reach - 0.15);
-    rod(steel, [w0[0], lintelTop + 0.9, w0[1]], [w1[0], doorTop + 0.32, w1[1]], 0.03);
+    const w0 = at(f, s * (half - 0.3), depth);
+    const w1 = at(f, s * (half - 0.3), depth + reach - 0.12);
+    rod(steel, [w0[0], lintelTop - 0.1, w0[1]], [w1[0], doorTop + 0.2, w1[1]], 0.03);
   }
   // The sign band on the lintel's face.
-  signFace(sign, f, -half - 0.55, half + 0.55, doorTop + 0.42, lintelTop - 0.12, 0.41, row[0], row[1]);
+  signFace(sign, f, -half - 0.6, half + 0.6, doorTop + 0.28, lintelTop - 0.1, depth + 0.012, row[0], row[1]);
   if (!blade) return;
-  // The blade sign: a lit box standing out from the pier over the pavement, the M on both faces.
-  const bu = half + 0.35;
-  const y0 = lintelTop + 0.5;
+  // The blade sign: a lit box standing out from the pier's face over the pavement, the M on both faces.
+  const bu = half + 0.4;
+  const y0 = lintelTop + 0.45;
   const y1 = y0 + 1.25;
-  const bc = at(f, bu, 1.05);
+  const bc = at(f, bu, depth + 0.75);
   steel.box(bc[0], bc[1], y0 - 0.06, y1 + 0.06, 0.26, 1.37, ang);
-  const arm = at(f, bu, 0.25);
-  steel.box(arm[0], arm[1], y0 + 0.5, y0 + 0.62, 0.12, 0.5, ang);
+  const arm = at(f, bu, depth / 2);
+  steel.box(arm[0], arm[1], y0 + 0.5, y0 + 0.62, 0.12, depth + 0.1, ang);
   for (const side of [-1, 1]) {
-    const p0 = at(f, bu + side * 0.135, 0.42);
-    const p1 = at(f, bu + side * 0.135, 1.67);
+    const p0 = at(f, bu + side * 0.135, depth + 0.12);
+    const p1 = at(f, bu + side * 0.135, depth + 1.37);
     const nrm: V3 = [f.a[0] * side, 0, f.a[1] * side];
     // The texture's left edge on the viewer's left: by the wall seen from +a, out over the street from -a.
     const [q0, q1] = side > 0 ? [p0, p1] : [p1, p0];
@@ -341,7 +347,8 @@ export function createSahilMetro(terrain: Terrain): { group: Group; footprints: 
   signMesh.name = 'sahil-metro-signs';
   // The portals are small: drawn near the camera only.
   group.add(nearOnly(graniteMesh, 700, 250), nearOnly(glassMesh, 500, 200), nearOnly(steelMesh, 500, 200), nearOnly(signMesh, 700, 250));
-  group.add(...crown);
+  // The crown stands out over the roofs from afar; the letters fade into the haze sooner.
+  group.add(...crown.map((m) => nearOnly(m, m.name === 'sahil-metro-letters' ? 1100 : 1700, 0)));
   return { group, footprints };
 }
 
@@ -426,8 +433,8 @@ function crownOf(top: number, bulbul: Front, hacibeyli: Front): Mesh[] {
 
   // The letters: "Sahil" over Bülbül Avenue, "İncisi" over Üzeyir Hacıbəyli, each on a steel frame.
   const letters = (f: Front, u0: number, u1: number, v0: number, v1: number) => {
-    const y0 = top + 0.35;
-    const y1 = top + 3.4;
+    const y0 = top + 0.3;
+    const y1 = top + 4.5;
     signFace(script, f, u0, u1, y0, y1, -0.6, v0, v1);
     for (const u of [u0 + 0.6, (u0 + u1) / 2, u1 - 0.6]) {
       const p = at(f, u, -0.75);

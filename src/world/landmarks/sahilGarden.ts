@@ -18,6 +18,7 @@ import { addLampLight } from '../../render/lampLight';
 import { addSkyReflection, cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
+import { footprintFromRing } from '../collision';
 import { DrapeBuilder } from '../drape';
 import { GROUND_KIND } from '../groundDetail';
 import { clearFurniture, landmarkFountains } from '../streetFurniture';
@@ -74,7 +75,7 @@ function inside(x: number, z: number, ring: V2[]): boolean {
 const ccw = (ring: V2[]): V2[] => (ringArea(ring) < 0 ? ring.slice().reverse() : ring);
 
 /** World position of each fragment for the garden's patched materials. */
-function withWorld(material: MeshStandardMaterial, key: string, parts: { common?: string; color?: string; roughness?: string; normal?: string; emissive?: string }): void {
+function withWorld(material: MeshStandardMaterial, key: string, parts: { common?: string; color?: string; roughness?: string; normal?: string; emissive?: string; lights?: string }): void {
   patchMaterial(material, `sahil-garden-${key}`, (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.uniforms.siteTime = siteUniforms.siteTime;
@@ -98,7 +99,8 @@ ${parts.common ?? ''}`,
       .replace('#include <color_fragment>', `#include <color_fragment>\n${parts.color ?? ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${parts.roughness ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${parts.normal ?? ''}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif ( cityLights > 0.0 ) {\n${parts.emissive ?? ''}\n}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif ( cityLights > 0.0 ) {\n${parts.emissive ?? ''}\n}`)
+      .replace('#include <lights_fragment_end>', `${parts.lights ?? ''}\n#include <lights_fragment_end>`);
   });
 }
 
@@ -119,8 +121,10 @@ export function createSahilGarden(terrain: Terrain): { group: Group; footprints:
   landmarkFountains.push(basinRing);
   const near = (x: number, z: number, r: number) => Math.hypot(x - C[0], z - C[1]) < r;
   const poolsOuter = pools.map((p) => offsetRing(p, POOL_RIM + 1.2));
-  clearTrees((x, z) => near(x, z, PLAZA_R + 0.4) || poolsOuter.some((p) => inside(x, z, p)));
+  clearTrees((x, z) => near(x, z, PLAZA_R + 1.6) || poolsOuter.some((p) => inside(x, z, p)));
   const poolsRim = pools.map((p) => offsetRing(p, POOL_RIM + 0.4));
+  // Nobody walks through the water: the copings block walking (and the paths OSM draws across it).
+  footprints.push(footprintFromRing(offsetRing(basinRing, RIM)), ...pools.map((p) => footprintFromRing(offsetRing(p, POOL_RIM))));
   clearFurniture((x, z) => near(x, z, BASIN_R + RIM + 0.6) || poolsRim.some((p) => inside(x, z, p)));
 
   group.add(plazaMesh(terrain));
@@ -315,7 +319,7 @@ function plazaMesh(terrain: Terrain): Mesh {
 
 /** Dark green-grey water over a pale floor, with ripples; lit warm round the jets after dark. */
 function waterMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0x3f7f82, roughness: 0.05, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  const material = new MeshStandardMaterial({ color: 0x2f6164, roughness: 0.05, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   withWorld(material, 'water', {
     color: /* glsl */ `{
 	vec2 wp = vGardenWorld.xz;
@@ -330,6 +334,10 @@ function waterMaterial(): MeshStandardMaterial {
 	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.85, 0.9, 0.92 ), clamp( foam, 0.0, 1.0 ) * 0.45 * near );
 }`,
     roughness: 'roughnessFactor = 0.04;',
+    // After dark the mirrored sky is mostly the town's glow on the horizon: too bright for water under trees.
+    lights: /* glsl */ `#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+	radiance *= 1.0 - 0.75 * clamp( cityLights, 0.0, 1.0 );
+#endif`,
     normal: /* glsl */ `{
 	vec2 wp = vGardenWorld.xz;
 	float near = 1.0 - smoothstep( 0.3, 2.0, max( fwidth( wp.x ), fwidth( wp.y ) ) );
@@ -343,7 +351,7 @@ function waterMaterial(): MeshStandardMaterial {
 	totalEmissiveRadiance += vec3( 0.95, 0.85, 0.65 ) * glow * 0.05 * cityLights;
 }`,
   });
-  addSkyReflection(material, 0.7);
+  addSkyReflection(material, 0.55);
   return material;
 }
 

@@ -28,6 +28,7 @@ export function createSkyline(data: LandmarkData, terrain: Terrain): { group: Gr
   mirrorSurroundings(cityGlass, 'crescent-city', [-0.16, 0.99], 4.0);
 
   for (const s of data.sculpted) {
+    if (s.kind !== 'crescent-city') continue; // the Port Baku Towers are drawn by portBakuTowers.ts
     const ring = toV2(s.ring);
     const base = terrain.minHeightUnder(s.ring) - 0.3;
     let geometry: BufferGeometry;

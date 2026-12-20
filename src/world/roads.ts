@@ -1,10 +1,17 @@
-import { Color, type Mesh } from 'three';
+import { Color, type Mesh, type MeshStandardMaterial } from 'three';
 import type { CityData } from '../data/cityData';
 import { addLampLight } from '../render/lampLight';
 import { DrapeBuilder } from './drape';
 import { addGroundDetail, GROUND_KIND } from './groundDetail';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from './surfaces';
 import type { Terrain } from './terrain';
+
+/**
+ * Ground a landmark paves itself (Fountain Square), drawn over the roads in
+ * their mesh so it costs no draw call of its own, with the shader patch its
+ * patterns need. Filled in while the landmarks are built, before the roads.
+ */
+export const roadOverlays: { draw(builder: DrapeBuilder): void; patch?(material: MeshStandardMaterial): void }[] = [];
 
 /** Gray-box road colors: dark asphalt for traffic, pale paving for people. */
 const PAVING = new Color('#c4bcae');
@@ -178,8 +185,10 @@ export function createRoads(
   }
 
   decorate?.(builder);
+  for (const overlay of roadOverlays) overlay.draw(builder);
   const material = surfaceMaterial({ roughness: 0.9 });
   addGroundDetail(material);
+  for (const overlay of roadOverlays) overlay.patch?.(material);
   addLampLight(material);
   return surfaceMesh(builder.build(), material, LAYER.roads, 'roads');
 }

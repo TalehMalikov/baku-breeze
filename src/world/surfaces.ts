@@ -161,6 +161,30 @@ function flatGeometry(polygons: { polygon: Polygon; color: Color }[], scale: num
   return g;
 }
 
+/**
+ * Ground a landmark paves over completely (Fountain Square): areas lying wholly
+ * inside one of these flat x/z rings are left out (they would be drawn and then
+ * hidden). Filled in while the landmarks are built, before the surfaces.
+ */
+export const areaCuts: number[][] = [];
+
+function insideFlat(ring: readonly number[], x: number, z: number): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    if (ring[i + 1] > z !== ring[j + 1] > z && x < ((ring[j] - ring[i]) * (z - ring[i + 1])) / (ring[j + 1] - ring[i + 1]) + ring[i]) hit = !hit;
+  }
+  return hit;
+}
+
+/** Whether every point of an area's outline lies in one of the cuts. */
+function paved(polygon: Polygon, scale: number): boolean {
+  const r = polygon[0];
+  return areaCuts.some((cut) => {
+    for (let i = 0; i < r.length; i += 2) if (!insideFlat(cut, r[i] * scale, r[i + 1] * scale)) return false;
+    return true;
+  });
+}
+
 /** The sea, and the smaller areas (water, green, plazas) draped on the terrain, as two meshes. */
 export function createSurfaces(data: CityData, terrain: Terrain): Mesh[] {
   const s = 1 / data.precision;
@@ -172,6 +196,7 @@ export function createSurfaces(data: CityData, terrain: Terrain): Mesh[] {
   for (const [kind, polygon] of data.areas) {
     const k = AREA_KINDS[kind];
     if (k === 'sea') sea.push({ polygon, color: palette[k] });
+    else if (areaCuts.length && paved(polygon, s)) continue;
     else rest.push({ polygon, color: palette[k], kind: kinds[k] });
   }
   return [

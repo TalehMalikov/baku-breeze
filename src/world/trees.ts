@@ -17,6 +17,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies } from '../data/propsData';
 import { QUALITY } from '../render/quality';
+import { propCleared } from './propClearings';
 import type { Terrain } from './terrain';
 import { bedGeometry, bedMaterial } from './treeBeds';
 import { treeMaterials, treeUniforms } from './treeMaterials';
@@ -252,6 +253,8 @@ function propsSpots(props: PropsData): TreeSpot[] {
   const beds = props.treeBeds ?? '';
   const spots: TreeSpot[] = [];
   for (let i = 0, k = 0; i < t.length; i += 4, k++) {
+    // A landmark that plants its own trees (Fountain Square) clears the processed ones.
+    if (propCleared(t[i] * s, t[i + 1] * s, 'trees')) continue;
     // One base-36 digit per tree: the bed times 9, plus its turn in 10 degree steps.
     const code = beds ? Number.parseInt(beds[k], 36) : 0;
     spots.push({

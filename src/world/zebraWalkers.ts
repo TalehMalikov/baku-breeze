@@ -31,6 +31,11 @@ export class ZebraWalkers {
   readonly data = new Float32Array(MAX * FIELDS);
   /** Per walker, set by the cars each update: 1 while no car that won't stop for them is coming. */
   readonly clear = new Uint8Array(MAX);
+  /** Around them all, with room for the cars that mind them. */
+  private x0 = 0;
+  private x1 = 0;
+  private z0 = 0;
+  private z1 = 0;
 
   /** Posts a walker for the cars' next update; returns their slot, or -1 when full. */
   post(x: number, z: number, ux: number, uz: number, mode: number, back: number): number {
@@ -51,6 +56,19 @@ export class ZebraWalkers {
   /** Before the cars move: everyone posted is clear until a car says otherwise. */
   begin(): void {
     this.clear.fill(1, 0, this.count);
+    let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let k = 0; k < this.count; k++) {
+      const x = this.data[k * FIELDS];
+      const z = this.data[k * FIELDS + 1];
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      z0 = Math.min(z0, z);
+      z1 = Math.max(z1, z);
+    }
+    this.x0 = x0 - 60;
+    this.x1 = x1 + 60;
+    this.z0 = z0 - 60;
+    this.z1 = z1 + 60;
   }
 
   /**
@@ -59,6 +77,7 @@ export class ZebraWalkers {
    * Infinity; walkers it won't stop for are marked not clear.
    */
   gapFor(x: number, z: number, heading: number, v: number, len: number): number {
+    if (x < this.x0 || x > this.x1 || z < this.z0 || z > this.z1) return Infinity;
     const d = this.data;
     const fx = -Math.sin(heading);
     const fz = -Math.cos(heading);

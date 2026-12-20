@@ -5,7 +5,7 @@ import { QUALITY } from '../render/quality';
 import { landTest } from './landTest';
 import { sampleLane, type Lane } from './network';
 import { farPersonGeometry, packStyle, personGeometry, POSE, WEAR, type StyleField } from './peopleBody';
-import { planCrossings, SIGNAL, ZEBRA, type CrossingPlan } from './peopleCrossings';
+import { planCrossings, SIGNAL, ZEBRA, type CrossingPlan, type LaneCrossing } from './peopleCrossings';
 import { peopleDepthMaterial, peopleMaterial } from './peopleShading';
 import { activity, buildPlaces, nightness, rng, type PeopleSources, type Seat, type Spot, type Walkways } from './peoplePlaces';
 import type { Terrain } from './terrain';
@@ -263,8 +263,9 @@ interface Party {
   /** Waiting at a kerb: their place in the queue there (-1 when not waiting), seconds left before they react to being let go (-1 until they stand). */
   rank: number;
   react: number;
-  /** Seconds they've stood waiting there. */
+  /** Seconds they've stood waiting there, and meters along their lane where they stop. */
   waited: number;
+  hold: number;
   /** Their slot among the walkers the cars mind (zebraWalkers.ts), posted last frame, or -1. */
   slot: number;
 }
@@ -400,7 +401,7 @@ export class Pedestrians {
     const { day, night } = this.ways;
     this.passDay = Float32Array.from(this.lanes, (l, i) => (day[i] > 0 ? day[i] : l.next.length ? day[l.next[0]] : 0) + 0.02);
     this.passNight = Float32Array.from(this.lanes, (l, i) => (night[i] > 0 ? night[i] : l.next.length ? night[l.next[0]] : 0) + 0.02);
-    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1, cross: -1, rank: -1, react: -1, waited: 0, slot: -1 });
+    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1, cross: -1, rank: -1, react: -1, waited: 0, hold: 0, slot: -1 });
     for (let i = 0; i < TOTAL; i++) this.clock[i] = Math.random() * 100;
     const m = peopleMaterial();
     this.close = CLOSE > 0 ? new Crowd(personGeometry('close'), m, 'pedestrians-close', true, CLOSE_MAX) : null;
@@ -640,7 +641,11 @@ export class Pedestrians {
       // At a crossing: wait at the kerb, or cross (a little quicker).
       this.limit = Infinity;
       this.pace = 1;
-      if (this.plan) this.crossing(p, dt);
+      if (this.plan) {
+        const list = this.plan.on[p.lane];
+        if (list) this.crossing(p, list, dt);
+        else p.slot = p.rank = -1;
+      }
       p.current += ((p.pause > 0 ? 0 : p.speed * this.pace) - p.current) * ease;
       // Coming to a stop at the kerb: slowing down smoothly to stand just behind it.
       if (this.limit < Infinity) p.current = Math.min(p.current, Math.sqrt(2 * STOP_DECEL * Math.max(this.limit - p.s, 0)));
@@ -746,15 +751,10 @@ export class Pedestrians {
    * kerb. Out on the road it crosses briskly, and hurries if the lights change.
    * Sets `limit` (where it must stop) and `pace`.
    */
-  private crossing(p: Party, dt: number): void {
+  private crossing(p: Party, list: readonly LaneCrossing[], dt: number): void {
     const plan = this.plan!;
-    const list = plan.on[p.lane];
     const slot = p.slot;
     p.slot = -1;
-    if (!list) {
-      p.rank = -1;
-      return;
-    }
     for (const e of list) {
       if (e.end <= p.s) continue;
       const x = plan.xings[e.xing];
@@ -791,13 +791,16 @@ export class Pedestrians {
         return;
       }
       if (p.rank < 0) {
-        // Behind those already waiting there, if there's room to stop; too close to stop in time, on across.
-        const room = e.at - KERB_GAP - p.s - (p.current * p.current) / (2 * STOP_DECEL);
-        if (room < 0) {
+        // Behind those already waiting there, if there's room to stop. Too close for that, at the kerb
+        // itself; too close even for that (or the walking figure only just started flashing), on across.
+        const need = (p.current * p.current) / (2 * STOP_DECEL);
+        const room = e.at - KERB_GAP - p.s - need;
+        if (p.s + need > e.at - 0.1 || (room < 0 && light === 1)) {
           p.cross = e.id;
           return;
         }
-        p.rank = Math.min(this.queue[e.id], Math.floor(room / QUEUE_STEP));
+        p.rank = room > 0 ? Math.min(this.queue[e.id], Math.floor(room / QUEUE_STEP)) : 0;
+        p.hold = Math.max(e.at - KERB_GAP - p.rank * QUEUE_STEP, p.s + need);
       }
       // Once standing, each takes their own moment to react when let go.
       if (p.current < 0.25) {
@@ -805,7 +808,7 @@ export class Pedestrians {
         p.waited += dt;
       }
       this.queueNext[e.id] = Math.min(this.queueNext[e.id] + 1, 255);
-      this.limit = Math.max(e.at - KERB_GAP - p.rank * QUEUE_STEP, p.s);
+      this.limit = Math.max(p.hold, p.s);
       return;
     }
   }

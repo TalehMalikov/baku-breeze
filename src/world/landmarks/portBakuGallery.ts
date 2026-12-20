@@ -1,7 +1,7 @@
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
-import { type MeshBuilder, ringArea, type V2 } from './meshBuilder';
+import { type MeshBuilder, offsetRing, ringArea, type V2 } from './meshBuilder';
 import { wallFacing } from './portBakuKit';
 import { PB } from './portBakuMaterial';
 import { GALLERY_RING, hash1, segDist } from './portBakuSite';
@@ -32,6 +32,7 @@ export function buildPortBakuGallery(b: MeshBuilder, terrain: Terrain): Footprin
   const [na, nb] = [GALLERY_RING[4], GALLERY_RING[5]];
   const offNorth = (p: V2) => segDist(p[0], p[1], na, nb);
   const hidden = (p: V2, q: V2) => offNorth(p) < 3 && offNorth(q) < 3;
+  const eave = offsetRing(ccwRing, 2.2);
   let s = 0;
   for (let i = 0; i < ccwRing.length; i++) {
     const p = ccwRing[i];
@@ -80,8 +81,8 @@ export function buildPortBakuGallery(b: MeshBuilder, terrain: Terrain): Footprin
     // The fascia above the windows and the roof's thin edge, standing out over the street.
     b.tag = [PB.stone, 1, 0, 0];
     wallFacing(b, p, q, g + SHOPS, g + FASCIA, out, s);
-    const po: V2 = [p[0] + out[0] * 2.2, p[1] + out[1] * 2.2];
-    const qo: V2 = [q[0] + out[0] * 2.2, q[1] + out[1] * 2.2];
+    const po = eave[i];
+    const qo = eave[(i + 1) % eave.length];
     b.tag = [PB.white, 0, 0, 0];
     wallFacing(b, po, qo, g + FASCIA, g + ROOF, out, s);
     b.face([[p[0], g + ROOF, p[1]], [q[0], g + ROOF, q[1]], [qo[0], g + ROOF, qo[1]], [po[0], g + ROOF, po[1]]], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);

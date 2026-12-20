@@ -104,17 +104,22 @@ const SLABS = T(AK.panels, 0, 0.3, 0);
 const RED = T(AK.granite, 0);
 const GRAY = T(AK.granite, 1);
 const DARK = T(AK.dark);
+const TUNNEL = T(AK.granite, 1, 1);
+const LAMP = T(AK.granite, 1, 2);
 
 /** Builds the stairwells into the given meshes (stone, iron); returns footprints that keep walkers out of them. */
 export function buildUnderpass(main: MeshBuilder, iron: MeshBuilder, terrain: Terrain): Footprint[] {
   if (!UNDERPASS_ON) return [];
   const saved = main.ground;
+  // Not floodlit amber like the facades, and out of the street lamps' reach below the street: their own lamps light them.
+  const savedSunk = main.sunk;
   const out: Footprint[] = [];
   for (const p of pits()) {
     // The paving's level at the pit (flat here to a few centimeters).
     const g = terrain.heightAt(...rect(p).c) + 0.03;
     const floor = g - DEPTH;
     main.ground = floor;
+    main.sunk = g;
     const hw = p.width / 2;
     // To the left looking down the pit (the side MeshBuilder walls face).
     const left: V2 = [p.dir[1], -p.dir[0]];
@@ -156,6 +161,7 @@ export function buildUnderpass(main: MeshBuilder, iron: MeshBuilder, terrain: Te
     const outer = ringArea(ring) < 0 ? [...ring].reverse() : ring;
     parapets(main, p, P, g);
     handrails(iron, p, P, g);
+    lamps(main, p, P, g, floor);
     // Steps and landings.
     steps(main, p, P, g, floor);
     // Lights in the soffit over the tunnel mouth are left to the tunnel; the pit is lit by the street.
@@ -165,6 +171,7 @@ export function buildUnderpass(main: MeshBuilder, iron: MeshBuilder, terrain: Te
     clearProps(flat, { trees: true, lamps: true });
   }
   main.ground = saved;
+  main.sunk = savedSunk;
   return out;
 }
 
@@ -183,7 +190,7 @@ function lining(mb: MeshBuilder, w: Wall, u0: number, u1: number, y0: number, y1
 function tunnelMouth(mb: MeshBuilder, w: Wall, uc: number, width: number, floor: number, h: number): void {
   const u0 = uc - width / 2;
   const u1 = uc + width / 2;
-  wallPolygon(mb, w, [[u0, floor - 0.1], [u1, floor - 0.1], [u1, floor + h], [u0, floor + h]], DARK, -1.6);
+  wallPolygon(mb, w, [[u0, floor - 0.1], [u1, floor - 0.1], [u1, floor + h], [u0, floor + h]], TUNNEL, -1.6);
   // The recess's sides and ceiling, in granite going dark.
   const jambL = new Wall(w.at(u0, 0), w.at(u0, -1.6));
   const jambR = new Wall(w.at(u1, -1.6), w.at(u1, 0));
@@ -244,6 +251,31 @@ function parapets(main: MeshBuilder, p: Pit, P: (u: number, o: number) => V2, g:
       wallFace(main, new Wall(a, b), 0, t + 0.06, g - 0.3, top, [], STONE);
     }
   }
+}
+
+/** Flat lamps on the side walls, over the middle of each flight and the landing, alternating sides. */
+function lamps(main: MeshBuilder, p: Pit, P: (u: number, o: number) => V2, g: number, floor: number): void {
+  const hw = p.width / 2;
+  const n = Math.round(DEPTH / 0.155);
+  const r = DEPTH / n;
+  const at: [number, number][] = [];
+  for (const [u0, u1] of p.flights) {
+    const sign = u1 > u0 ? 1 : -1;
+    for (const f of [0.3, 0.7]) {
+      const u = u0 + sign * f * n * TREAD;
+      at.push([u, g - (r * f * n) + 2.3]);
+    }
+  }
+  const covered = p.flights.map(([u0, u1]) => [Math.min(u0, u1), Math.max(u0, u1)]);
+  const lo = Math.max(...covered.map(([a, b]) => (a < 0.1 ? b : -Infinity)), 0);
+  const hi = Math.min(...covered.map(([a, b]) => (b > p.len - 0.1 ? a : Infinity)), p.len);
+  if (hi - lo > 2) at.push([(lo + hi) / 2 + (p.mouth.side === 'end' ? -0.6 : 2.6), floor + 2.3]);
+  at.forEach(([u, y], k) => {
+    const side = k % 2 ? 1 : -1;
+    const w = side > 0 ? new Wall(P(u + 0.3, hw), P(u - 0.3, hw)) : new Wall(P(u - 0.3, -hw), P(u + 0.3, -hw));
+    fbox(main, w, 0, 0.6, y, y + 0.14, 0, 0.05, GRAY);
+    fbox(main, w, 0.03, 0.57, y + 0.02, y + 0.12, 0.05, 0.06, LAMP);
+  });
 }
 
 /** Handrails down both walls of each flight, on brackets. */

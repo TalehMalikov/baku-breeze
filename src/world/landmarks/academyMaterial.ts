@@ -888,6 +888,14 @@ export function academyMaterials(): AcademyMaterials {
 		diffuseColor.rgb = base * ( 0.8 + 0.36 * n ) * ( 1.0 - 0.5 * fleck );
 		acRough = mix( 0.24, 0.6, clamp( vAcTag.y, 0.0, 1.0 ) );
 		acFlat = 1.0;
+		// Lit (tag.z): the tunnel's lit inside seen through its mouth (1), a wall lamp's diffuser (2).
+		if ( vAcTag.z > 1.5 ) {
+			diffuseColor.rgb = vec3( 0.75, 0.74, 0.7 );
+			acGlow = vec3( 1.0, 0.96, 0.88 ) * 1.6;
+		} else if ( vAcTag.z > 0.5 ) {
+			diffuseColor.rgb = vec3( 0.1, 0.1, 0.095 );
+			acGlow = vec3( 0.95, 0.93, 0.86 ) * 0.075;
+		}
 	} else if ( acKind == ${AK.soil}.0 ) {
 		// Dark soil under low ground cover: patches of muted green.
 		float n = acNoise( vAcW * 4.0 ) * 0.6 + acNoise( vAcW * 13.0 ) * 0.4;
@@ -929,7 +937,8 @@ export function academyMaterials(): AcademyMaterials {
       );
   });
   // The street lamps light the lower floors.
-  addLampLight(stone, { height: 'max( vGlow, 0.0 )', strength: 0.8 });
+  // (Below -1.5 the glow is a sunk stairwell's: the lamps that far above it.)
+  addLampLight(stone, { height: 'vGlow < -1.5 ? -vGlow : max( vGlow, 0.0 )', strength: 0.8 });
   shared = { stone };
   return shared;
 }

@@ -43,6 +43,12 @@ export class MeshBuilder {
   /** Whether the vertices that follow are floodlit at night. */
   floodlit = true;
   /**
+   * The street's level over a space sunk below it (a stairwell), or null: the
+   * vertices that follow aren't floodlit, and their glow (below -1.5) tells
+   * lamp-lit materials how far the street lamps are above them (see academyMaterial).
+   */
+  sunk: number | null = null;
+  /**
    * Extra data for the vertices that follow, for materials that draw facade
    * details (written as a vec4 `tag` attribute if any vertex had one).
    */
@@ -58,7 +64,8 @@ export class MeshBuilder {
     this.pos.push(p[0], p[1], p[2]);
     this.nor.push(n[0], n[1], n[2]);
     this.uvs.push(u, v);
-    this.glow.push(this.floodlit ? Math.max(p[1] - this.ground, 0) : -1);
+    const s = this.sunk;
+    this.glow.push(s !== null ? -1.51 - (p[1] >= s ? p[1] - s : 4 * (s - p[1])) : this.floodlit ? Math.max(p[1] - this.ground, 0) : -1);
     const t = this.tag;
     if (t) this.tagged = true;
     this.tags.push(t ? t[0] : 0, t ? t[1] : 0, t ? t[2] : 0, t ? t[3] : 0);

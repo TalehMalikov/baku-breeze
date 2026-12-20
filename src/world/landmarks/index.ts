@@ -1,5 +1,6 @@
 import { Group, MeshStandardMaterial } from 'three';
 import type { LandmarkData } from '../../data/landmarkData';
+import { createBulbul } from '../bulbul';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
 import { createAcademy } from './academy';
@@ -68,6 +69,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createMetroPyramid(terrain, limestone),
     createFountainSquare(terrain),
     createSahilMetro(terrain),
+    createBulbul(terrain),
     createSahilGarden(terrain),
     createAcademy(terrain),
     createPortBaku(data, terrain),

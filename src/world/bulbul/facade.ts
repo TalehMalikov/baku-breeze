@@ -1,0 +1,295 @@
+import { fbox, type Opening } from '../landmarks/academyKit';
+import type { V2, V3 } from '../landmarks/meshBuilder';
+import {
+  balcony,
+  band,
+  course,
+  frenchBalcony,
+  glassPane,
+  miter,
+  PROFILE,
+  railing,
+  roundBalcony,
+  roundHead,
+  sign,
+  trimTag,
+  Wall,
+  wallTag,
+  windowTrim,
+  type Builders,
+  type WindowStyle,
+} from './kit';
+import { BK, FRAME, IRON } from './material';
+
+/**
+ * A classical street front, bay by bay and storey by storey: a ground floor
+ * of shops (or arches, or windows), storeys of windows with their surrounds
+ * and pediments, balconies, string courses between the storeys, the main
+ * cornice and a parapet. Specs below describe each building's front; a front
+ * runs along a polyline whose right side (MeshBuilder's outward side) faces
+ * the street.
+ */
+
+export interface Win {
+  w: number;
+  h: number;
+  /** Sill height above the storey's floor. */
+  sill: number;
+  arch?: boolean;
+  style: WindowStyle;
+}
+
+export type BayKind = 'win' | 'blank' | 'strip' | 'bay' | 'door';
+
+export type BalconyKind = 'full' | 'french' | 'round' | 'wide' | null;
+
+export interface Storey {
+  h: number;
+  win: Win | null;
+  /** The window of odd bays, if they differ (alternating pediments). */
+  alt?: Win;
+  /** Balconies in this storey (on its floor), bay by bay ('wide' spans the bay). */
+  balcony?: (bay: number, bays: number, wall: number) => BalconyKind;
+  /** A string course at the foot of this storey. */
+  belt?: V2[];
+}
+
+export interface Ground {
+  h: number;
+  kind: 'shops' | 'arches' | 'windows';
+  /** Sign atlas rows, cycled bay by bay (shops); none for no signs. */
+  signs?: number[];
+  awnings?: boolean;
+  /** Pilasters between the bays. */
+  pilasters?: boolean;
+  /** Rusticated (grooved) stone. */
+  rustic?: boolean;
+  win?: Win;
+}
+
+export interface FrontSpec {
+  pal: number;
+  /** Stone course height (0: smooth render). */
+  course: number;
+  ground: Ground;
+  storeys: Storey[];
+  /** Target bay width. */
+  bay: number;
+  /** Blank pier at each end of each wall. */
+  pier: number;
+  cornice: V2[];
+  parapet: 'balustrade' | 'iron' | 'solid' | 'none';
+  parapetH: number;
+  /** What goes in each bay (default: windows). */
+  bayKind?: (bay: number, bays: number, wall: number) => BayKind;
+}
+
+const RAILING_H = 0.95;
+
+/** The heights where each storey starts, from the ground floor up, and the wall top. */
+export function storeyLevels(spec: FrontSpec, base: number): { floors: number[]; top: number } {
+  const floors: number[] = [base];
+  let y = base + spec.ground.h;
+  for (const s of spec.storeys) {
+    floors.push(y);
+    y += s.h;
+  }
+  return { floors, top: y };
+}
+
+/**
+ * Builds a front along `pts` (each segment a wall), standing on `base`. The
+ * corners between segments get mitered courses and cornices. Returns the wall
+ * top (where the cornice sits).
+ */
+export function buildFront(b: Builders, pts: V2[], base: number, spec: FrontSpec): number {
+  const walls: Wall[] = [];
+  let s = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const w = new Wall(pts[i], pts[i + 1], s);
+    walls.push(w);
+    s += w.len;
+  }
+  const { floors, top } = storeyLevels(spec, base);
+  walls.forEach((w, wi) => {
+    const m0 = wi > 0 ? miter(walls[wi - 1], w) : 0;
+    const m1 = wi + 1 < walls.length ? -miter(w, walls[wi + 1]) : 0;
+    frontWall(b, w, wi, spec, floors, top, m0, m1);
+  });
+  return top;
+}
+
+function bays(w: Wall, spec: FrontSpec): { u0: number; u1: number }[] {
+  const usable = w.len - 2 * spec.pier;
+  const n = Math.max(1, Math.round(usable / spec.bay));
+  if (usable < 1.2) return [];
+  const bw = usable / n;
+  const out: { u0: number; u1: number }[] = [];
+  for (let i = 0; i < n; i++) out.push({ u0: spec.pier + i * bw, u1: spec.pier + (i + 1) * bw });
+  return out;
+}
+
+function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: number[], top: number, m0: number, m1: number): void {
+  const list = bays(w, spec);
+  const kinds = list.map((_, i) => spec.bayKind?.(i, list.length, wi) ?? 'win');
+  const g = spec.ground;
+  const base = floors[0];
+  const pal = spec.pal;
+
+  // Ground floor.
+  const gTop = base + g.h;
+  const holes: Opening[] = [];
+  list.forEach((bay, i) => {
+    const k = kinds[i];
+    const uc = (bay.u0 + bay.u1) / 2;
+    const bw = bay.u1 - bay.u0;
+    if (k === 'blank') return;
+    if (g.kind === 'windows' && g.win && k !== 'door') {
+      const win = g.win;
+      const op: Opening = { u0: uc - win.w / 2, u1: uc + win.w / 2, y0: base + win.sill, y1: base + win.sill + win.h };
+      if (win.arch) op.rise = win.w / 2;
+      holes.push(op);
+      windowTrim(b, w, op, win.style, pal);
+      return;
+    }
+    // Shops (or doors): a tall opening of glass with a sign band over it.
+    const inset = g.pilasters ? 0.38 : 0.3;
+    const y1 = g.kind === 'arches' ? gTop - 0.5 - bw / 2 + inset : gTop - 1.05;
+    const op: Opening = { u0: bay.u0 + inset, u1: bay.u1 - inset, y0: base + 0.12, y1 };
+    if (g.kind === 'arches') op.rise = (op.u1 - op.u0) / 2;
+    holes.push(op);
+    shopfront(b, w, op, g, i, pal, k === 'door');
+  });
+  band(b, w, 0, w.len, base - 1.5, gTop, holes, pal, spec.course || 0.42, g.rustic ? 1 : 0);
+  // A plinth along the foot, and the band over the ground floor.
+  course(b, w, 0, w.len, base - 0.6, PROFILE.plinth, pal, m0, m1);
+  course(b, w, 0, w.len, gTop - 0.32, PROFILE.cornice.map(([o, y]) => [o * 0.7, y * 0.6] as V2), pal, m0, m1);
+  if (g.pilasters) {
+    list.forEach((bay) => {
+      for (const u of [bay.u0, bay.u1]) {
+        fbox(b.stone, w, u - 0.32, u + 0.32, base + 0.6, gTop - 0.35, 0, 0.12, trimTag(pal));
+        fbox(b.stone, w, u - 0.4, u + 0.4, gTop - 0.62, gTop - 0.35, 0, 0.2, trimTag(pal));
+      }
+    });
+  }
+
+  // The storeys above.
+  spec.storeys.forEach((st, si) => {
+    const y0 = floors[si + 1];
+    const y1 = y0 + st.h;
+    const holes: Opening[] = [];
+    list.forEach((bay, i) => {
+      const k = kinds[i];
+      const uc = (bay.u0 + bay.u1) / 2;
+      if (k === 'blank') return;
+      if (k === 'strip') {
+        // A slot of curtain glass running up the front, a pane per storey.
+        const hw = Math.min(0.8, (bay.u1 - bay.u0) / 2 - 0.3);
+        const op: Opening = { u0: uc - hw, u1: uc + hw, y0: y0 + 0.02, y1: y1 - 0.02 };
+        holes.push(op);
+        glassPane(b.stone, w, op, 0.35, FRAME.graphite);
+        reveal4(b, w, op, 0.35, pal);
+        return;
+      }
+      if (k === 'bay') {
+        // A glazed bay window standing out of the wall, two panes high per storey.
+        const hw = Math.min(1.5, (bay.u1 - bay.u0) / 2 - 0.25);
+        bayWindow(b, w, uc - hw, uc + hw, y0 + 0.15, y1 - 0.15, 0.75, pal);
+        return;
+      }
+      const win = i % 2 === 1 && st.alt ? st.alt : st.win;
+      if (!win) return;
+      const op: Opening = { u0: uc - win.w / 2, u1: uc + win.w / 2, y0: y0 + win.sill, y1: y0 + win.sill + win.h };
+      if (win.arch) op.rise = win.w / 2;
+      holes.push(op);
+      windowTrim(b, w, op, win.style, pal);
+      const bk = st.balcony?.(i, list.length, wi) ?? null;
+      if (bk === 'french') frenchBalcony(b, w, op.u0, op.u1, y0 + 0.02, win.style.trim);
+      else if (bk === 'round') roundBalcony(b, w, uc, Math.min(1.9, (bay.u1 - bay.u0) / 2 - 0.15), y0 + 0.02, 0.85, win.style.trim, IRON.balusters);
+      else if (bk === 'full') balcony(b, w, op.u0 - 0.45, op.u1 + 0.45, y0 + 0.02, 0.9, win.style.trim, IRON.lattice);
+      else if (bk === 'wide') balcony(b, w, bay.u0 + 0.12, bay.u1 - 0.12, y0 + 0.02, 1.15, win.style.trim, IRON.lattice);
+    });
+    band(b, w, 0, w.len, y0, y1, holes, pal, spec.course);
+    if (st.belt) course(b, w, 0, w.len, y0 - 0.02, st.belt, pal, m0, m1);
+  });
+
+  // The cornice, and the parapet over it.
+  course(b, w, 0, w.len, top - 0.02, spec.cornice, pal, m0, m1);
+  const ch = spec.cornice[spec.cornice.length - 1][1];
+  const py = top + ch - 0.02;
+  if (spec.parapet === 'solid' || spec.parapet === 'balustrade') {
+    band(b, w, 0, w.len, py, py + spec.parapetH, [], pal, 0);
+    fbox(b.stone, w, 0, w.len, py + spec.parapetH - 0.12, py + spec.parapetH, -0.1, 0.12, trimTag(pal));
+    if (spec.parapet === 'balustrade') {
+      // Pedestals over the piers, a balustrade (iron-free: stone balusters drawn as a lattice of blocks) between.
+      list.forEach((bay) => fbox(b.stone, w, bay.u0 - 0.25, bay.u0 + 0.25, py, py + spec.parapetH + 0.15, 0, 0.08, trimTag(pal)));
+    }
+    // Its back, seen from the roof.
+    band(b, new Wall(w.b, w.a), 0, w.len, py, py + spec.parapetH, [], pal, 0);
+  } else if (spec.parapet === 'iron') {
+    const p = (u: number): V3 => w.p3(u, py, -0.2);
+    railing(b.iron, p(0.1), p(w.len - 0.1), spec.parapetH, IRON.plain, 1.4);
+  }
+}
+
+/** The four sides of a plain opening's reveal (for glass slots, which have no sill trim). */
+function reveal4(b: Builders, w: Wall, op: Opening, depth: number, pal: number): void {
+  const mb = b.stone;
+  mb.tag = wallTag(pal, 0);
+  const q = (u: number, y: number, o: number) => w.p3(u, y, o);
+  mb.face([q(op.u0, op.y0, 0), q(op.u0, op.y0, -depth), q(op.u0, op.y1, -depth), q(op.u0, op.y1, 0)], w.d3, [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
+  mb.face([q(op.u1, op.y0, 0), q(op.u1, op.y0, -depth), q(op.u1, op.y1, -depth), q(op.u1, op.y1, 0)], [-w.d3[0], 0, -w.d3[2]], [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
+  mb.face([q(op.u0, op.y1, 0), q(op.u1, op.y1, 0), q(op.u1, op.y1, -depth), q(op.u0, op.y1, -depth)], [0, -1, 0], [[0, 0], [1, 0], [1, depth], [0, depth]]);
+  mb.face([q(op.u0, op.y0, 0), q(op.u1, op.y0, 0), q(op.u1, op.y0, -depth), q(op.u0, op.y0, -depth)], [0, 1, 0], [[0, 0], [1, 0], [1, depth], [0, depth]]);
+}
+
+/** A glazed bay window: stone sides, top and bottom, glass across the front and its returns. */
+export function bayWindow(b: Builders, w: Wall, u0: number, u1: number, y0: number, y1: number, out: number, pal: number): void {
+  const t = trimTag(pal);
+  fbox(b.stone, w, u0 - 0.1, u1 + 0.1, y0 - 0.25, y0, 0, out + 0.12, t);
+  fbox(b.stone, w, u0 - 0.1, u1 + 0.1, y1, y1 + 0.3, 0, out + 0.15, t);
+  fbox(b.stone, w, u0 - 0.1, u0 + 0.12, y0, y1, 0, out, t);
+  fbox(b.stone, w, u1 - 0.12, u1 + 0.1, y0, y1, 0, out, t);
+  const front = new Wall(w.at(u0 + 0.12, out), w.at(u1 - 0.12, out));
+  glassPane(b.stone, front, { u0: 0, u1: front.len, y0: y0 + 0.02, y1: y1 - 0.02 }, -0.02, FRAME.graphite);
+}
+
+/** A shop opening: glass (or a door), a sign over it inside the opening's head, an awning if asked. */
+function shopfront(b: Builders, w: Wall, op: Opening, g: Ground, i: number, pal: number, door: boolean): void {
+  const mb = b.stone;
+  const depth = 0.3;
+  // Reveals.
+  mb.tag = wallTag(pal, 0);
+  const q = (u: number, y: number, o: number) => w.p3(u, y, o);
+  mb.face([q(op.u0, op.y0, 0), q(op.u0, op.y0, -depth), q(op.u0, op.y1, -depth), q(op.u0, op.y1, 0)], w.d3, [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
+  mb.face([q(op.u1, op.y0, 0), q(op.u1, op.y0, -depth), q(op.u1, op.y1, -depth), q(op.u1, op.y1, 0)], [-w.d3[0], 0, -w.d3[2]], [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
+  if (!op.rise) mb.face([q(op.u0, op.y1, 0), q(op.u1, op.y1, 0), q(op.u1, op.y1, -depth), q(op.u0, op.y1, -depth)], [0, -1, 0], [[0, 0], [1, 0], [1, depth], [0, depth]]);
+  const signH = 0.55;
+  const hasSign = !!g.signs?.length && !door;
+  const glassTop = hasSign && !op.rise ? op.y1 - signH - 0.05 : op.y1;
+  glassPane(mb, w, { u0: op.u0, u1: op.u1, y0: op.y0, y1: glassTop, rise: op.rise }, depth - 0.02, FRAME.bronze, true);
+  if (hasSign && !op.rise) {
+    // The fascia: dark metal across the opening's head, the shop's name on it.
+    fbox(mb, w, op.u0, op.u1, glassTop, op.y1, -depth, -depth + 0.05, [BK.metal, 12, 0, 0]);
+    const sg = g.signs![i % g.signs!.length];
+    sign(mb, w, op.u0 + 0.15, op.u1 - 0.15, glassTop + 0.06, op.y1 - 0.06, -depth + 0.12, sg);
+  } else if (hasSign && op.rise) {
+    // Under an arch, the name hangs on a board across the springing.
+    const sg = g.signs![i % g.signs!.length];
+    sign(mb, w, op.u0 + 0.1, op.u1 - 0.1, op.y1 - 0.3, op.y1 + 0.2, -depth + 0.1, sg);
+  }
+  if (g.awnings && !door) {
+    // A sloping fabric awning over the opening.
+    const y = op.y1 + (op.rise ?? 0) * 0.4;
+    mb.tag = [BK.awning, 13, 0, 0];
+    const a0 = q(op.u0, y, 0.02);
+    const a1 = q(op.u1, y, 0.02);
+    const c0 = q(op.u0, y - 0.55, 1.1);
+    const c1 = q(op.u1, y - 0.55, 1.1);
+    const n: V3 = [w.out[0] * 0.45, 0.9, w.out[1] * 0.45];
+    mb.face([a0, a1, c1, c0], n, [[0, 0], [op.u1 - op.u0, 0], [op.u1 - op.u0, 1], [0, 1]]);
+    mb.face([c0, c1, q(op.u1, y - 0.85, 1.1), q(op.u0, y - 0.85, 1.1)], w.n3, [[0, 0], [op.u1 - op.u0, 0], [op.u1 - op.u0, 0.3], [0, 0.3]]);
+  }
+}
+
+export { RAILING_H, roundHead };

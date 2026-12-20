@@ -167,7 +167,7 @@ export class PostProcessing {
     this.setSize(size.x / this.pixelRatio, size.y / this.pixelRatio);
   }
 
-  private readonly pixelRatio: number;
+  private pixelRatio: number;
 
   /** Bloom tracks the exposure so the same on-screen brightness starts to glow, day or night. */
   setBloom(exposure: number, darkness: number): void {
@@ -176,6 +176,13 @@ export class PostProcessing {
     this.bloom.strength = 0.07 + 0.33 * darkness;
     const levels = this.bloom.compositeMaterial.uniforms.bloomFactors.value as number[];
     for (let k = 0; k < levels.length; k++) levels[k] = BLOOM_LEVELS.day[k] + (BLOOM_LEVELS.night[k] - BLOOM_LEVELS.day[k]) * darkness;
+  }
+
+  /** For a changed render resolution (FrameGovernor). */
+  setPixelRatio(ratio: number, width: number, height: number): void {
+    this.pixelRatio = ratio;
+    this.composer.setPixelRatio(ratio);
+    this.setSize(width, height);
   }
 
   setSize(width: number, height: number): void {

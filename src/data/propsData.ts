@@ -1,3 +1,5 @@
+import { withShamilProps } from './shamilProps';
+
 /**
  * Trees and street furniture written by `npm run data:process` to
  * public/data/props-a.json. Coordinates are integers in 1/precision meters in
@@ -61,5 +63,6 @@ export interface PropsData {
 export async function loadPropsData(url: string): Promise<PropsData> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Failed to load ${url}: ${res.status}`);
-  return (await res.json()) as PropsData;
+  // Trees the map doesn't have: Sheikh Shamil Street's and the Academy's gardens.
+  return withShamilProps((await res.json()) as PropsData);
 }

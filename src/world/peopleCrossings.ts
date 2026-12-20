@@ -418,6 +418,7 @@ export function planCrossings(ways: Walkways, layout: JunctionLayout, building: 
     ways.night = grow(ways.night, (n) => new Float32Array(n));
     ways.spread = grow(ways.spread, (n) => new Float32Array(n));
     ways.keepRight = grow(ways.keepRight, (n) => new Uint8Array(n));
+    ways.median = grow(ways.median, (n) => new Float32Array(n));
     extra.forEach((e, k) => (ways.spread[first + k] = e.spread));
   }
   on.length = taps.length = exits.length = lanes.length;

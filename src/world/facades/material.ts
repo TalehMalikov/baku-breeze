@@ -13,6 +13,7 @@ import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import { packLayer, Painter, TILE_SIZE, tileNoise } from './painter';
+import { TARQOVU_FRONT_GLSL } from '../tarqovu/night';
 import { STYLE_SPECS } from './styles';
 import { EXTRA_TILES, LAYERS_PER_STYLE, ROOF_TILE, STYLE_TILES, tileMeters } from './tiles';
 
@@ -135,6 +136,7 @@ varying vec2 vRoofUV;
 const float FACADE_OCCUPANCY[ ${FACADE_STYLES.length} ] = float[]( ${occupancy} );
 const float FACADE_BAY[ ${FACADE_STYLES.length} ] = float[]( ${bays} );
 const float FACADE_RECESS[ ${FACADE_STYLES.length} ] = float[]( ${recesses} );
+${TARQOVU_FRONT_GLSL}
 float fHash( vec3 p ) {
 	p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) );
 	p += dot( p, p.yzx + 33.33 );
@@ -527,6 +529,10 @@ if ( cityLights > 0.0 && fRoof < 0.5 ) {
 	float level = kind < 0.97 ? mix( 0.18, 1.0, pow( fract( r * 41.3 ), 1.6 ) ) : 0.3;
 	if ( fStyle > 2.5 && fStyle < 3.5 ) { warm = mix( warm, vec3( 0.86, 0.92, 1.0 ), 0.6 ); level = max( level, 0.5 ); }
 	if ( shop ) { warm = mix( vec3( 1.0, 0.68, 0.4 ), vec3( 1.0, 0.82, 0.62 ), kind ); level = 0.35 + 0.25 * fract( r * 7.1 ); }
+	// Tarqovu (Nizami Street): every shop window open late and lit bright, nearly white, and every old
+	// front floodlit (tarqovu/night.ts).
+	float tq = tarqovuFront( vRoofUV );
+	if ( shop && tq > 0.0 ) { lit = max( lit, tq ); warm = mix( warm, vec3( 1.0, 0.9, 0.78 ), tq ); level = mix( level, 1.5, tq ); }
 	// A room behind the glass (interior mapping): follow the view ray into a box the size of the
 	// bay and storey and shade what it meets, the ceiling brightest, so a lit window shows depth
 	// that shifts as you walk past instead of glowing flat.
@@ -599,7 +605,7 @@ if ( cityLights > 0.0 && fRoof < 0.5 ) {
 	// night, brightest at the foot of the wall where the lights stand.
 	if ( fStyle > 0.5 && fStyle < 1.5 ) {
 		float center = 1.0 - smoothstep( 2000.0, 3000.0, length( vRoofUV - vec2( 200.0, -200.0 ) ) );
-		float floodlit = step( fHash( vec3( vFacade.z * 7.0, 3.0, 9.0 ) ), 0.6 ) * center;
+		float floodlit = max( step( fHash( vec3( vFacade.z * 7.0, 3.0, 9.0 ) ), 0.6 ) * center, 1.3 * tq );
 		float height = max( vFacade.y, 0.0 );
 		// Uplights stand at the piers between the windows: bright fans at the foot that widen and fade.
 		float pier = 0.5 + 0.5 * cos( 6.2832 * vFacade.x );

@@ -2,6 +2,7 @@ import { Group, MeshStandardMaterial } from 'three';
 import type { LandmarkData } from '../../data/landmarkData';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
+import { createAcademy } from './academy';
 import { createCityWalls } from './cityWalls';
 import { siteUniforms } from './crescentSite';
 import { createCrystalHall, crystalUniforms } from './crystalHall';
@@ -67,6 +68,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createFountainSquare(terrain),
     createSahilMetro(terrain),
     createSahilGarden(terrain),
+    createAcademy(terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
     ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),
   ]) {

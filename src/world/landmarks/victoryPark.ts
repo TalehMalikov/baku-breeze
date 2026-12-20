@@ -309,7 +309,7 @@ function monument(f: Frame, base: number, chrome: MeshStandardMaterial, plinth: 
     const p = f.at(depth, lateral, base + 1.6 + (H / 2) * (1 - Math.cos(t)) + 0.35);
     pts.push(new Vector3(p[0], p[1], p[2]));
   }
-  const ribbon = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts, true), QUALITY.low ? 64 : 128, 0.26, QUALITY.low ? 5 : 8, true), chrome);
+  const ribbon = new Mesh(new TubeGeometry(new CatmullRomCurve3(pts, true), QUALITY.low ? 40 : 128, 0.26, QUALITY.low ? 4 : 8, true), chrome);
   ribbon.name = 'victory-monument';
   plinth.floodlit = false;
   const octagon = (rad: number): V2[] => {
@@ -416,7 +416,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   // The white ring: parapet, top, and the ribbed fascia, which reaches the ground where the roof is low.
   const band = new MeshBuilder();
   band.ground = g0;
-  const ribs = QUALITY.low ? 120 : 240;
+  const ribs = QUALITY.low ? 96 : 240;
   const rIn = outerR;
   const rOut = outerR + RING;
   const bottomAt = (u: number, v: number) => Math.max(groundAt(u, v) - 0.3, roofAt(u) - FASCIA);
@@ -492,7 +492,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     const deepest = Math.min(3, gAt(uDown, (vA + vB) / 2) + f.base - 0.6);
     const floorAt = (u: number, v: number) => (u <= uDown ? gAt(u, v) - deepest * Math.min(1, (u - uStart) / (uDown - uStart)) : gAt(uDown, v) - deepest);
     addDrapeCut([...f.xz(uStart, vA), ...f.xz(uEnd + 0.5, vA), ...f.xz(uEnd + 0.5, vB), ...f.xz(uStart, vB)]);
-    const n = 16;
+    const n = QUALITY.low ? 8 : 16;
     for (let i = 0; i < n; i++) {
       const [ua, ub] = [uStart + ((uEnd + 0.5 - uStart) * i) / n, uStart + ((uEnd + 0.5 - uStart) * (i + 1)) / n];
       roof.face(
@@ -646,7 +646,8 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     const t = ((k + 0.5) / BOLLARDS) * Math.PI * 2;
     const [lu, lv] = [Math.cos(t) * (rIn - 0.3), Math.sin(t) * (rIn - 0.3)];
     const [x, z] = f.xz(lu, lv);
-    lights.box(x, z, f.base + roofAt(lu), f.base + roofAt(lu) + 0.35, 0.14, 0.14);
+    // Phones draw every other bollard; the light map has them all either way.
+    if (!QUALITY.low || k % 2 === 0) lights.box(x, z, f.base + roofAt(lu), f.base + roofAt(lu) + 0.35, 0.14, 0.14);
     baked.push({ x, z, kind: 0, heading: 0 });
   }
   for (const [x, z] of arch.uplights) baked.push({ x, z, kind: 3, heading: 0 });

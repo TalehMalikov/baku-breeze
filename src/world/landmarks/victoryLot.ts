@@ -75,8 +75,8 @@ export function buildingSite(lot: number[], terrain: Terrain, ground: MeshBuilde
   const [u0, v0, s] = EARTH_UV;
 
   // The earth, on a grid that follows the ground.
-  const nx = 12;
-  const nz = 12;
+  const nx = low ? 6 : 12;
+  const nz = low ? 6 : 12;
   const p = (i: number, j: number): V3 => {
     const x = x0 + ((x1 - x0) * i) / nx;
     const z = z0 + ((z1 - z0) * j) / nz;
@@ -101,7 +101,7 @@ export function buildingSite(lot: number[], terrain: Terrain, ground: MeshBuilde
     const runs: [number, number][] = k === 2 ? [[0, (x1 - inset - gate - 5) / len], [(x1 - inset - gate + 5) / len, 1]] : [[0, 1]];
     const n: V2 = [(c[1] - a[1]) / len, -(c[0] - a[0]) / len];
     for (const [t0, t1] of runs) {
-      const steps = Math.max(1, Math.ceil(((t1 - t0) * len) / 12));
+      const steps = Math.max(1, Math.ceil(((t1 - t0) * len) / (low ? 30 : 12)));
       for (let q = 0; q < steps; q++) {
         const ta = t0 + ((t1 - t0) * q) / steps;
         const tb = t0 + ((t1 - t0) * (q + 1)) / steps;

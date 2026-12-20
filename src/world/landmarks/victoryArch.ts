@@ -304,7 +304,7 @@ function pylon(b: MeshBuilder, f: Frame, s: number): void {
   // The blades: 22 tall plates standing along the wall's inner side, each twisted
   // from lying nearly along the wall at the top to facing the entrance at its foot.
   b.floodlit = true;
-  const seg = QUALITY.low ? 5 : 10;
+  const seg = QUALITY.low ? 3 : 10; // phones: coarser twist (pays for the park's additions)
   const wallDir: V2 = [EAST - WEST, s * (HALF_EAST - HALF_WEST)];
   const wl = Math.hypot(wallDir[0], wallDir[1]);
   const d0: V2 = [wallDir[0] / wl, wallDir[1] / wl];

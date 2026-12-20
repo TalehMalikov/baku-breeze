@@ -48,7 +48,7 @@ export function buildBulbul11(b: Builders, terrain: Terrain): void {
       h: k === 0 ? 3.8 : k === 3 ? 3.4 : 3.6,
       win: win(k === 0 ? 'tri' : k === 3 ? 'key' : 'hood', T, 1.3, k === 0 ? 2.35 : 2.15, 0.8, { frame: FRAME.brown }),
       alt: win(k === 0 ? 'seg' : k === 3 ? 'key' : 'hood', T, 1.3, k === 0 ? 2.35 : 2.15, 0.8, { frame: FRAME.brown }),
-      belt: k === 0 ? PROFILE.belt : undefined,
+      belt: k === 0 || k === 3 ? PROFILE.belt : undefined,
       balcony: (bay, bays, wall) => {
         if (k < 3 && corner(bay, bays, wall)) return 'wide';
         if (k < 3 && bay % 3 === 1) return 'full';

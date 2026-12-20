@@ -76,31 +76,64 @@ export function windowTrim(b: Builders, w: Wall, op: Opening, s: WindowStyle, wa
   const sw = s.surround;
   const top = op.y1 + (op.rise ?? 0);
   if (sw > 0) {
-    const o = 0.06;
+    // The architrave in two steps: a flat band, and a bead standing further out round the opening.
+    const o = 0.07;
+    const bead = Math.min(0.065, sw * 0.45);
     fbox(mb, w, op.u0 - sw, op.u0, op.y0, op.y1, 0, o, t);
     fbox(mb, w, op.u1, op.u1 + sw, op.y0, op.y1, 0, o, t);
-    if (!op.rise) fbox(mb, w, op.u0 - sw, op.u1 + sw, op.y1, op.y1 + sw, 0, o, t);
-    else archBand(mb, w, op, sw, o, t);
+    fbox(mb, w, op.u0 - bead, op.u0, op.y0, op.y1, o, o + 0.06, t);
+    fbox(mb, w, op.u1, op.u1 + bead, op.y0, op.y1, o, o + 0.06, t);
+    if (!op.rise) {
+      // Eared top corners under the heavier heads.
+      const ear = s.head === 'hood' || s.head === 'tri' ? 0.08 : 0;
+      fbox(mb, w, op.u0 - sw - ear, op.u1 + sw + ear, op.y1, op.y1 + sw, 0, o, t);
+      if (ear) {
+        fbox(mb, w, op.u0 - sw - ear, op.u0 - sw, op.y1 - 0.16, op.y1, 0, o, t);
+        fbox(mb, w, op.u1 + sw, op.u1 + sw + ear, op.y1 - 0.16, op.y1, 0, o, t);
+      }
+      fbox(mb, w, op.u0 - bead, op.u1 + bead, op.y1, op.y1 + bead, o, o + 0.06, t);
+    } else {
+      archBand(mb, w, op, sw, o, t);
+      archBand(mb, w, op, bead, o + 0.06, t, o);
+    }
   }
-  if (s.sill) fbox(mb, w, op.u0 - sw - 0.08, op.u1 + sw + 0.08, op.y0 - 0.1, op.y0, 0, 0.12, t);
+  if (s.sill) {
+    // A sill on two small corbels.
+    fbox(mb, w, op.u0 - sw - 0.1, op.u1 + sw + 0.1, op.y0 - 0.12, op.y0, 0, 0.17, t);
+    fbox(mb, w, op.u0 - sw - 0.06, op.u1 + sw + 0.06, op.y0 - 0.17, op.y0 - 0.12, 0, 0.11, t);
+    for (const u of [op.u0 - sw * 0.5, op.u1 + sw * 0.5]) fbox(mb, w, u - 0.075, u + 0.075, op.y0 - 0.38, op.y0 - 0.17, 0, 0.1, t);
+  }
   const uc = (op.u0 + op.u1) / 2;
   const hw = (op.u1 - op.u0) / 2 + sw + 0.1;
   const y = top + (sw > 0 && !op.rise ? sw : 0.05);
-  if (s.head === 'tri') fullPediment(mb, w, uc, hw, y, 0.45, 0.05, 0.16, 0.1, t);
-  else if (s.head === 'seg') {
-    fbox(mb, w, uc - hw, uc + hw, y, y + 0.1, 0, 0.16, t);
-    segmentHood(mb, w, uc, hw, y + 0.1, 0.28, 0.16, t);
+  const consoles = (dy: number) => {
+    // Scrolled consoles at the ends of a head: a deeper block over a slimmer one.
+    for (const u of [uc - hw + 0.09, uc + hw - 0.09]) {
+      fbox(mb, w, u - 0.085, u + 0.085, y - 0.18 + dy, y + dy, 0, 0.18, t);
+      fbox(mb, w, u - 0.065, u + 0.065, y - 0.46 + dy, y - 0.18 + dy, 0, 0.11, t);
+    }
+  };
+  if (s.head === 'tri') {
+    fullPediment(mb, w, uc, hw, y, 0.48, 0.06, 0.22, 0.12, t);
+    if (sw > 0 && !op.rise) consoles(0);
+  } else if (s.head === 'seg') {
+    fbox(mb, w, uc - hw, uc + hw, y, y + 0.12, 0, 0.2, t);
+    segmentHood(mb, w, uc, hw, y + 0.12, 0.28, 0.2, t);
   } else if (s.head === 'hood') {
-    fbox(mb, w, uc - hw - 0.05, uc + hw + 0.05, y + 0.08, y + 0.2, 0, 0.18, t);
-    fbox(mb, w, uc - hw, uc + hw, y, y + 0.08, 0, 0.1, t);
-    for (const u of [uc - hw + 0.08, uc + hw - 0.08]) fbox(mb, w, u - 0.07, u + 0.07, y - 0.32, y, 0, 0.12, t);
+    // A straight cornice: frieze, bed moulding and an overhanging slab, on consoles.
+    fbox(mb, w, uc - hw - 0.09, uc + hw + 0.09, y + 0.12, y + 0.26, 0, 0.26, t);
+    fbox(mb, w, uc - hw - 0.03, uc + hw + 0.03, y + 0.05, y + 0.12, 0, 0.18, t);
+    fbox(mb, w, uc - hw, uc + hw, y, y + 0.05, 0, 0.11, t);
+    consoles(0.05);
   } else if (s.head === 'key') {
-    fbox(mb, w, uc - 0.13, uc + 0.13, top - 0.05, top + 0.28, 0, 0.1, t);
+    // A keystone, wider at the top.
+    fbox(mb, w, uc - 0.16, uc + 0.16, top + 0.1, top + 0.3, 0, 0.15, t);
+    fbox(mb, w, uc - 0.12, uc + 0.12, top - 0.06, top + 0.1, 0, 0.12, t);
   }
 }
 
 /** A band of stone round an arched head, `sw` wide, `o` out. */
-function archBand(mb: MeshBuilder, w: Wall, op: Opening, sw: number, o: number, t: Tag): void {
+function archBand(mb: MeshBuilder, w: Wall, op: Opening, sw: number, o: number, t: Tag, o0 = 0): void {
   mb.tag = t;
   const W = op.u1 - op.u0;
   const r0 = W / 2;
@@ -114,7 +147,7 @@ function archBand(mb: MeshBuilder, w: Wall, op: Opening, sw: number, o: number, 
     mb.face([p(a0, r0, o), p(a0, r1, o), p(a1, r1, o), p(a1, r0, o)], w.n3, [[0, 0], [1, 0], [1, 1], [0, 1]]);
     const am = (a0 + a1) / 2;
     const nOut: V3 = [w.dir[0] * Math.cos(am), Math.sin(am), w.dir[1] * Math.cos(am)];
-    mb.face([p(a0, r1, 0), p(a1, r1, 0), p(a1, r1, o), p(a0, r1, o)], nOut, [[0, 0], [1, 0], [1, o], [0, o]]);
+    mb.face([p(a0, r1, o0), p(a1, r1, o0), p(a1, r1, o), p(a0, r1, o)], nOut, [[0, 0], [1, 0], [1, o - o0], [0, o - o0]]);
   }
 }
 
@@ -180,10 +213,16 @@ export function railing(mb: MeshBuilder, a: V3, b: V3, h: number, pattern: numbe
 /** A balcony: a stone slab on two consoles, `depth` out, with an iron railing round its edge. */
 export function balcony(b: Builders, w: Wall, u0: number, u1: number, y: number, depth: number, pal: number, pattern: number = IRON.lattice): void {
   const t = trimTag(pal);
-  fbox(b.stone, w, u0, u1, y - 0.18, y, 0, depth, t, false);
-  for (const u of [u0 + 0.25, u1 - 0.25]) {
-    // A scrolled console under each end: a tapering block.
-    fbox(b.stone, w, u - 0.09, u + 0.09, y - 0.55, y - 0.18, 0, depth * 0.55, t);
+  fbox(b.stone, w, u0, u1, y - 0.16, y, 0, depth, t, false);
+  // A moulding under the slab's edge.
+  fbox(b.stone, w, u0 + 0.05, u1 - 0.05, y - 0.25, y - 0.16, 0, depth - 0.06, t);
+  // Scrolled consoles: stepped blocks tapering back to the wall, a third under the wide ones.
+  const us = [u0 + 0.3, u1 - 0.3];
+  if (u1 - u0 > 2.6) us.push((u0 + u1) / 2);
+  for (const u of us) {
+    fbox(b.stone, w, u - 0.11, u + 0.11, y - 0.45, y - 0.25, 0, depth * 0.85, t);
+    fbox(b.stone, w, u - 0.1, u + 0.1, y - 0.64, y - 0.45, 0, depth * 0.52, t);
+    fbox(b.stone, w, u - 0.08, u + 0.08, y - 0.8, y - 0.64, 0, 0.22, t);
   }
   const h = 0.95;
   const p = (u: number, o: number): V3 => w.p3(u, y, o);

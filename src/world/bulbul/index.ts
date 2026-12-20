@@ -54,17 +54,18 @@ const ENTRIES: Record<string, Entry> = {
  * the photos from the street than ours: the House of Seamen and Bülbül 8 (the
  * right buildings in the right shape) and the hotel (no photo to model it from).
  */
-const KEEP_DAB = new Set(['seamen', 'bulbul8', 'hotel']);
+const KEEP_DAB = new Set(['seamen', 'bulbul8']);
 
-/** In development, `?bb=-sahil,+seamen` turns ours off or on building by building, to compare. */
+/** In development, `?bb=-sahil,seamen` turns ours off or on building by building, to compare. */
 function wanted(): string[] {
   const keys = Object.keys(ENTRIES).filter((k) => !KEEP_DAB.has(k));
   const arg = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('bb') : null;
   if (!arg) return keys;
   const set = new Set(keys);
-  for (const t of arg.split(',')) {
+  for (const raw of arg.split(',')) {
+    const t = raw.trim(); // a '+' in a query string arrives as a space
     if (t.startsWith('-')) set.delete(t.slice(1));
-    else if (t.startsWith('+') && t.slice(1) in ENTRIES) set.add(t.slice(1));
+    else if (t.replace(/^\+/, '') in ENTRIES) set.add(t.replace(/^\+/, ''));
   }
   return [...set];
 }

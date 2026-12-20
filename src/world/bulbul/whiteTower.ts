@@ -79,7 +79,7 @@ export function buildWhiteTower(b: Builders, terrain: Terrain): void {
   const spec = (wallLen: number, cornerAtEnd: boolean): FrontSpec => ({
     pal: PAL.white,
     course: 0.9,
-    ground: { h: GROUND, kind: 'shops', signs: [signIndex('KAFE'), signIndex('MOBİL'), signIndex('BANK'), signIndex('ELEKTRONİKA'), signIndex('PARFÜM')] },
+    ground: { h: GROUND, kind: 'shops', signs: [signIndex('KAFE'), signIndex('MOBİL'), signIndex('BANK'), signIndex('ELEKTRONİKA'), signIndex('PARFÜM')], rustic: true, pilasters: true },
     storeys: storeys(10, 3.3, (k) => ({
       h: k === 0 ? 3.6 : k === 9 ? 3.4 : 3.3,
       win: k >= 6 ? win('none', T, 1.5, 2.0, 0.6, { ...glass, arch: true }) : win('none', T, 1.6, 2.2, 0.55, glass),

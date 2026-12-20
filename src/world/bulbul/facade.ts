@@ -15,6 +15,7 @@ import {
   sign,
   trimTag,
   Wall,
+  wallTag,
   windowId,
   windowTrim,
   type Builders,
@@ -180,7 +181,10 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
     holes.push(op);
     shopfront(b, w, op, g, i, gpal, k === 'door');
   });
-  band(b, w, 0, w.len, base - 1.5, gTop, holes, gpal, g.course ?? (spec.course || 0.42), g.rustic ? 1 : 0);
+  // Rusticated: stone strips standing out of the wall with real grooves between, round the openings.
+  const gCourse = g.rustic ? RUSTIC_ROW : g.course ?? (spec.course || 0.42);
+  band(b, w, 0, w.len, base - 1.5, gTop, holes, gpal, gCourse);
+  if (g.rustic) rustication(b, w, base + 0.12, gTop - 0.32, holes, gpal);
   // A plinth along the foot, and the band over the ground floor.
   course(b, w, 0, w.len, base - 0.6, PROFILE.plinth, gpal, m0, m1);
   course(b, w, 0, w.len, gTop - 0.32, PROFILE.cornice.map(([o, y]) => [o * 0.7, y * 0.6] as V2), gpal, m0, m1);
@@ -250,6 +254,7 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
 
   // The cornice, and the parapet over it.
   course(b, w, 0, w.len, top - 0.02, spec.cornice, pal, m0, m1);
+  corniceBrackets(b, w, top - 0.02, spec.cornice, pal);
   const ch = spec.cornice[spec.cornice.length - 1][1];
   const py = top + ch - 0.02;
   if (spec.parapet === 'solid' || spec.parapet === 'balustrade') {
@@ -264,6 +269,58 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
   } else if (spec.parapet === 'iron') {
     const p = (u: number): V3 => w.p3(u, py, -0.2);
     railing(b.iron, p(0.1), p(w.len - 0.1), spec.parapetH, IRON.plain, 1.4);
+  }
+}
+
+const RUSTIC_ROW = 0.5;
+
+/**
+ * Rustication from y0 to y1: rows of stone strips 4.5 cm proud of the wall,
+ * grooves between them, cut back round the openings (following arched heads).
+ * The rows keep to multiples of RUSTIC_ROW so the wall's joints fall in the grooves.
+ */
+function rustication(b: Builders, w: Wall, y0: number, y1: number, holes: Opening[], pal: number): void {
+  const t = wallTag(pal, RUSTIC_ROW, 0);
+  const gap = 0.05;
+  for (let k = Math.ceil(y0 / RUSTIC_ROW); (k + 1) * RUSTIC_ROW <= y1 + 1e-3; k++) {
+    const ya = k * RUSTIC_ROW + gap / 2;
+    const yb = (k + 1) * RUSTIC_ROW - gap / 2;
+    const cuts: [number, number][] = [];
+    for (const h of holes) {
+      const hTop = h.y1 + (h.rise ?? 0);
+      if (h.y0 >= yb || hTop <= ya) continue;
+      if (h.rise && ya > h.y1) {
+        const half = ((h.u1 - h.u0) / 2) * Math.sqrt(Math.max(0, 1 - ((ya - h.y1) / h.rise) ** 2));
+        const uc = (h.u0 + h.u1) / 2;
+        cuts.push([uc - half - 0.02, uc + half + 0.02]);
+      } else cuts.push([h.u0 - 0.02, h.u1 + 0.02]);
+    }
+    cuts.sort((a, c) => a[0] - c[0]);
+    let u = 0;
+    for (const [c0, c1] of [...cuts, [w.len, w.len] as [number, number]]) {
+      if (c0 - u > 0.08) fbox(b.stone, w, u, Math.min(c0, w.len), ya, yb, 0, 0.045, t);
+      u = Math.max(u, c1);
+    }
+  }
+}
+
+/** Dentils and modillions under the deep cornices (the profiles' soffits rest on them). */
+function corniceBrackets(b: Builders, w: Wall, y: number, cornice: V2[], pal: number): void {
+  const s = cornice === PROFILE.bigCornice ? 1 : cornice === PROFILE.cornice ? 0.72 : 0;
+  if (!s || w.len < 1.2) return;
+  const t = trimTag(pal);
+  const dn = Math.floor((w.len - 0.5) / 0.24);
+  const d0 = (w.len - (dn - 1) * 0.24) / 2;
+  for (let i = 0; i < dn; i++) {
+    const u = d0 + i * 0.24;
+    fbox(b.stone, w, u - 0.06, u + 0.06, y + 0.04 * s, y + 0.145 * s, 0, 0.26 * s, t);
+  }
+  const mn = Math.floor((w.len - 0.8) / 0.72);
+  const m0 = (w.len - (mn - 1) * 0.72) / 2;
+  for (let i = 0; i < mn; i++) {
+    const u = m0 + i * 0.72;
+    fbox(b.stone, w, u - 0.085, u + 0.085, y + 0.21 * s, y + 0.395 * s, 0, 0.64 * s, t);
+    fbox(b.stone, w, u - 0.07, u + 0.07, y + 0.15 * s, y + 0.21 * s, 0, 0.34 * s, t);
   }
 }
 

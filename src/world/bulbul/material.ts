@@ -229,7 +229,7 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 	// Slow patches of lighter and darker, warmer and greyer stone, so long walls don't repeat.
 	float bbBig = bbNoise( vBbW / 17.0 + 3.1 );
 	float bbMid = bbNoise( vBbW / 4.7 + 7.7 );
-	float bbWeather = 0.88 + 0.16 * bbBig + 0.08 * bbMid;
+	float bbWeather = 0.8 + 0.28 * bbBig + 0.12 * bbMid;
 	vec3 bbTint = mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.97, 0.99, 1.03 ), bbBig );
 	vec2 uv = vBbUv;
 	if ( bbKind == ${BK.wall}.0 || bbKind == ${BK.trim}.0 ) {
@@ -247,14 +247,21 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 			float joint = max( bbLine( min( fy, course - fy ), 0.004, bbFw.y ), bbLine( min( fx, bw - fx ), 0.004, bbFw.x ) );
 			// Rusticated ground floors: deep V grooves along the courses.
 			float groove = vBbTag.w > 0.5 && vBbTag.w < 1.5 ? bbLine( min( fy, course - fy ), 0.018, bbFw.y ) : 0.0;
-			k *= 0.94 + 0.12 * bbHash( vec2( row, col ) );
-			k *= 1.0 - ( 0.16 * joint + 0.45 * groove ) * bbNear;
+			// Every block its own shade and a little warmer or greyer than the next.
+			float rb = bbHash( vec2( row, col ) );
+			k *= 0.87 + 0.2 * rb;
+			base *= mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.96, 0.98, 1.02 ), bbHash( vec2( col, row ) + 5.1 ) );
+			k *= 1.0 - ( 0.26 * joint + 0.45 * groove ) * bbNear;
 		} else if ( bbKind == ${BK.trim}.0 ) {
 			k *= 1.04 + 0.05 * bbNoise( vBbW * 3.3 );
 		}
 		// Grime down the walls from the sills and cornices: soft streaks running down.
-		k *= 0.95 + 0.07 * bbNoise( vec3( vBbW.x * 1.7, vBbW.y * 0.25, vBbW.z * 1.7 ) );
-		k *= 1.0 - 0.09 * smoothstep( 0.45, 0.9, bbNoise( vec3( ( vBbW.x + vBbW.z ) * 2.3, vBbW.y * 0.12, 5.0 ) ) );
+		k *= 0.94 + 0.09 * bbNoise( vec3( vBbW.x * 1.7, vBbW.y * 0.25, vBbW.z * 1.7 ) );
+		k *= 1.0 - 0.16 * smoothstep( 0.4, 0.85, bbNoise( vec3( ( vBbW.x + vBbW.z ) * 2.3, vBbW.y * 0.12, 5.0 ) ) );
+		// Patches of soot, greyer and darker, and the splash of the street along the foot.
+		float soot = smoothstep( 0.52, 0.85, bbNoise( vBbW / 3.1 + 11.0 ) );
+		base = mix( base, base * vec3( 0.84, 0.82, 0.8 ), soot * 0.55 );
+		if ( vGlow >= 0.0 ) k *= 0.84 + 0.16 * smoothstep( 0.1, 1.6, vGlow );
 		// The sides of the openings stand in their own shade (the sun's shadow can't reach that far in).
 		if ( bbKind == ${BK.wall}.0 && vBbTag.w > 1.5 ) k *= 0.6;
 		diffuseColor.rgb = base * k * bbTint;
@@ -292,21 +299,28 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 			curtain = step( 0.68, r1 ) * folds;
 			room = mix( room, vec3( 0.36, 0.35, 0.32 ) * ( 0.7 + 0.5 * r2 ), curtain * 0.5 );
 		} else {
-			// A shop: a lit back wall, goods in patches on thin shelves, display tables low down; quieter far off.
-			float row = floor( uv.y / 0.5 );
-			float onShelves = step( 0.55, uv.y ) * step( uv.y, min( 2.4, h - 0.4 ) );
-			float goods = step( 0.42, bbNoise( vec3( uv.x * 1.6 + r1 * 9.0, row * 3.7, id ) ) ) * onShelves;
-			float shelfLine = bbLine( fract( uv.y / 0.5 ) * 0.5 - 0.03, 0.02, bbFw.y ) * onShelves;
-			vec3 wallC = mix( vec3( 0.46, 0.43, 0.38 ), vec3( 0.4, 0.42, 0.44 ), r2 ) * ( 0.75 + 0.4 * r1 );
-			vec3 goodsC = mix( mix( vec3( 0.45, 0.2, 0.14 ), vec3( 0.2, 0.3, 0.42 ), bbHash( vec2( row, id ) ) ), vec3( 0.5, 0.46, 0.4 ), 0.3 * r1 );
-			room = mix( wallC, goodsC * ( 0.7 + 0.6 * bbNoise( vec3( uv.x * 7.0, row, id ) ) ), goods * mix( 0.35, 0.85, bbNear ) );
-			room *= 1.0 - 0.45 * shelfLine * bbNear;
-			room = mix( room, vec3( 0.14, 0.12, 0.1 ), step( uv.y, 0.85 ) * step( 0.55, fract( uv.x / 3.4 + r1 ) ) );
-			room *= 0.5;
+			// A shop behind dark glass: a dim warm back wall lit from the ceiling, a few big
+			// dark shelf units against it, a counter low down here and there.
+			float cell = 2.6;
+			float cu = uv.x / cell + r1 * 3.0;
+			float ci = floor( cu );
+			float cx = fract( cu );
+			float shelfTop = min( 2.3, h - 0.55 );
+			float unit = step( 0.16, cx ) * step( cx, 0.84 ) * step( uv.y, shelfTop ) * step( 0.3, bbHash( vec2( ci, id ) ) );
+			float edge = step( 0.86, fract( uv.y / 0.6 ) ) * unit * bbNear;
+			float counter = step( uv.y, 1.0 ) * step( 0.62, bbHash( vec2( ci, id + 3.0 ) ) );
+			vec3 back = mix( vec3( 0.36, 0.3, 0.23 ), vec3( 0.32, 0.31, 0.29 ), r2 );
+			room = back * ( 0.5 + 0.5 * smoothstep( 0.0, h, uv.y ) );
+			room = mix( room, vec3( 0.07, 0.06, 0.05 ), unit );
+			room = mix( room, vec3( 0.2, 0.16, 0.12 ), edge * 0.8 );
+			room = mix( room, vec3( 0.05, 0.045, 0.04 ), counter );
+			room *= 0.42 + 0.2 * r1;
 		}
 		diffuseColor.rgb = mix( room, frameCol, frame );
-		bbRough = mix( 0.06, 0.45, frame );
-		bbMetal = mix( 0.25, 0.0, frame );
+		// Shop glass is darker and more reflective (the sky and the street in it) than the windows above.
+		float shopGlass = bbKind == ${BK.shop}.0 ? 1.0 : 0.0;
+		bbRough = mix( mix( 0.06, 0.035, shopGlass ), 0.45, frame );
+		bbMetal = mix( mix( 0.25, 0.5, shopGlass ), 0.0, frame );
 		// After dark: about half the rooms lit, warm or cool; every shop bright.
 		if ( bbKind == ${BK.glass}.0 ) {
 			float lit = step( 0.6, r2 ) * ( 0.45 + 0.55 * r1 );
@@ -315,9 +329,9 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 			bbGlow = shade * ( 1.0 - frame ) * ( lit * ( 0.17 + 0.07 * curtain ) + 0.006 );
 		} else {
 			// A shop's light, its back wall and goods showing through rather than a white panel.
-			bbGlow = ( vec3( 1.0, 0.75, 0.5 ) * 0.16 + room * vec3( 1.0, 0.85, 0.65 ) * 0.9 ) * ( 1.0 - frame );
-			// Shops keep their lights on by day too: the inside shows through the glass.
-			bbDay = room * vec3( 1.0, 0.9, 0.78 ) * 0.5 * ( 1.0 - frame );
+			bbGlow = ( vec3( 1.0, 0.75, 0.5 ) * 0.1 + room * vec3( 1.0, 0.85, 0.65 ) * 1.6 ) * ( 1.0 - frame );
+			// Shops keep their lights on by day too: the dim inside shows through the glass.
+			bbDay = room * vec3( 1.0, 0.88, 0.72 ) * 0.28 * ( 1.0 - frame );
 		}
 	} else if ( bbKind == ${BK.dark}.0 ) {
 		diffuseColor.rgb = vec3( 0.025, 0.024, 0.023 );

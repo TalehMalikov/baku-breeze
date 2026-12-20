@@ -155,8 +155,8 @@ export function createLanding(terrain: Terrain, shipMaterial: MeshStandardMateri
     const ux = (bx - ax) / len;
     const uz = (bz - az) / len;
     for (const side of [1, -1]) {
-      // side 1: east (right going out); the pontoon is on the west of the last arm.
-      if (i === 1 && side === -1) continue;
+      // side 1: right going out (west on the last arm, where the pontoon lies: no rail there).
+      if (i === 1 && side === 1) continue;
       const ox = -uz * side * (pierHalf - 0.06);
       const oz = ux * side * (pierHalf - 0.06);
       const start = i === 0 ? 4.5 : 0;

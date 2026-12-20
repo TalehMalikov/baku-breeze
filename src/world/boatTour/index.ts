@@ -1,12 +1,17 @@
 import { Group, Mesh, Vector3, type Camera } from 'three';
+import type { Player } from '../../player/player';
 import { cityLightUniforms } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
+import { BoatTicket } from '../../ui/boatTicket';
 import { SURFACE_Y } from '../surfaces';
 import type { Terrain } from '../terrain';
 import { createMirvariGeometry, halfBreadth, SHIP, shipLocal } from './mirvari';
+import { BoatPeople } from './people';
 import { createLanding, type Landing } from './pier';
+import { BoatRide } from './ride';
 import { BERTH, CYCLE, HOURS, loopPath, PIVOT, reversePath, Run } from './route';
 import { createShipMaterial, shipUniforms } from './shipMaterial';
+import { Wake } from './wake';
 
 export type TourPhase = 'reverse' | 'pivot' | 'sail' | 'docked';
 
@@ -35,12 +40,20 @@ export class BoatTour {
   private readonly near: Mesh;
   private readonly far: Mesh;
   readonly landing: Landing;
+  readonly wake: Wake;
+  readonly people: BoatPeople;
+  /** The player's ticket and trip, and its prompt on screen (once connected to the player). */
+  ride: BoatRide | null = null;
+  private ticket: BoatTicket | null = null;
+  private readonly terrain: Terrain;
   private readonly reverse = new Run(reversePath(), 2.3, 0.09, 0.12);
   private readonly loop: Run;
   /** When each part of the cycle starts, in seconds after departure. */
   readonly times: { pivot: number; sail: number; docked: number; disembark: number; board: number; gangwayUp: number; cycle: number };
   /** Seconds into the cycle (0 = departure). */
   clock: number;
+  /** Trips she has set off on since the city opened (counts up as the clock wraps). */
+  trips = 0;
   /** Fast-forward factor, while a rider waits for the boat. */
   speedup = 1;
   phase: TourPhase = 'docked';
@@ -61,6 +74,7 @@ export class BoatTour {
   private readonly gateLocal = new Vector3(halfBreadth(SHIP.gate, 2.6) + 0.05, SHIP.main + 0.03, shipLocal.Z(SHIP.gate));
 
   constructor(terrain: Terrain) {
+    this.terrain = terrain;
     this.group.name = 'boat-tour';
     this.ship.name = 'mirvari';
     const material = createShipMaterial('mirvari');
@@ -77,6 +91,11 @@ export class BoatTour {
     // The landing's lights stay on whatever the boat does.
     this.landing = createLanding(terrain, createShipMaterial('mirvari', { value: 1 }));
     this.group.add(this.ship, this.landing.group);
+    this.wake = new Wake(QUALITY.low);
+    this.group.add(this.wake.mesh);
+    if (this.wake.glow) this.group.add(this.wake.glow);
+    this.people = new BoatPeople(terrain, this.landing.hinge, this.landing.deckY);
+    this.group.add(this.people.group);
 
     const loop = loopPath();
     // In the basin she creeps; the last 170 m.
@@ -87,24 +106,38 @@ export class BoatTour {
     const cycle = Math.max(CYCLE, Math.ceil(docked + 85));
     this.times = { pivot, sail, docked, disembark: docked + 6, board: docked + 40, gangwayUp: cycle - 7, cycle };
     if (import.meta.env.DEV) console.info(`Mirvari: ${Math.round(loop.length)} m trip, docks ${Math.round(docked)} s after departure, every ${cycle} s`);
-    // Open the city with her alongside and boarding, a minute or two before she sails.
-    this.clock = this.times.board + 5;
+    // Open the city with her alongside and boarding, a minute or so before she sails.
+    this.clock = this.times.board + 62;
     this.place(0);
   }
 
   /** Baku local hours: she runs from 10:00 to 23:00. */
   setTime(hours: number): void {
     this.hours = hours;
+    this.people.setTime(hours);
   }
 
-  /** Seconds until she next sails (0 if she's out). */
-  get departsIn(): number {
-    return this.clock >= this.times.docked ? this.times.cycle - this.clock : 0;
+  /** Lets the player buy a ticket at the kiosk and ride (B, or the button on screen). */
+  connect(player: Player): void {
+    this.ride = new BoatRide(this, player, this.terrain);
+    this.ticket = new BoatTicket(this, this.ride);
   }
 
-  /** Seconds until she's back alongside and boarding starts (0 if alongside). */
-  get boardsIn(): number {
-    return this.clock >= this.times.board ? 0 : this.times.board - this.clock;
+  /** Seconds (of her clock) until she's back alongside. */
+  get untilDocked(): number {
+    return Math.max(this.times.docked - this.clock, 0);
+  }
+
+  /** Seconds until she next sails. */
+  get untilDeparture(): number {
+    return this.times.cycle - this.clock;
+  }
+
+  /** Seconds until boarding starts for the next trip (0 while boarding). */
+  get untilBoarding(): number {
+    if (this.clock < this.times.board) return this.times.board - this.clock;
+    if (this.clock < this.times.gangwayUp) return 0;
+    return this.times.cycle - this.clock + this.times.board;
   }
 
   /** True while passengers can walk aboard. */
@@ -123,7 +156,10 @@ export class BoatTour {
     // Out of hours she finishes her trip and then stays alongside, gangway up.
     if (this.open || this.clock < this.times.docked) {
       this.clock += dt * this.speedup;
-      if (this.clock >= this.times.cycle) this.clock -= this.times.cycle;
+      if (this.clock >= this.times.cycle) {
+        this.clock -= this.times.cycle;
+        this.trips++;
+      }
     }
     shipUniforms.shipLit.value = this.open || this.clock < this.times.docked ? 1 : 0.3;
     this.place(dt);
@@ -136,9 +172,9 @@ export class BoatTour {
     const down = this.phase === 'docked' && this.open && this.clock > this.times.docked + 2 && this.clock < this.times.gangwayUp;
     let target = STOWED;
     const gangway = this.landing.gangway;
+    this.ship.updateMatrixWorld();
+    this.gate.copy(this.gateLocal).applyMatrix4(this.ship.matrixWorld);
     if (down) {
-      this.ship.updateMatrixWorld();
-      this.gate.copy(this.gateLocal).applyMatrix4(this.ship.matrixWorld);
       const h = this.landing.hinge;
       const gx = this.gate.x - h[0];
       const gz = this.gate.z - h[2];
@@ -153,7 +189,13 @@ export class BoatTour {
     gangway.rotation.z = this.gangwayAngle;
 
     // The price board and the kiosk's sign light up after dark.
-    this.landing.signs.emissiveIntensity = Math.min(cityLightUniforms.cityLights.value / 0.7, 1) * 0.9;
+    const night = Math.min(cityLightUniforms.cityLights.value / 0.7, 1);
+    this.landing.signs.emissiveIntensity = night * 0.9;
+
+    this.wake.update(dt, this.x, this.z, this.yaw, this.speed, night * shipUniforms.shipLit.value, camera.position.x, camera.position.z);
+    this.people.update(dt, camera, this.ship, this.gate, this.clock, this.trips, this.times, this.open);
+    this.ride?.update();
+    this.ticket?.update(dt, camera.position);
   }
 
   /** Puts the boat where the timetable says, riding the swell. */

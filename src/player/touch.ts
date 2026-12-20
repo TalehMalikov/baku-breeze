@@ -136,6 +136,11 @@ export class TouchControls {
       this.gesture = 'none';
       return;
     }
+    // Riding the boat: one finger looks around, and nothing takes the camera off her.
+    if (this.player.ride) {
+      this.gesture = ids.length === 1 ? 'look' : 'none';
+      return;
+    }
     this.player.takeControl();
     this.glide.set(0, 0, 0);
     this.zoomLeft = 0;
@@ -175,6 +180,7 @@ export class TouchControls {
   }
 
   private twoFingers(ids: number[]): void {
+    if (this.player.ride) return;
     const a = this.fingers.get(ids[0])!;
     const b = this.fingers.get(ids[1])!;
     const pa = this.prev.get(ids[0])!;
@@ -220,6 +226,7 @@ export class TouchControls {
 
   /** After a fling the city glides on and slows; a double tap zooms in smoothly. */
   private coast(dt: number): void {
+    if (this.player.ride) return;
     if (this.glide.lengthSq() > 0.25) {
       this.player.position.addScaledVector(this.glide, dt);
       this.glide.multiplyScalar(Math.exp(-GLIDE * dt));

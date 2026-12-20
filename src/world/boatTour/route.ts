@@ -29,20 +29,21 @@ export const PIVOT = 30;
 /** Operating hours (Baku local time): she lies at the pier with her lights low outside them. */
 export const HOURS = { open: 10, close: 23 };
 
-/** Out through the basin's mouth, stern first. */
+/** Out through the basin's mouth, stern first, past the end of the Boulevard's jetty (its tip at z -509). */
 const REVERSE: [number, number][] = [
   [BERTH.x, BERTH.z],
-  [1692.2, -680],
-  [1686.5, -630],
-  [1682.5, -590],
-  [1680, -548],
+  [1692.4, -680],
+  [1687.5, -630],
+  [1684.5, -585],
+  [1686, -530],
+  [1690, -472],
 ];
 
-/** The trip: west along the Boulevard outside the jetties, round off the Old City and back. */
+/** The trip: swung round clear of the jetty, west along the Boulevard, round off the Old City and back. */
 const LOOP: [number, number][] = [
-  [1680, -548],
-  [1648, -470],
-  [1560, -330],
+  [1690, -472],
+  [1662, -420],
+  [1560, -320],
   [1420, -120],
   [1290, 85],
   [1090, 175],
@@ -54,11 +55,12 @@ const LOOP: [number, number][] = [
   [1120, 350],
   [1380, 190],
   [1560, -60],
-  [1640, -300],
-  [1668, -460],
-  [1679, -560],
-  [1686, -630],
-  [1692, -686],
+  [1650, -300],
+  [1690, -430],
+  [1687, -520],
+  [1683, -582],
+  [1687, -632],
+  [1692.5, -686],
   [BERTH.x, BERTH.z],
 ];
 

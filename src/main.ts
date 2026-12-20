@@ -181,6 +181,8 @@ const player = new Player(city.collision, terrain);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
+// Tickets for the boat trip at the kiosk on the pier (B).
+boatTour.connect(player);
 // Touch gestures work on any touch screen; phones and tablets also get the touch hints.
 const touch = new TouchControls(renderer.domElement, player, camera, terrain);
 if (TOUCH_FIRST) hud.useTouch();

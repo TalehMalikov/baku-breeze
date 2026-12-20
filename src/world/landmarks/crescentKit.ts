@@ -1,4 +1,6 @@
-import { Mesh, MeshStandardMaterial, type BufferGeometry, type Group } from 'three';
+import { Color, Float32BufferAttribute, Mesh, MeshStandardMaterial, type BufferGeometry, type Group } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 
 /** Seconds since the page loaded, for the fountains, the pool's ripples and the banners. */
@@ -56,5 +58,28 @@ export function addMesh(group: Group, geometry: BufferGeometry, material: MeshSt
   mesh.castShadow = cast;
   mesh.receiveShadow = receive;
   group.add(mesh);
+  return mesh;
+}
+
+/**
+ * For phones: several meshes of plain-colored materials merged into one,
+ * each keeping its material's color as a vertex color (their shader detail is
+ * dropped). One draw call instead of one per material.
+ */
+export function mergeColored(parts: { mesh: Mesh; color?: number }[], name: string): Mesh {
+  const geometries = parts.map(({ mesh: m, color: hex }) => {
+    const g = m.geometry.clone();
+    const c = hex === undefined ? (m.material as MeshStandardMaterial).color : new Color(hex);
+    const n = g.getAttribute('position').count;
+    const color = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) color.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new Float32BufferAttribute(color, 3));
+    return g;
+  });
+  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });
+  addLampLight(material);
+  const mesh = new Mesh(mergeGeometries(geometries) ?? geometries[0], material);
+  mesh.name = name;
+  mesh.receiveShadow = true;
   return mesh;
 }

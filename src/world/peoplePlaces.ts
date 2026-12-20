@@ -2,6 +2,7 @@ import { STOP_LAYOUT, type BusStopsData } from '../data/busStopsData';
 import { AREA_KINDS, type CityData } from '../data/cityData';
 import type { LandmarkData } from '../data/landmarkData';
 import type { PropsData } from '../data/propsData';
+import { QUALITY } from '../render/quality';
 import { promenadeFurniture, promenadeGround } from './boulevard';
 import type { CollisionWorld } from './collision';
 import type { JunctionLayout } from './junctions';
@@ -773,7 +774,8 @@ function buildSpots(terrain: Terrain, walkways: Walkways, obstacles: Obstacles, 
     }
   }
   for (const b of tarqovuBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'classic');
-  for (const b of crescentBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'modern');
+  // The Crescent plaza's benches (not on phones, where the people near the camera cost more than they add there).
+  if (!QUALITY.low) for (const b of crescentBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'modern');
   for (const item of promenadeFurniture()) {
     const y = item.y ?? terrain.heightAt(item.x, item.z);
     if (item.kind === 'bench' || item.kind === 'benchModern') {

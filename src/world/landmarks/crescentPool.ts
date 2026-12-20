@@ -16,6 +16,7 @@ import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { DrapeBuilder } from '../drape';
 import type { Terrain } from '../terrain';
+import { QUALITY } from '../../render/quality';
 import { addMesh, nightGlow, siteUniforms, withWorld } from './crescentKit';
 import type { XZ } from './crescentLayout';
 import { MeshBuilder, offsetRing, ringArea } from './meshBuilder';
@@ -92,7 +93,7 @@ export function createCrescentPool(outline: XZ[], terrain: Terrain): Group {
   }
   const stoneMat = new MeshStandardMaterial({ color: 0xc4c0b8, roughness: 0.55 });
   addLampLight(stoneMat);
-  addMesh(group, stone.build(), stoneMat, 'crescent-pool-rim');
+  addMesh(group, stone.build(), stoneMat, 'crescent-pool-rim', !QUALITY.low);
 
   // The show's layout: three rings along the spine, the spine's line of small jets, the far row.
   const xs = ring.map((p) => p[0]);
@@ -119,7 +120,7 @@ export function createCrescentPool(outline: XZ[], terrain: Terrain): Group {
   const spine: XZ[] = [];
   if (rings.length > 1) {
     const [ra, rb] = [rings[0], rings[rings.length - 1]];
-    for (let x = ra[0]; x <= rb[0]; x += 1.6) {
+    for (let x = ra[0]; x <= rb[0]; x += QUALITY.low ? 3.2 : 1.6) {
       const sp = spanAt(ring, x);
       if (!sp) continue;
       const z = (sp[0] + sp[1]) / 2;
@@ -130,7 +131,7 @@ export function createCrescentPool(outline: XZ[], terrain: Terrain): Group {
   }
   // The far row: 2.6 m in from the far (south) edge, every 2 m, where the pool is wide enough.
   const row: XZ[] = [];
-  for (let x = x0 + 6; x <= x1 - 4; x += 2) {
+  for (let x = x0 + 6; x <= x1 - 4; x += QUALITY.low ? 4 : 2) {
     const sp = spanAt(ring, x);
     if (!sp || sp[1] - sp[0] < 9) continue;
     const z = sp[1] - 2.6;
@@ -250,9 +251,9 @@ float poolRow( vec2 p ) {
   }
   const railMat = new MeshStandardMaterial({ color: 0xa9aeb2, roughness: 0.3, metalness: 0.8 });
   addLampLight(railMat);
-  const railMesh = addMesh(group, rail.build(), railMat, 'crescent-pool-railing', true, false);
+  const railMesh = addMesh(group, rail.build(), railMat, 'crescent-pool-railing', !QUALITY.low, false);
   group.remove(railMesh);
-  group.add(nearOnly(railMesh, 380, 150));
+  if (!QUALITY.low) group.add(nearOnly(railMesh, 380, 150));
 
   // Glass globes on the far coping every 9 m, glowing softly at night.
   const globes = new MeshBuilder();
@@ -272,10 +273,11 @@ float poolRow( vec2 p ) {
     }
   }
   const globeMat = nightGlow(new MeshStandardMaterial({ color: 0xe9eef0, roughness: 0.15, transparent: true, opacity: 0.85 }), 'pool-globe', [0.75, 0.85, 1.0], 1.6);
-  addMesh(group, globes.build(), globeMat, 'crescent-pool-globes', false, false);
+  const globeMesh = addMesh(group, globes.build(), globeMat, 'crescent-pool-globes', false, false);
+  if (QUALITY.low) group.remove(globeMesh);
 
   // Jets: tapered translucent columns; the vertex shader sets each one's height through the show.
-  const jetGeo = new CylinderGeometry(0.04, 0.13, 1, 8, 6, true);
+  const jetGeo = QUALITY.low ? new CylinderGeometry(0.04, 0.13, 1, 6, 3, true) : new CylinderGeometry(0.04, 0.13, 1, 8, 6, true);
   jetGeo.translate(0, 0.5, 0);
   const jetMesh = new InstancedMesh(jetGeo, jetMaterial(), jets.length);
   const phase = new Float32Array(jets.length * 2);

@@ -1,4 +1,4 @@
-import { DoubleSide, Float32BufferAttribute, Group, MeshStandardMaterial, ShapeUtils, Vector2 } from 'three';
+import { DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, ShapeUtils, Vector2 } from 'three';
 import { addLampLight, addLandmarkLamps } from '../../render/lampLight';
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
@@ -10,7 +10,7 @@ import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from '../surfaces';
 import type { Terrain } from '../terrain';
 import { clearTrees, plantTrees, type TreeSpot } from '../trees';
 import { patchMaterial } from '../../render/patches';
-import { addMesh, nightGlow, siteUniforms, withWorld } from './crescentKit';
+import { addMesh, mergeColored, nightGlow, siteUniforms, withWorld } from './crescentKit';
 import { inside, lineDist, pointAt, ROUND_PLANTER_R, type Bench, type PlazaLayout, type XZ } from './crescentLayout';
 import { MeshBuilder, offsetRing, ringArea } from './meshBuilder';
 import { nearOnly } from './nearOnly';
@@ -285,7 +285,8 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
     const area = Math.abs(ringArea(q));
     const xs = q.map((p) => p[0]);
     const zs = q.map((p) => p[1]);
-    const nTrees = Math.max(1, Math.round(area / 70));
+    // (Phones: no trees in the planters, fewer kinds of tree near the camera.)
+    const nTrees = QUALITY.low ? 0 : Math.max(1, Math.round(area / 70));
     let placedTrees = 0;
     for (let k = 0; k < 60 && placedTrees < nTrees; k++) {
       const p: XZ = [Math.min(...xs) + rand() * (Math.max(...xs) - Math.min(...xs)), Math.min(...zs) + rand() * (Math.max(...zs) - Math.min(...zs))];
@@ -294,7 +295,7 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
       trees.push({ species: roll < 0.2 ? 'cypress' : roll < 0.6 ? 'acacia' : 'mulberry', x: p[0], z: p[1], y: top - SOIL, scale: roll < 0.2 ? 0.36 + 0.1 * rand() : 0.38 + 0.12 * rand(), bed: 'ground' });
       placedTrees++;
     }
-    const nShrubs = Math.round(area / (QUALITY.low ? 14 : 6));
+    const nShrubs = Math.round(area / (QUALITY.low ? 32 : 6));
     for (let k = 0, n = 0; k < nShrubs * 4 && n < nShrubs; k++) {
       const p: XZ = [Math.min(...xs) + rand() * (Math.max(...xs) - Math.min(...xs)), Math.min(...zs) + rand() * (Math.max(...zs) - Math.min(...zs))];
       if (!inside(p, offsetRing(q, -0.7))) continue;
@@ -313,10 +314,14 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
     concrete.lathe(x, z, [{ r: R, y: top }, { r: R - 0.18, y: top }], 20);
     concrete.lathe(x, z, [{ r: R - 0.18, y: top }, { r: R - 0.18, y: top - SOIL }], 20);
     planting.lathe(x, z, [{ r: R - 0.18, y: top - SOIL }, { r: 0.001, y: top - SOIL }], 20);
-    trees.push({ species: rand() < 0.5 ? 'acacia' : 'mulberry', x, z, y: top - SOIL, scale: 0.42 + 0.1 * rand(), bed: 'ground' });
+    const kind = QUALITY.low ? 'mulberry' : rand() < 0.5 ? 'acacia' : 'mulberry';
+    const scale = 0.42 + 0.1 * rand();
+    // Phones: a tree in every other round planter.
+    if (!QUALITY.low || (L.rounds.length && Math.round((x + z) / ROUND_PLANTER_R) % 2 === 0)) trees.push({ species: kind, x, z, y: top - SOIL, scale, bed: 'ground' });
     footprints.push(footprintFromRing(Array.from({ length: 8 }, (_, k) => [x + Math.cos((k / 8) * Math.PI * 2) * R, z + Math.sin((k / 8) * Math.PI * 2) * R] as XZ)));
   }
-  plantTrees(trees);
+  // Phones: no young trees or shrubs on the plaza (each kind of tree near the camera costs draw calls).
+  if (!QUALITY.low) plantTrees(trees);
 
   // Benches: teak tops on pale concrete blocks.
   const benchBase = new MeshBuilder();
@@ -346,7 +351,7 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
   // Steel: bollards, lamp posts, banner poles.
   const steel = new MeshBuilder();
   steel.floodlit = false;
-  for (const [x, z] of L.bollards) {
+  for (const [x, z] of QUALITY.low ? [] : L.bollards) {
     const y0 = g(x, z);
     steel.lathe(x, z, [{ r: 0.07, y: y0 - 0.1 }, { r: 0.07, y: y0 + 0.82 }, { r: 0.05, y: y0 + 0.86 }, { r: 0.001, y: y0 + 0.87 }], 8);
   }
@@ -570,8 +575,8 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
   });
   const glassMat = glassMaterial({ tint: 0x55666c, floor: 4.3, occupancy: 1, warmth: 0.9, frame: [0.2, 0.21, 0.22], band: 0.04, mullion: 0.015 });
 
-  addMesh(group, concrete.build(), concreteMat, 'crescent-planters');
-  addMesh(group, planting.build(), plantMat, 'crescent-planting', false);
+  const plantersMesh = addMesh(group, concrete.build(), concreteMat, 'crescent-planters');
+  const plantingMesh = addMesh(group, planting.build(), plantMat, 'crescent-planting', false);
   const benchesMesh = addMesh(group, benchBase.build(), benchMat, 'crescent-benches');
   const woodMesh = addMesh(group, wood.build(), woodMat, 'crescent-bench-tops');
   const binsMesh = addMesh(group, binBody.build(), binMat, 'crescent-bins');
@@ -580,9 +585,9 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
   addMesh(group, heads.build(), headMat, 'crescent-lamp-heads', false);
   const bannerMesh = addMesh(group, banner.build(), bannerMat, 'crescent-banners');
   addMesh(group, siding.build(), sidingMat, 'crescent-stair-towers');
-  addMesh(group, grille.build(), grilleMat, 'crescent-stair-gates');
-  addMesh(group, turf.build(), turfMat, 'crescent-turf', false);
-  addMesh(group, trim.build(), trimMat, 'crescent-trim');
+  const gatesMesh = addMesh(group, grille.build(), grilleMat, 'crescent-stair-gates');
+  const turfMesh = addMesh(group, turf.build(), turfMat, 'crescent-turf', false);
+  const trimMesh = addMesh(group, trim.build(), trimMat, 'crescent-trim');
   const darkMesh = addMesh(group, cafeDark.build(), cafeDarkMat, 'crescent-cafe-frame');
   const canvasMesh = addMesh(group, canvas.build(), canvasMat, 'crescent-parasols');
   {
@@ -597,10 +602,18 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
     gg.setAttribute('facade', new Float32BufferAttribute(fac, 4));
     addMesh(group, gg, glassMat, 'crescent-cafe-glass');
   }
-  // Small things only near the camera.
-  for (const m of [benchesMesh, woodMesh, binsMesh, binFrontMesh, steelMesh, bannerMesh, darkMesh, canvasMesh]) {
-    group.remove(m);
-    group.add(nearOnly(m, 420, 180));
+  if (QUALITY.low) {
+    // Phones: the plain-colored things in one mesh (the planting a plain green), no banners, no shadows.
+    const parts = [plantersMesh, benchesMesh, woodMesh, binsMesh, binFrontMesh, steelMesh, trimMesh, darkMesh, gatesMesh, turfMesh, plantingMesh];
+    group.remove(...parts, bannerMesh, canvasMesh);
+    group.add(mergeColored(parts.map((mesh) => ({ mesh, color: mesh === plantingMesh ? 0x55663a : undefined })), 'crescent-props'), nearOnly(canvasMesh, 420, 90));
+    for (const o of group.children) if (o instanceof Mesh) o.castShadow = false;
+  } else {
+    // Small things only near the camera.
+    for (const m of [benchesMesh, woodMesh, binsMesh, binFrontMesh, steelMesh, bannerMesh, darkMesh, canvasMesh]) {
+      group.remove(m);
+      group.add(nearOnly(m, 420, 180));
+    }
   }
   void lineDist;
   void pointAt;

@@ -493,11 +493,11 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
     return mesh;
   };
   add(clad, cladMat, 'crescent-mall');
-  add(shop, shopMat, 'crescent-mall-shops', { column: 2.5, y0: base });
-  add(curtain, curtainMat, 'crescent-mall-curtain', { column: 1.55, y0: base + GF });
-  add(townGlass, townMat, 'crescent-mall-townhouses', { column: 1.5, y0: top - 1.1 });
+  add(shop, shopMat, 'crescent-mall-shops', { column: 2.5, y0: base }, !QUALITY.low);
+  add(curtain, curtainMat, 'crescent-mall-curtain', { column: 1.55, y0: base + GF }, !QUALITY.low);
+  add(townGlass, townMat, 'crescent-mall-townhouses', { column: 1.5, y0: top - 1.1 }, !QUALITY.low);
   add(roof, roofMat, 'crescent-mall-roof');
-  add(trim, trimMat, 'crescent-mall-trim');
+  add(trim, trimMat, 'crescent-mall-trim', undefined, !QUALITY.low);
   const lettersMesh = add(letters, letterMat, 'crescent-mall-letters', undefined, false);
   const signsMesh = add(signs, signMat, 'crescent-mall-screens', undefined, false);
   if (QUALITY.low) {

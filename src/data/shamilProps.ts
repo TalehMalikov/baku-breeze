@@ -20,6 +20,13 @@ const STREET_TREES: [number, number][] = [
   [16, -6.55], [24.5, -6.55], [37.5, -6.55], [46, -6.55],
 ];
 
+/**
+ * Street lights before Şeyx Şamil 5 that its photos show as the center's black
+ * cast-iron lanterns (the map has every light on the street as a plain pole);
+ * the pole by its yard stays.
+ */
+const LANTERNS: [number, number][] = [[-648.7, -44.4], [-619.9, -35.8]];
+
 /** The Academy's garden line on Lermontov Street (south block corner to north block corner) and the forecourt's span along it. */
 const GARDEN: [[number, number], [number, number]] = [[-679.2, 54.1], [-659.4, -16.9]];
 const FORECOURT: [number, number] = [32.4, 43.0];
@@ -73,5 +80,11 @@ export function withShamilProps(props: PropsData): PropsData {
     add(g0[0] + gd[0] * u + into[0] * o, g0[1] + gd[1] * u + into[1] * o, conifer, conifer === 'pine' ? 17 + (k % 2) * 3 : 21 + (k % 3) * 2, 'ground', 0);
     k++;
   }
-  return { ...props, trees, treeBeds: beds };
+  const lamps = [...props.lamps];
+  for (let i = 0; i < lamps.length; i += 4) {
+    const x = lamps[i] / P;
+    const z = lamps[i + 1] / P;
+    if (LANTERNS.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 1)) lamps[i + 2] = 0;
+  }
+  return { ...props, trees, treeBeds: beds, lamps };
 }

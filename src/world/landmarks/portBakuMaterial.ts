@@ -125,12 +125,13 @@ const COLOR = /* glsl */ `
 		float lit = 0.0;
 		vec2 room = vec2( 0.0 );
 		float glass = 0.0;
+		float mull = 0.0; // dark frames between the panes
 		if ( pbKind < 1.5 ) {
 			// Storey-high glass in 1.8 m panes, a 0.7 m stone pier every 7.2 m, the slab's edge band at the floor.
 			float pier = 1.0 - smoothstep( 0.35, 0.35 + pbFw.x * 1.5, abs( fract( vPbUv.x / 7.2 + 0.5 ) - 0.5 ) * 7.2 );
 			float slab = 1.0 - smoothstep( 0.2, 0.2 + fwy * 1.5, fr );
-			float mull = pbLine( vPbUv.x / 1.8, 0.025, pbFw.x / 1.8 * 1.5 );
-			glass = ( 1.0 - max( pier, slab ) ) * ( 1.0 - 0.8 * mull );
+			mull = pbLine( vPbUv.x / 1.8, 0.012, pbFw.x / 1.8 * 1.5 ) * ( 1.0 - far );
+			glass = 1.0 - max( pier, slab );
 			room = vec2( floor( vPbUv.x / 3.6 ), fl );
 		} else {
 			// Windows 1.5 m wide in a 3 m bay, from 0.3 to 0.85 of the storey.
@@ -142,8 +143,8 @@ const COLOR = /* glsl */ `
 		glass = mix( glass, 0.45, far );
 		vec3 stone = pbStone( vPbUv, pbFw, 0.55 );
 		float h = pbHash( room + floor( vPbTag.z ) * 0.13 );
-		pbCol = mix( stone, pbGlassCol * ( 0.7 + 0.3 * h ), glass );
-		pbRough = mix( 0.85, 0.07, glass );
+		pbCol = mix( stone, mix( pbGlassCol * ( 0.7 + 0.3 * h ), vec3( 0.1, 0.1, 0.1 ), mull ), glass );
+		pbRough = mix( 0.85, mix( 0.07, 0.4, mull ), glass );
 		pbMetal = mix( 0.0, 0.55, glass );
 		// After dark most flats glow warm, some dim, a few under cool light; farther off they average out.
 		float on = step( h, 0.42 );
@@ -209,9 +210,12 @@ const COLOR = /* glsl */ `
 		pbMetal = 0.5;
 		pbEmit = c * bar * 2.5 + vec3( 0.8, 0.6, 0.7 ) * 0.05;
 	} else if ( pbKind < 9.5 ) {
+		// Roofs and terraces: pale concrete pavers 0.8 m square, their tone drifting from bay to bay.
 		float n = pbHash( floor( vPbUv / 4.0 ) );
-		pbCol = vec3( 0.44, 0.44, 0.42 ) * ( 0.9 + 0.15 * n );
-		pbRough = 0.95;
+		float far = smoothstep( 0.1, 0.4, max( pbFw.x, pbFw.y ) / 0.8 );
+		float joint = max( pbLine( vPbUv.x / 0.8, 0.02, pbFw.x / 0.8 * 1.5 ), pbLine( vPbUv.y / 0.8, 0.02, pbFw.y / 0.8 * 1.5 ) ) * ( 1.0 - far );
+		pbCol = vec3( 0.58, 0.56, 0.52 ) * ( 0.9 + 0.12 * n ) * ( 1.0 - 0.18 * joint );
+		pbRough = 0.92;
 	} else if ( pbKind < 10.5 ) {
 		// Balcony slabs: pale stone on top and on the edge, a grey soffit; LEDs along some edges.
 		float under = step( vPbN.y, -0.5 );

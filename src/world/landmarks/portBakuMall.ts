@@ -5,6 +5,7 @@ import { type MeshBuilder, offsetRing, ringArea, type V2, type V3 } from './mesh
 import { sampleLine, smooth, strut, wallFacing } from './portBakuKit';
 import { PB } from './portBakuMaterial';
 import { MALL_FRONT, MALL_RING } from './portBakuSite';
+import type { TreeSpot } from '../trees';
 
 /**
  * Port Baku Mall (2013), after "Port Baku Mall and Residence.jpg" and the
@@ -175,6 +176,82 @@ export function buildPortBakuMall(b: MeshBuilder, terrain: Terrain): Footprint[]
     }
   }
 
+  roofGarden(b, g + CANOPY_TOP - 0.3);
+
   const fp: Footprint[] = [footprintFromRing(offsetRing(body, -0.3))];
   return fp;
+}
+
+/** The Residence's frame (see portBakuResidence.ts): `a` east across the blocks, `b` north along them. */
+const RO: V2 = [1884.9, -1000.5];
+const RA: V2 = [0.9692, -0.2463];
+const RB: V2 = [-0.2463, -0.9692];
+const local = (a: number, bb: number): V2 => [RO[0] + RA[0] * a + RB[0] * bb, RO[1] + RA[1] * a + RB[1] * bb];
+
+/** Trees the mall's roof carries (planted with the city's trees by portBakuGround.ts). */
+export const MALL_ROOF_TREES: TreeSpot[] = [];
+
+/**
+ * The roof over the shops: on the front an oval skylight over the atrium and
+ * a terrace with pines in planters behind the canopy's rail; between the
+ * Residence's blocks private gardens of lawn and shrubs in raised beds, with
+ * plant rooms at the back.
+ */
+function roofGarden(b: MeshBuilder, roof: number): void {
+  // The skylight: an oval of glass on a dark frame over the atrium behind the entrance.
+  const sky: V2[] = [];
+  const c: V2 = [1961, -985];
+  for (let i = 0; i < 36; i++) {
+    const t = (i / 36) * Math.PI * 2;
+    sky.push([c[0] + Math.cos(t) * 14, c[1] + Math.sin(t) * 6.5]);
+  }
+  const ring = ringArea(sky) < 0 ? sky.reverse() : sky;
+  b.tag = [PB.dark, 0, 0, 0];
+  b.prism(ring, roof, roof + 0.9);
+  b.tag = [PB.curtain, roof - 1.5, 0, 0];
+  b.cap(ring, roof + 0.9, true);
+  // Raised beds with pines along the front terrace, behind the canopy's planting strip.
+  const bed = (p: V2, q: V2, width: number, h: number) => {
+    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const n: V2 = [-(q[1] - p[1]) / len, (q[0] - p[0]) / len];
+    const corners: V2[] = [
+      [p[0] - n[0] * width * 0.5, p[1] - n[1] * width * 0.5],
+      [q[0] - n[0] * width * 0.5, q[1] - n[1] * width * 0.5],
+      [q[0] + n[0] * width * 0.5, q[1] + n[1] * width * 0.5],
+      [p[0] + n[0] * width * 0.5, p[1] + n[1] * width * 0.5],
+    ];
+    const r = ringArea(corners) < 0 ? corners.reverse() : corners;
+    b.tag = [PB.stone, 1, 0, 0];
+    b.prism(r, roof, roof + h);
+    b.tag = [PB.planting, 0, 0, 0];
+    b.cap(r, roof + h, true);
+  };
+  for (const [p, q] of [
+    [[1922, -985], [1934, -978]],
+    [[1982, -974], [1996, -978.5]],
+    [[2006, -990], [2015, -996]],
+  ] as [V2, V2][]) {
+    bed(p, q, 2.6, 0.6);
+    for (let t = 0.15; t < 0.95; t += 0.35) {
+      MALL_ROOF_TREES.push({ species: 'pine', x: p[0] + (q[0] - p[0]) * t, z: p[1] + (q[1] - p[1]) * t, y: roof + 0.6, scale: 0.55 });
+    }
+  }
+  // The gardens between the blocks: lawn beds along a middle path, shrubs and small trees, plant rooms at the back.
+  for (const [a0, a1, from, to] of [
+    [26.3, 53.4, 2, 104],
+    [85.1, 108.5, -8, 103],
+  ]) {
+    const mid = (a0 + a1) / 2;
+    for (let bb = from + 3; bb + 14 < to - 12; bb += 17) {
+      for (const side of [-1, 1]) {
+        const x0 = side < 0 ? a0 + 2.5 : mid + 1.8;
+        const x1 = side < 0 ? mid - 1.8 : a1 - 2.5;
+        bed(local(x0, bb + 7), local(x1, bb + 7), 14, 0.45);
+        MALL_ROOF_TREES.push({ species: (bb / 17) % 2 < 1 ? 'olive' : 'cypress', x: local((x0 + x1) / 2, bb + 7)[0], z: local((x0 + x1) / 2, bb + 7)[1], y: roof + 0.45, scale: 0.6 });
+      }
+    }
+    b.tag = [PB.dark, 0, 0, 0];
+    const pr = local(mid, to - 6);
+    b.box(pr[0], pr[1], roof, roof + 3.2, (a1 - a0) * 0.6, 7, Math.atan2(RA[1], RA[0]));
+  }
 }

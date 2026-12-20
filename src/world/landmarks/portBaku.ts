@@ -1,19 +1,22 @@
 import { Group, Mesh } from 'three';
 import type { LandmarkData } from '../../data/landmarkData';
 import { cityLightUniforms } from '../../render/patches';
+import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
+import { plantTrees } from '../trees';
 import { MeshBuilder } from './meshBuilder';
 import { buildPortBakuGallery } from './portBakuGallery';
-import { buildPortBakuMall } from './portBakuMall';
+import { buildPortBakuMall, MALL_ROOF_TREES } from './portBakuMall';
 import { LedLines, ledLineMaterial, portBakuMaterial } from './portBakuMaterial';
 import { buildPortBakuResidence } from './portBakuResidence';
 import { createPortBakuTowers } from './portBakuTowers';
+import { buildPortBakuWalk } from './portBakuWalk';
 
 /**
  * Port Baku: the two towers, the mall with its canopy, the stepped Residence
- * behind it and the gallery of shops round the South Tower (see the modules
- * for each and portBakuSite.ts for the outlines).
+ * behind it, the gallery of shops round the South Tower and the cafés of Port
+ * Baku Walk (see the modules for each and portBakuSite.ts for the outlines).
  */
 
 let leds: Mesh | null = null;
@@ -25,24 +28,22 @@ export function createPortBaku(data: LandmarkData, terrain: Terrain): { group: G
   const material = portBakuMaterial();
   const lines = new LedLines();
 
-  const east = new MeshBuilder();
-  const towers = createPortBakuTowers(data, terrain, east, lines);
+  // Everything but the towers' glass in one mesh (one material, one draw call).
+  const b = new MeshBuilder();
+  const towers = createPortBakuTowers(data, terrain, b, lines);
   group.add(towers.group);
   footprints.push(...towers.footprints);
-  footprints.push(...buildPortBakuGallery(east, terrain));
-
-  const mall = new MeshBuilder();
-  footprints.push(...buildPortBakuMall(mall, terrain));
-  const residence = new MeshBuilder();
-  footprints.push(...buildPortBakuResidence(residence, terrain));
-
-  for (const [b, name] of [[east, 'port-baku-gallery'], [mall, 'port-baku-mall'], [residence, 'port-baku-residence']] as const) {
-    const mesh = new Mesh(b.build(), material);
-    mesh.name = name;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
+  footprints.push(...buildPortBakuGallery(b, terrain));
+  footprints.push(...buildPortBakuMall(b, terrain));
+  footprints.push(...buildPortBakuResidence(b, terrain));
+  footprints.push(...buildPortBakuWalk(b, terrain));
+  const mesh = new Mesh(b.build(), material);
+  mesh.name = 'port-baku-buildings';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  // The pines and olives on the mall's roof (phones leave them out).
+  if (!QUALITY.low) plantTrees(MALL_ROOF_TREES);
   if (!lines.empty) {
     leds = new Mesh(lines.build(), ledLineMaterial());
     leds.name = 'port-baku-leds';

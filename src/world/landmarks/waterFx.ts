@@ -15,16 +15,17 @@ export class FxBuilder {
   /** Meters across, meters along the flow, 0..1 along it, and how much it fades in and out. */
   readonly fx: number[] = [];
   readonly tint: number[] = [];
-  color: [number, number, number] = [0.6, 0.8, 1];
+  color: [number, number, number, number] = [0.6, 0.8, 1, 1];
 
-  setTint(c: Color): void {
-    this.color = [c.r, c.g, c.b];
+  /** The night color of what follows, and how opaque it is (1 = full jets, less for thin sheets). */
+  setTint(c: Color, alpha = 1): void {
+    this.color = [c.r, c.g, c.b, alpha];
   }
 
   private vertex(p: V3, u: number, v: number, t: number, fade: number): void {
     this.pos.push(p[0], p[1], p[2]);
     this.fx.push(u, v, t, fade);
-    this.tint.push(this.color[0], this.color[1], this.color[2]);
+    this.tint.push(this.color[0], this.color[1], this.color[2], this.color[3]);
   }
 
   /** A quad a-b-c-d with flow coordinates (u across, v along, t 0..1 along) at its corners. */
@@ -106,7 +107,7 @@ export class FxBuilder {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(this.pos, 3));
     g.setAttribute('fx', new Float32BufferAttribute(this.fx, 4));
-    g.setAttribute('tint', new Float32BufferAttribute(this.tint, 3));
+    g.setAttribute('tint', new Float32BufferAttribute(this.tint, 4));
     g.computeBoundingSphere();
     return g;
   }
@@ -118,9 +119,9 @@ export function waterFxMaterial(): ShaderMaterial {
     uniforms: { time: waterUniforms.waterTime, cityLights: cityLightUniforms.cityLights },
     vertexShader: /* glsl */ `
 attribute vec4 fx;
-attribute vec3 tint;
+attribute vec4 tint;
 varying vec4 vFx;
-varying vec3 vTint;
+varying vec4 vTint;
 void main() {
 	vFx = fx;
 	vTint = tint;
@@ -130,7 +131,7 @@ void main() {
 uniform float time;
 uniform float cityLights;
 varying vec4 vFx;
-varying vec3 vTint;
+varying vec4 vTint;
 void main() {
 	float u = vFx.x;
 	float v = vFx.y;
@@ -141,10 +142,10 @@ void main() {
 	float s3 = sin( v * 2.3 - time * 4.0 + u * 5.0 );
 	float streak = 0.5 + 0.3 * s1 * s2 + 0.2 * s3;
 	float ends = smoothstep( 0.0, 0.06, t ) * ( 1.0 - smoothstep( 0.82, 1.0, t ) * vFx.w );
-	float alpha = clamp( streak, 0.0, 1.0 ) * ends * 0.62;
+	float alpha = clamp( streak, 0.0, 1.0 ) * ends * 0.62 * vTint.a;
 	float night = clamp( cityLights / 0.7, 0.0, 1.0 );
 	vec3 day = vec3( 0.86, 0.91, 0.96 ) * ( 0.85 + 0.25 * streak );
-	vec3 lit = vTint * ( 1.1 + 0.6 * streak );
+	vec3 lit = vTint.rgb * ( 1.1 + 0.6 * streak );
 	gl_FragColor = vec4( mix( day, lit, night ), alpha );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>

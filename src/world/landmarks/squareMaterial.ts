@@ -34,6 +34,8 @@ export const SURF = {
   flowers: 9,
   /** A shop window lit after dark. */
   litGlass: 10,
+  /** Lawn in a raised bed. */
+  lawn: 11,
 } as const;
 export type SurfKind = (typeof SURF)[keyof typeof SURF];
 
@@ -46,7 +48,7 @@ export function paint(mb: MeshBuilder, hex: number | string, kind: SurfKind, flo
 }
 
 const GLSL = /* glsl */ `
-uniform float cityLights;
+// cityLights is declared by the floodlight patch.
 uniform float time;
 varying vec4 vTag;
 varying vec3 vSqW;
@@ -94,7 +96,7 @@ if ( sqK < 0.5 ) {
 	sqEmit = vec3( 0.32, 0.62, 0.85 ) * ( 0.28 + 0.1 * sqBlot ) * cityLights;
 } else if ( sqK < 5.5 ) {
 	// Fish scales of glass tesserae (2.5 cm) in greens, gold and brown.
-	vec2 q = vSqUv / 0.34;
+	vec2 q = vSqUv / 0.15;
 	float row = floor( q.y );
 	float off = mod( row, 2.0 ) * 0.5;
 	vec2 cell = vec2( floor( q.x + off ), row );
@@ -109,8 +111,11 @@ if ( sqK < 0.5 ) {
 	vec2 t = fract( vSqUv / 0.026 );
 	float grout = 1.0 - smoothstep( 0.0, 0.12 + sqPx / 0.026, min( min( t.x, 1.0 - t.x ), min( t.y, 1.0 - t.y ) ) );
 	grout = mix( grout, 0.3, clamp( sqPx / 0.02 - 0.5, 0.0, 1.0 ) );
+	// Each tessera its own shade, some of the neighboring color mixed in.
 	float sparkle = sqHash( floor( vSqUv / 0.026 ) );
-	c *= 0.75 + 0.5 * sparkle;
+	float other = sqHash( floor( vSqUv / 0.026 ) + 7.3 );
+	c = mix( c, other < 0.5 ? gold : green, step( 0.72, sparkle ) );
+	c *= 0.7 + 0.6 * other;
 	sqC = mix( c, vec3( 0.3, 0.28, 0.24 ), grout * 0.6 );
 	sqRough = 0.18;
 	sqMetal = 0.2;
@@ -142,10 +147,16 @@ if ( sqK < 0.5 ) {
 	float far = clamp( sqPx / 0.06 - 0.5, 0.0, 1.0 );
 	sqC = mix( mix( leaf, bloom, step( 0.55, h ) ), vec3( 0.2, 0.09, 0.06 ), far );
 	sqRough = 0.9;
-} else {
+} else if ( sqK < 10.5 ) {
 	sqRough = 0.15;
 	sqMetal = 0.3;
 	sqEmit = vec3( 1.0, 0.78, 0.5 ) * 0.9 * cityLights;
+} else {
+	// Lawn: clumps and blades.
+	float blades = sqHash( floor( vSqW.xz / 0.05 ) );
+	float clump = sqNoise( vSqW.xz * 1.3 );
+	sqC = mix( vec3( 0.05, 0.11, 0.03 ), vec3( 0.11, 0.2, 0.05 ), clump ) * mix( 0.8 + 0.4 * blades, 1.0, clamp( sqPx / 0.04 - 0.5, 0.0, 1.0 ) );
+	sqRough = 0.95;
 }
 diffuseColor.rgb = sqC;
 `;

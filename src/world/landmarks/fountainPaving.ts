@@ -19,8 +19,8 @@ export const PAVING_BASE = 100;
 /** The square's rows run along its long north side (and the city grid), about 18 degrees south of east. */
 const AXIS = [Math.cos((-18.3 * Math.PI) / 180), Math.sin((-18.3 * Math.PI) / 180)];
 /** Fish scale radius and the width of the limestone bands, meters. */
-const SCALE_R = 1.4;
-const BAND = 0.15;
+const SCALE_R = 1.0;
+const BAND = 0.1;
 
 const f = (v: number) => v.toFixed(4);
 
@@ -65,9 +65,9 @@ if ( gKind < 0.5 && vSurface.w > 99.5 ) {
 		float sfar = clamp( fsPx / 0.06 - 0.5, 0.0, 1.0 );
 		joint = mix( joint, 0.3, sfar );
 		id = mix( id, 0.5, sfar );
-		vec3 sett = mix( vec3( 0.085, 0.097, 0.118 ), vec3( 0.135, 0.148, 0.172 ), id ) * ( 0.9 + 0.2 * gFine );
+		vec3 sett = mix( vec3( 0.06, 0.066, 0.078 ), vec3( 0.11, 0.118, 0.135 ), id ) * ( 0.9 + 0.2 * gFine );
 		sett *= 1.0 - 0.38 * joint;
-		vec3 lime = mix( vec3( 0.5, 0.48, 0.43 ), vec3( 0.58, 0.56, 0.5 ), gHash( cen * 3.1 ) ) * ( 0.92 + 0.12 * gFine );
+		vec3 lime = mix( vec3( 0.6, 0.58, 0.53 ), vec3( 0.68, 0.66, 0.6 ), gHash( cen * 3.1 ) ) * ( 0.92 + 0.12 * gFine );
 		fsc = mix( sett, lime, band );
 		fsRough = mix( 0.82, 0.7, band );
 	} else if ( fsType < 1.5 ) {

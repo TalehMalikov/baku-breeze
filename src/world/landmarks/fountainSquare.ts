@@ -6,6 +6,7 @@ import type { DrapeBuilder } from '../drape';
 import { GROUND_KIND } from '../groundDetail';
 import { clearProps } from '../propClearings';
 import { roadOverlays } from '../roads';
+import { dabCuts } from '../driveAtBaku';
 import type { Terrain } from '../terrain';
 import { plantTrees, type TreeSpot } from '../trees';
 import { buildFountains } from './fountains';
@@ -15,7 +16,7 @@ import { MeshBuilder, offsetRing, toV2, type V2 } from './meshBuilder';
 import { rod } from './metroPyramid';
 import { nearOnly } from './nearOnly';
 import { createNizamiMuseum } from './nizamiMuseum';
-import { ccw, prof, sharp } from './squareKit';
+import { ccw, groundRange, prof, sharp } from './squareKit';
 import { paint, squareMaterial, SURF } from './squareMaterial';
 import { FxBuilder, waterFxMesh } from './waterFx';
 
@@ -263,7 +264,7 @@ function layLamps(): void {
 }
 
 /** The square's trees: groves in the beds, rows along its edges and the museum, palms in the planters. */
-function trees(planterTops: number[]): TreeSpot[] {
+function trees(planterTops: number[], beds: RaisedBed[]): TreeSpot[] {
   const r = rng(271);
   const spots: TreeSpot[] = [];
   const ok = (x: number, z: number) => free(x, z, 2.4, 2.2) && !LAMP_SPOTS.some(([lx, lz]) => Math.hypot(lx - x, lz - z) < 2.2);
@@ -313,18 +314,7 @@ function trees(planterTops: number[]): TreeSpot[] {
   row([-131, -557.6], [-101.4, -464.3], 8, -3.5, 'broadleaf', 1.0);
   row([-81.9, -573.5], [-19.8, -593.8], 8, -3.2, 'broadleaf', 1.05);
   row([-19.8, -593.8], [0.2, -600.3], 8, -3.2, 'broadleaf', 1.0);
-  row([-100, -459.2], [18.7, -498.2], 9, -3.4, 'broadleaf', 1.0);
   row([23.5, -503.6], [63.8, -612.1], 9, 3.4, 'broadleaf', 1.0);
-  // The west end: a grove of pines and cypresses between the edge and the fountain.
-  for (let i = 0; i < 70; i++) {
-    const x = -128 + r() * 50;
-    const z = -560 + r() * 95;
-    if (!insideRing(SQUARE, x, z) || !free(x, z, 3.2, 3.5)) continue;
-    if (Math.hypot(x - MAIN_FOUNTAIN[0], z - MAIN_FOUNTAIN[1]) < 20) continue;
-    if (spots.some((t) => Math.hypot(t.x - x, t.z - z) < 5.5)) continue;
-    const k = r();
-    spots.push({ species: k < 0.5 ? 'pine' : k < 0.8 ? 'cypress' : 'broadleaf', x, z, scale: 0.8 + r() * 0.4 });
-  }
   // Fan palms by the east fountains.
   for (const [x, z] of [
     [24, -572],
@@ -335,7 +325,118 @@ function trees(planterTops: number[]): TreeSpot[] {
     if (free(x, z, 1.5, 1.2)) spots.push({ species: 'palm', x, z, scale: 0.9 + r() * 0.2 });
   }
   PLANTERS.forEach(([x, z], i) => spots.push({ species: 'palm', x, z, y: planterTops[i], scale: 1.05 + r() * 0.15 }));
+  // The raised beds: mostly tall Eldar pines, some plane trees and cypresses.
+  for (const bed of beds) {
+    for (const [x, z] of bed.trees) {
+      const k = r();
+      const species = k < 0.6 ? 'pine' : k < 0.85 ? 'broadleaf' : 'cypress';
+      spots.push({ species, x, z, y: bed.top - 0.06, scale: species === 'pine' ? 1.0 + r() * 0.35 : 0.9 + r() * 0.25 });
+    }
+  }
   return spots;
+}
+
+/**
+ * The raised beds the square's trees grow in (after photos): rounded islands
+ * about half a meter high, clad in the same glass mosaic as the planters under a
+ * granite coping, lawn inside, each with one to three trees uplit at night.
+ */
+interface RaisedBed {
+  ring: V2[];
+  top: number;
+  trees: V2[];
+}
+const BED_W = 1.75;
+
+/** A stadium (two half circles joined by straight sides) around (cx, cz), its axis at `ang`, straight part 2h long. */
+function stadium(cx: number, cz: number, ang: number, h: number, w: number, n = 9): V2[] {
+  const out: V2[] = [];
+  for (const end of [1, -1]) {
+    const ex = cx + Math.cos(ang) * h * end;
+    const ez = cz + Math.sin(ang) * h * end;
+    for (let i = 0; i <= n; i++) {
+      const a = ang + (end > 0 ? -Math.PI / 2 : Math.PI / 2) + (i / n) * Math.PI;
+      out.push([ex + Math.cos(a) * w, ez + Math.sin(a) * w]);
+    }
+  }
+  return ccw(out);
+}
+
+/** The direction of the nearest footpath at (x, z), radians. */
+function pathHeading(x: number, z: number): number {
+  let best = Infinity;
+  let heading = 0;
+  for (const p of PATHS) {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const d = segDist(x, z, p[i], p[i + 1], p[i + 2], p[i + 3]);
+      if (d < best) {
+        best = d;
+        heading = Math.atan2(p[i + 3] - p[i + 1], p[i + 2] - p[i]);
+      }
+    }
+  }
+  return heading;
+}
+
+function layBeds(terrain: Terrain, edgeTrees: TreeSpot[]): RaisedBed[] {
+  const r = rng(913);
+  const beds: { cx: number; cz: number; h: number; ang: number; ring: V2[] }[] = [];
+  const lawns = [...BEDS, BACK_GARDEN];
+  const clear = (ring: V2[]) =>
+    ring.every(
+      ([x, z]) =>
+        insideRing(SQUARE, x, z) &&
+        pathDist(x, z) > 2.3 &&
+        poolDist(x, z) > 2.0 &&
+        !insideRing(MUSEUM, x, z) &&
+        !lawns.some((l) => insideRing(l, x, z)) &&
+        !PLANTERS.some(([px, pz]) => Math.hypot(px - x, pz - z) < PLANTER_R + 1.8) &&
+        !LAMP_SPOTS.some(([px, pz]) => Math.hypot(px - x, pz - z) < 0.9) &&
+        !edgeTrees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6),
+    );
+  for (let gx = -136; gx < 76; gx += 10) {
+    for (let gz = -630; gz < -446; gz += 10) {
+      const cx = gx + (r() - 0.5) * 5;
+      const cz = gz + (r() - 0.5) * 5;
+      const ang = pathHeading(cx, cz) + (r() - 0.5) * 0.5;
+      for (const h of [0.7 + r() * 2.3, 0.5]) {
+        if (beds.some((b) => Math.hypot(b.cx - cx, b.cz - cz) < b.h + h + BED_W * 2 + 1.4)) break;
+        const ring = stadium(cx, cz, ang, h, BED_W);
+        if (!clear(ring)) continue;
+        beds.push({ cx, cz, h, ang, ring });
+        break;
+      }
+    }
+  }
+  return beds.map(({ cx, cz, h, ang, ring }) => {
+    const n = h < 1.2 ? 1 : h < 2.2 ? 2 : 3;
+    const trees: V2[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = n === 1 ? 0 : (i / (n - 1) - 0.5) * 2 * h * 0.95;
+      trees.push([cx + Math.cos(ang) * t, cz + Math.sin(ang) * t]);
+    }
+    const [, hi] = groundRange(terrain, ring);
+    return { ring, top: hi + 0.42, trees };
+  });
+}
+
+function raisedBed(mb: MeshBuilder, terrain: Terrain, bed: RaisedBed): void {
+  const [lo] = groundRange(terrain, bed.ring);
+  const top = bed.top;
+  mb.ground = lo;
+  paint(mb, 0xffffff, SURF.mosaic);
+  mb.prism(bed.ring, lo - 0.2, top);
+  paint(mb, 0x8e8f8c, SURF.polished);
+  const lip = offsetRing(bed.ring, 0.03);
+  const inner = offsetRing(bed.ring, -0.24);
+  mb.prism(lip, top, top + 0.07);
+  mb.cap(lip, top + 0.07, true, [inner]);
+  mb.prism([...inner].reverse(), top - 0.08, top + 0.07);
+  paint(mb, 0xffffff, SURF.lawn, false);
+  mb.cap(inner, top - 0.06, true);
+  // An uplight beside each trunk.
+  paint(mb, 0xfff4e0, SURF.lamp, false);
+  for (const [x, z] of bed.trees) mb.lathe(x + 0.55, z, prof(top - 0.06, [[0.1, 0], [0.1, 0.03], [0, 0.04]]), 6);
 }
 
 export function createFountainSquare(terrain: Terrain): { group: Group; footprints: Footprint[] } {
@@ -347,6 +448,8 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
   for (const ring of [SQUARE, WEST_PASSAGE, EAST_PASSAGE, BACK_GARDEN, FORECOURT]) clearProps(ring, { trees: true, lamps: true });
   // Paving and lawns ride in the roads' mesh, drawn over the paths OSM maps here.
   roadOverlays.push({ draw: pave, patch: (m: MeshStandardMaterial) => addFountainPaving(m) });
+  // DriveAtBaku's district reaches the museum's front: its version of the building gives way to ours.
+  dabCuts.push(offsetRing(ccw(toV2(MUSEUM)), 4).flat());
 
   const solid = new MeshBuilder();
   const detail = new MeshBuilder();
@@ -377,7 +480,9 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
     lamp(solid, x, z, terrain.heightAt(x, z), heading, low);
   }
   addLandmarkLamps(LAMP_SPOTS.map(([x, z]) => ({ x, z, kind: 0, heading: 0 })));
-  plantTrees(trees(tops));
+  const beds = layBeds(terrain, trees(tops, []));
+  for (const bed of beds) raisedBed(solid, terrain, bed);
+  plantTrees(trees(tops, beds));
 
   const material = squareMaterial();
   const solidMesh = new Mesh(solid.build(), material);

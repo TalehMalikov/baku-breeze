@@ -3,7 +3,6 @@ import { landmarkFountains } from '../streetFurniture';
 import type { Terrain } from '../terrain';
 import { BALLS_POOL, CHANNEL, HIPPO_FOUNTAIN, MAIN_FOUNTAIN, ROUND_POOLS, SMALL_POOL } from './fountainSquareData';
 import { offsetRing, toV2, type MeshBuilder, type V2, type V3 } from './meshBuilder';
-import { rod } from './metroPyramid';
 import { arcBlock, ccw, circle, ellipsoid, groundRange, prof, sharp } from './squareKit';
 import { paint, SURF } from './squareMaterial';
 import type { FxBuilder } from './waterFx';
@@ -90,8 +89,9 @@ function mainFountain(terrain: Terrain, { solid, detail, fx }: FountainBuilders,
   solid.lathe(cx, cz, prof(g, [[0.45, 3.05], [0.42, 3.22], [0.26, 3.33], [0.1, 3.37], [0, 3.38]]), 12);
 
   // Water: the sheet off the saucer, the dome of jets, a tall middle jet, the ring of jets from the rim.
-  fx.setTint(tint(0xffe2b0));
+  fx.setTint(tint(0xffe2b0), 0.35);
   fx.veil(cx, cz, [[3.47, g + 3.14], [3.62, g + 3.0], [3.8, g + 2.4], [3.96, g + 1.4], [4.06, g + 0.37]], seg);
+  fx.setTint(tint(0xffe2b0));
   const dome = low ? 16 : 28;
   for (let i = 0; i < dome; i++) {
     const a = (i / dome) * TAU;
@@ -145,6 +145,17 @@ function colonnade(terrain: Terrain, solid: MeshBuilder, detail: MeshBuilder, lo
     // The entablature: architrave, frieze, and a cornice that juts out.
     arcBlock(solid, cx, cz, R - 0.3, R + 0.3, a0 - pad * 0.3, a1 + pad * 0.3, top, top + 0.42, 16, true);
     arcBlock(solid, cx, cz, R - 0.38, R + 0.38, a0 - pad * 0.36, a1 + pad * 0.36, top + 0.42, top + 0.56, 16, true);
+    // Flower bowls on fluted pedestals at the colonnade's ends.
+    for (const a of [a0 - pad * 1.6, a1 + pad * 1.6]) {
+      const x = cx + Math.cos(a) * (R - 0.4);
+      const z = cz + Math.sin(a) * (R - 0.4);
+      const y = terrain.heightAt(x, z);
+      solid.ground = y;
+      paint(solid, WHITE, SURF.stone);
+      solid.lathe(x, z, sharp(prof(y, [[0.42, -0.1], [0.42, 0.22], [0.3, 0.3]])).concat(prof(y, [[0.22, 0.45], [0.17, 0.9], [0.2, 1.05], [0.45, 1.2], [0.75, 1.42], [0.8, 1.5], [0.7, 1.5]])), 14, { faceted: true });
+      paint(solid, 0xffffff, SURF.flowers, false);
+      solid.lathe(x, z, prof(y, [[0.7, 1.48], [0.4, 1.62], [0, 1.66]]), 12);
+    }
     // Urns over the columns.
     paint(detail, WHITE, SURF.stone);
     detail.ground = lowest;
@@ -170,41 +181,91 @@ function basin(solid: MeshBuilder, ring: V2[], g: number, y0: number, rim = 0.45
   return outer;
 }
 
-function ballsFountain(terrain: Terrain, { solid, detail, fx }: FountainBuilders, low: boolean): void {
+/**
+ * The balls: five mirror-steel spheres in a wide square tray of stainless steel
+ * whose sloping sides water runs down, with small jets bubbling round its foot,
+ * in a low square basin of pale granite.
+ */
+function ballsFountain(terrain: Terrain, { solid, fx }: FountainBuilders, low: boolean): void {
   const ring = toV2(BALLS_POOL);
   const outer = offsetRing(ccw(ring), 0.45);
   landmarkFountains.push(outer);
   const { g, low: y0 } = seat(terrain, outer);
-  basin(solid, ring, g, y0);
+  basin(solid, ring, g, y0, 0.45, 0.22, 0.32, 0xb9b3a6);
   const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
   const cz = ring.reduce((s, p) => s + p[1], 0) / ring.length;
-  // The stem: a bronze column inside a twisted lattice, carrying a shallow dish.
-  paint(solid, BRONZE, SURF.bronze);
-  solid.ground = g;
-  solid.lathe(cx, cz, prof(g, [[0.3, 0.2], [0.26, 0.6], [0.3, 1.0], [0.6, 1.12]]), 12);
-  solid.lathe(cx, cz, sharp(prof(g, [[1.4, 1.08], [2.6, 1.2], [2.85, 1.28], [2.85, 1.36], [2.7, 1.36], [2.62, 1.3], [0, 1.28]])), low ? 24 : 40);
+  // The tray's axes follow the basin's sides.
+  const ux = (ring[1][0] - ring[0][0]) / Math.hypot(ring[1][0] - ring[0][0], ring[1][1] - ring[0][1]);
+  const uz = (ring[1][1] - ring[0][1]) / Math.hypot(ring[1][0] - ring[0][0], ring[1][1] - ring[0][1]);
+  const sq = (h: number, y: number): V3[] =>
+    [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ].map(([a, b]): V3 => [cx + (ux * a - uz * b) * h, y, cz + (uz * a + ux * b) * h]);
+  const bottom = sq(1.45, g + 0.22);
+  const top = sq(2.3, g + 1.05);
+  const lip = sq(2.36, g + 1.1);
+  const inner = sq(2.2, g + 1.1);
+  paint(solid, 0xd8dcdf, SURF.chrome, false);
+  const centroid = (p: V3[]): V3 => [p.reduce((s, v) => s + v[0], 0) / p.length, 0, p.reduce((s, v) => s + v[2], 0) / p.length];
+  const c0 = centroid(top);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const face = (a: V3, b: V3, c: V3, d: V3) => {
+      const m: V3 = [(a[0] + b[0]) / 2 - c0[0], 0, (a[2] + b[2]) / 2 - c0[2]];
+      solid.face([a, b, c, d], [m[0], 0.6 * Math.hypot(m[0], m[2]), m[2]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    };
+    face(bottom[i], bottom[j], top[j], top[i]);
+    face(top[i], top[j], lip[j], lip[i]);
+    // The lip's top and inner side.
+    solid.face([lip[i], lip[j], inner[j], inner[i]], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  }
   paint(solid, WATER, SURF.water);
-  solid.lathe(cx, cz, prof(g, [[2.66, 1.33], [0, 1.33]]), low ? 24 : 40);
-  paint(detail, BRONZE, SURF.bronze);
-  detail.ground = g;
-  const rods = low ? 10 : 18;
-  for (let i = 0; i < rods; i++) {
-    const a = (i / rods) * TAU;
-    for (const twist of [0.7, -0.7]) {
-      rod(detail, [cx + Math.cos(a) * 0.85, g + 0.28, cz + Math.sin(a) * 0.85], [cx + Math.cos(a + twist) * 1.45, g + 1.12, cz + Math.sin(a + twist) * 1.45], 0.035, 4);
-    }
-  }
-  // Five mirror spheres in the dish.
+  solid.face([...inner].map((p): V3 => [p[0], g + 1.07, p[2]]), [0, 1, 0], inner.map((p): V2 => [p[0], p[2]]));
+  // The spheres: four round one in the middle.
   paint(solid, CHROME, SURF.chrome, false);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * TAU + 0.3;
-    ellipsoid(solid, [cx + Math.cos(a) * 1.15, g + 1.33 + 0.5, cz + Math.sin(a) * 1.15], [0.62, 0.62, 0.62], 0, low ? 12 : 20);
+  const spots: [number, number][] = [
+    [0, 0],
+    [0.95, 0.95],
+    [-0.95, 0.95],
+    [0.95, -0.95],
+    [-0.95, -0.95],
+  ];
+  for (const [a, b] of spots) {
+    ellipsoid(solid, [cx + (ux * a - uz * b), g + 1.07 + 0.52, cz + (uz * a + ux * b)], [0.58, 0.58, 0.58], 0, low ? 12 : 20);
   }
-  fx.setTint(tint(0x9cc8ff));
-  fx.veil(cx, cz, [[2.87, g + 1.35], [2.98, g + 1.15], [3.06, g + 0.7], [3.1, g + 0.31]], low ? 24 : 40);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU + Math.PI / 8;
-    fx.arc([cx + Math.cos(a) * 3.9, g + 0.33, cz + Math.sin(a) * 3.9], [cx + Math.cos(a) * 3.05, g + 1.0, cz + Math.sin(a) * 3.05], 0.9, 0.028, 8, 3);
+  // Sheets of water down the tray's sides, and jets bubbling at its foot.
+  fx.setTint(tint(0x9cc8ff), 0.55);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const out = (p: V3, k: number): V3 => {
+      const dx = p[0] - c0[0];
+      const dz = p[2] - c0[2];
+      const l = Math.hypot(dx, dz);
+      return [p[0] + (dx / l) * k, p[1], p[2] + (dz / l) * k];
+    };
+    const w = Math.hypot(top[j][0] - top[i][0], top[j][2] - top[i][2]);
+    const slope = Math.hypot(1.2, 0.85);
+    fx.quad(out(lip[i], 0.03), out(lip[j], 0.03), out(bottom[j], 0.04), out(bottom[i], 0.04), [0, 0, 0], [w, 0, 0], [w, slope, 1], [0, slope, 1]);
+  }
+  fx.setTint(tint(0xbfe0ff));
+  const jets = low ? 8 : 16;
+  for (let i = 0; i < jets; i++) {
+    const t = (i / jets) * 4;
+    const k = Math.floor(t);
+    const f = t - k;
+    const a = bottom[k % 4];
+    const b2 = bottom[(k + 1) % 4];
+    const px = a[0] + (b2[0] - a[0]) * f;
+    const pz = a[2] + (b2[2] - a[2]) * f;
+    const dx = px - c0[0];
+    const dz = pz - c0[2];
+    const l = Math.hypot(dx, dz);
+    const x = px + (dx / l) * 0.9;
+    const z = pz + (dz / l) * 0.9;
+    fx.tube([[x, g + 0.22, z], [x, g + 0.55, z], [x + (dx / l) * 0.05, g + 0.7, z + (dz / l) * 0.05]], 0.035, 4);
   }
 }
 
@@ -232,12 +293,13 @@ function hippoFountain(terrain: Terrain, { solid, detail, fx }: FountainBuilders
   steps.push([0.6, 0.38 + 5 * 0.26 + 0.3], [0.45, 0.38 + 5 * 0.26 + 0.34], [0, 0.38 + 5 * 0.26 + 0.34]);
   paint(solid, OCHRE, SURF.stone);
   solid.lathe(cx, cz, sharp(prof(g, steps)), seg);
-  fx.setTint(tint(0x9fffe0));
+  fx.setTint(tint(0x9fffe0), 0.7);
   tops.forEach(([r, y], k) => {
     const below = k === 0 ? 0.24 : tops[k - 1][1];
     fx.veil(cx, cz, [[r + 0.02, g + y + 0.02], [r + 0.1, g + (y + below) / 2], [r + 0.12, g + below + 0.01]], seg, 1);
   });
   const topY = g + 0.38 + 5 * 0.26 + 0.34;
+  fx.setTint(tint(0x9fffe0));
   fx.tube([[cx, topY, cz], [cx, topY + 1.4, cz]], 0.07, 5);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
@@ -389,9 +451,8 @@ function channel(terrain: Terrain, { solid, fx }: FountainBuilders, low: boolean
     const g = e.ground;
     solid.box((e.lx + e.rx) / 2, (e.lz + e.rz) / 2, g - 0.25, g + T, Math.hypot(e.lx - e.rx, e.lz - e.rz) + E * 2, E, Math.atan2(e.lz - e.rz, e.lx - e.rx));
   }
-  // The surface moving downhill: v grows from the high end. Its t stays near the start of the
-  // fade-in, which keeps the sheet faint (a shimmer over the water, not white water).
-  fx.setTint(tint(0x7fb8ff));
+  // The surface moving downhill (v grows from the high end): faint, a shimmer over the water.
+  fx.setTint(tint(0x7fb8ff), 0.28);
   const total = pts[pts.length - 1].s;
   const lowFirst = sides[0].ground < sides[sides.length - 1].ground;
   const v = (i: number) => (lowFirst ? total - pts[i].s : pts[i].s);
@@ -404,10 +465,10 @@ function channel(terrain: Terrain, { solid, fx }: FountainBuilders, low: boolean
       [a.rx, a.ground + y, a.rz],
       [b.rx, b.ground + y, b.rz],
       [b.lx, b.ground + y, b.lz],
-      [0, v(i), 0.02],
-      [pts[i].w, v(i), 0.02],
-      [pts[i + 1].w, v(i + 1), 0.02],
-      [0, v(i + 1), 0.02],
+      [0, v(i), 0.5],
+      [pts[i].w, v(i), 0.5],
+      [pts[i + 1].w, v(i + 1), 0.5],
+      [0, v(i + 1), 0.5],
       0,
     );
   }

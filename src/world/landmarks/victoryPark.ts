@@ -551,10 +551,11 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
         [0, 1, 0],
         [PAVING, PAVING, PAVING, PAVING],
       );
-      // The walls: from the ramp's floor to a parapet a meter above the forecourt, both faces and a top.
+      // The walls: from the ramp's floor to a low curb just above the forecourt (so it reads as
+      // sunk into it, as in the photo), both faces and a top.
       band.floodlit = false;
       for (const [v, inward] of [[vA, 1], [vB, -1]] as [number, number][]) {
-        const top = (u: number) => gAt(u, v) + 1.05;
+        const top = (u: number) => gAt(u, v) + 0.3;
         for (const [off, face] of [[0, inward], [-0.35 * inward, -inward]] as [number, number][]) {
           const vv = v + off;
           const bottom = (u: number) => (face === inward ? floorAt(u, v) : gAt(u, vv) - 0.3);

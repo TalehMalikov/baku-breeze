@@ -9,12 +9,12 @@ import {
   miter,
   PROFILE,
   railing,
+  revealTag,
   roundBalcony,
   roundHead,
   sign,
   trimTag,
   Wall,
-  wallTag,
   windowId,
   windowTrim,
   type Builders,
@@ -298,7 +298,7 @@ export function oculus(b: Builders, w: Wall, uc: number, yc: number, r: number, 
 /** The four sides of a plain opening's reveal (for glass slots, which have no sill trim). */
 function reveal4(b: Builders, w: Wall, op: Opening, depth: number, pal: number): void {
   const mb = b.stone;
-  mb.tag = wallTag(pal, 0);
+  mb.tag = revealTag(pal);
   const q = (u: number, y: number, o: number) => w.p3(u, y, o);
   mb.face([q(op.u0, op.y0, 0), q(op.u0, op.y0, -depth), q(op.u0, op.y1, -depth), q(op.u0, op.y1, 0)], w.d3, [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
   mb.face([q(op.u1, op.y0, 0), q(op.u1, op.y0, -depth), q(op.u1, op.y1, -depth), q(op.u1, op.y1, 0)], [-w.d3[0], 0, -w.d3[2]], [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
@@ -322,7 +322,7 @@ function shopfront(b: Builders, w: Wall, op: Opening, g: Ground, i: number, pal:
   const mb = b.stone;
   const depth = 0.3;
   // Reveals.
-  mb.tag = wallTag(pal, 0);
+  mb.tag = revealTag(pal);
   const q = (u: number, y: number, o: number) => w.p3(u, y, o);
   mb.face([q(op.u0, op.y0, 0), q(op.u0, op.y0, -depth), q(op.u0, op.y1, -depth), q(op.u0, op.y1, 0)], w.d3, [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
   mb.face([q(op.u1, op.y0, 0), q(op.u1, op.y0, -depth), q(op.u1, op.y1, -depth), q(op.u1, op.y1, 0)], [-w.d3[0], 0, -w.d3[2]], [[0, 0], [depth, 0], [depth, 1], [0, 1]]);

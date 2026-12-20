@@ -24,6 +24,8 @@ export const windowId = () => nextId++;
 
 export const wallTag = (pal: number, course = 0.42, rustic = 0): Tag => [BK.wall, pal, course, rustic];
 export const trimTag = (pal: number): Tag => [BK.trim, pal, 0, 0];
+/** The sides of an opening: smooth stone, in the shade of the opening (the shader darkens them). */
+export const revealTag = (pal: number): Tag => [BK.wall, pal, 0, 2];
 
 /** The glass in an opening, `depth` back from the face, framed in the shader. */
 export function glassPane(mb: MeshBuilder, w: Wall, op: Opening, depth: number, frame: number, shop = false): void {
@@ -69,7 +71,7 @@ export interface WindowStyle {
 export function windowTrim(b: Builders, w: Wall, op: Opening, s: WindowStyle, wallPal: number): void {
   const mb = b.stone;
   const t = trimTag(s.trim);
-  reveal(mb, w, op, s.depth, wallTag(wallPal, 0), false);
+  reveal(mb, w, op, s.depth, revealTag(wallPal), false);
   glassPane(mb, w, op, s.depth - 0.02, s.frame);
   const sw = s.surround;
   const top = op.y1 + (op.rise ?? 0);

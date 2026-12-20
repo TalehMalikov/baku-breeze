@@ -217,7 +217,7 @@ export function createSahilGarden(terrain: Terrain): { group: Group; footprints:
     const gap = PATHS.some((p) => Math.abs(((deg - p + 540) % 360) - 180) < 11);
     if (gap) continue;
     const t = (deg * Math.PI) / 180;
-    bushes.push({ species: 'shrub', x: C[0] + Math.cos(t) * R, z: C[1] + Math.sin(t) * R, scale: 0.85 });
+    bushes.push({ species: 'shrub', x: C[0] + Math.cos(t) * R, z: C[1] + Math.sin(t) * R, scale: 1.0 });
   }
   plantTrees(bushes);
   return { group, footprints };

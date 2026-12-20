@@ -5,9 +5,12 @@ import { QUALITY } from '../render/quality';
 import { landTest } from './landTest';
 import { sampleLane, type Lane } from './network';
 import { farPersonGeometry, packStyle, personGeometry, POSE, WEAR, type StyleField } from './peopleBody';
+import { planCrossings, SIGNAL, ZEBRA, type CrossingPlan, type LaneCrossing } from './peopleCrossings';
 import { peopleDepthMaterial, peopleMaterial } from './peopleShading';
 import { activity, buildPlaces, nightness, rng, type PeopleSources, type Seat, type Spot, type Walkways } from './peoplePlaces';
 import type { Terrain } from './terrain';
+import { walkState } from './trafficLights';
+import { AT_GAP, AT_ZEBRA, AT_ZEBRA_BOLD, CROSSING, ZebraWalkers } from './zebraWalkers';
 
 /** People walking (in parties of one to three) and people staying put (on benches, at the balustrade, in groups). */
 const WALKING = Math.round(QUALITY.people * 0.9);
@@ -27,6 +30,16 @@ const CLOSE = QUALITY.low ? 0 : 14; // and closer than this its finest version (
 const CLOSE_MAX = 64; // at most this many at the finest; the rest get the full body
 const JUMP = 150; // the camera moved this far in one frame (a link, a jump): start the crowd afresh around it
 const STRIDE = 1.45; // meters per full walking cycle for an average person
+// Crossing the street (peopleCrossings.ts).
+const LOOK_AHEAD = 6; // meters before the kerb where walkers start minding the crossing
+const POST_AHEAD = 4; // and where the cars start minding them (zebraWalkers.ts)
+const KERB_GAP = 0.45; // meters back from the kerb line where the first to wait stand
+const QUEUE_STEP = 0.55; // and each who comes after them, a little further back
+const STOP_DECEL = 1.6; // m/s²: how sharply a walker stops at the kerb
+const BRISK = 1.12; // pace across the road
+const HURRY = 1.5; // and once the walking figure flashes or the light turns red
+const TAP_CHANCE = 0.3; // share of walkers passing a crossing walk of its own who take it
+const BOLD_AFTER = 6; // seconds someone waits at a zebra before stepping out, so the cars brake harder for them
 
 /**
  * Winter in Baku, after street photos: mostly black, charcoal, navy and dark
@@ -245,6 +258,16 @@ interface Party {
   size: number;
   /** How close side by side they walk: under 1 where the path is narrow. */
   squeeze: number;
+  /** The lane crossing (its id) they've set off across, or -1. */
+  cross: number;
+  /** Waiting at a kerb: their place in the queue there (-1 when not waiting), seconds left before they react to being let go (-1 until they stand). */
+  rank: number;
+  react: number;
+  /** Seconds they've stood waiting there, and meters along their lane where they stop. */
+  waited: number;
+  hold: number;
+  /** Their slot among the walkers the cars mind (zebraWalkers.ts), posted last frame, or -1. */
+  slot: number;
 }
 
 /** Side-by-side places in a party of one, two or three, in meters from its middle. */
@@ -323,6 +346,18 @@ export class Pedestrians {
   private spawnNear = false;
   private readonly passDay: Float32Array;
   private readonly passNight: Float32Array;
+  // Crossing the streets: where (null on phones, which lay out no crossings), the lights' clock,
+  // who waits at each kerb (last frame and this one), and the cars' answers to last frame's walkers.
+  private readonly plan: CrossingPlan | null;
+  private readonly signals: { readonly time: number } | null;
+  private queue: Uint8Array;
+  private queueNext: Uint8Array;
+  private readonly answer = new Uint8Array(64);
+  /** People at and on the crossings, for the cars to give way to (traffic.ts). */
+  readonly walkers = new ZebraWalkers();
+  /** Set by crossing() for the party being moved: the farthest it may get along its lane, and its pace. */
+  private limit = Infinity;
+  private pace = 1;
 
   private hours = 13;
   private active = 0;
@@ -353,6 +388,12 @@ export class Pedestrians {
     const onLand = landTest(data);
     const places = buildPlaces(data, terrain, (x, z) => terrain.heightAt(x, z) > 2 || onLand(x, z), sources);
     this.ways = places.walkways;
+    // Crossings laid onto the stripes, and walks of their own across those no path reaches (adds lanes).
+    const junctions = sources.crossroads;
+    this.plan = junctions ? planCrossings(this.ways, junctions.layout, (x, z) => sources.collision?.buildingAt(x, z) ?? false) : null;
+    this.signals = junctions ?? null;
+    this.queue = new Uint8Array(this.plan?.count ?? 0);
+    this.queueNext = new Uint8Array(this.plan?.count ?? 0);
     this.lanes = this.ways.lanes;
     this.spots = places.spots;
     this.spotGrid = new SpotGrid(this.spots);
@@ -360,7 +401,7 @@ export class Pedestrians {
     const { day, night } = this.ways;
     this.passDay = Float32Array.from(this.lanes, (l, i) => (day[i] > 0 ? day[i] : l.next.length ? day[l.next[0]] : 0) + 0.02);
     this.passNight = Float32Array.from(this.lanes, (l, i) => (night[i] > 0 ? night[i] : l.next.length ? night[l.next[0]] : 0) + 0.02);
-    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1 });
+    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1, cross: -1, rank: -1, react: -1, waited: 0, hold: 0, slot: -1 });
     for (let i = 0; i < TOTAL; i++) this.clock[i] = Math.random() * 100;
     const m = peopleMaterial();
     this.close = CLOSE > 0 ? new Crowd(personGeometry('close'), m, 'pedestrians-close', true, CLOSE_MAX) : null;
@@ -425,6 +466,8 @@ export class Pedestrians {
     p.s = r() * l.length;
     p.seg = 0;
     p.pause = 0;
+    p.cross = p.rank = p.slot = p.react = -1;
+    p.waited = 0;
     // Alone, a couple, friends, a parent with children, an older couple.
     const roll = r();
     const kind = roll < 0.5 ? 'one' : roll < 0.7 ? 'couple' : roll < 0.82 ? 'two' : roll < 0.92 ? 'family' : roll < 0.98 ? 'three' : 'elders';
@@ -541,7 +584,15 @@ export class Pedestrians {
     const cz = camera.position.z;
     const altitude = camera.position.y - this.terrain.heightAt(cx, cz);
     this.group.visible = altitude < HIDE_ABOVE;
+    // The cars' answers to last frame's walkers at the crossings, before this frame's are posted.
+    const walkers = this.walkers;
+    this.answer.set(walkers.clear.subarray(0, walkers.count));
+    walkers.count = 0;
     if (!this.group.visible) return;
+    if (this.plan) {
+      [this.queue, this.queueNext] = [this.queueNext, this.queue];
+      this.queueNext.fill(0);
+    }
     this.time += dt;
     this.night = nightness(this.hours);
     if (Math.hypot(cx - this.lastX, cz - this.lastZ) > JUMP) this.fresh = true;
@@ -587,18 +638,56 @@ export class Pedestrians {
       if ((p.lane < 0 || Math.hypot(this.px[lead] - cx, this.pz[lead] - cz) > LIVE) && !this.place(j)) continue;
       // Now and then a party stops for a few seconds (a shop window, a word), then walks on.
       if (p.pause > 0) p.pause -= dt;
-      p.current += ((p.pause > 0 ? 0 : p.speed) - p.current) * ease;
+      // At a crossing: wait at the kerb, or cross (a little quicker).
+      this.limit = Infinity;
+      this.pace = 1;
+      if (this.plan) {
+        const list = this.plan.on[p.lane];
+        if (list) this.crossing(p, list, dt);
+        else p.slot = p.rank = -1;
+      }
+      p.current += ((p.pause > 0 ? 0 : p.speed * this.pace) - p.current) * ease;
+      // Coming to a stop at the kerb: slowing down smoothly to stand just behind it.
+      if (this.limit < Infinity) p.current = Math.min(p.current, Math.sqrt(2 * STOP_DECEL * Math.max(this.limit - p.s, 0)));
       let lane = this.lanes[p.lane];
-      p.s += p.current * dt;
+      const from = p.s;
+      p.s = Math.min(p.s + p.current * dt, this.limit);
+      // Some passing a crossing that has a walk of its own turn onto it.
+      const taps = this.plan?.taps[p.lane];
+      if (taps) {
+        for (const t of taps) {
+          if (t.s <= from || t.s > p.s) continue;
+          if (this.random() < TAP_CHANCE) {
+            const was = p.lane;
+            p.s -= t.s;
+            p.lane = t.lane;
+            lane = this.lanes[p.lane];
+            this.fitParty(p, p.lane, was);
+            p.seg = 0;
+            p.cross = p.rank = p.react = -1;
+            p.waited = 0;
+        p.waited = 0;
+          }
+          break;
+        }
+      }
       while (p.s > lane.length) {
         p.s -= lane.length;
         const was = p.lane;
-        p.lane = this.nextLane(lane);
+        // A crossing walk of its own leads on along the pavement it reaches, either way.
+        const exits = this.plan?.exits[was];
+        if (exits) {
+          const e = exits[Math.floor(this.random() * exits.length)];
+          p.lane = e.lane;
+          p.s += e.s;
+        } else p.lane = this.nextLane(lane);
         if (p.lane < 0) p.lane = was;
         lane = this.lanes[p.lane];
         this.fitParty(p, p.lane, was);
         p.seg = 0;
-        if (this.random() < 0.05) p.pause = 2 + this.random() * 5;
+        p.cross = p.rank = p.react = -1;
+        p.waited = 0;
+        if (this.random() < 0.05 && !this.plan?.on[p.lane]) p.pause = 2 + this.random() * 5;
       }
       p.seg = sampleLane(lane, p.s, 0, p.seg, this.sample);
       const { x, z, dx, dz } = this.sample;
@@ -652,6 +741,76 @@ export class Pedestrians {
     this.close?.finish();
     this.near.finish();
     this.far.finish();
+  }
+
+  /**
+   * A party nearing a crossing on its lane: at the lights, it waits at the kerb while the
+   * standing figure shows and crosses on the walking one; at a zebra it waits until no car
+   * that won't stop is coming (the cars give way to anyone about to step out if they can
+   * stop in time); at an unmarked crossing it waits for a gap. Several waiting gather at the
+   * kerb. Out on the road it crosses briskly, and hurries if the lights change.
+   * Sets `limit` (where it must stop) and `pace`.
+   */
+  private crossing(p: Party, list: readonly LaneCrossing[], dt: number): void {
+    const plan = this.plan!;
+    const slot = p.slot;
+    p.slot = -1;
+    for (const e of list) {
+      if (e.end <= p.s) continue;
+      const x = plan.xings[e.xing];
+      const light = x.kind === SIGNAL ? walkState(this.signals!.time, x.offset, x.phase) : 0;
+      if (p.cross === e.id) {
+        this.pace = light ? HURRY : BRISK;
+        // On the road (or stepping onto it): the cars give way.
+        if (p.s > e.at - 1) {
+          const t = p.s - e.at;
+          p.slot = this.walkers.post(e.kx + e.ux * t, e.kz + e.uz * t, e.ux, e.uz, CROSSING, x.back);
+        }
+        return;
+      }
+      const dist = e.at - p.s;
+      if (dist > LOOK_AHEAD) return;
+      let go: boolean;
+      if (x.kind === SIGNAL) go = light === 0;
+      else {
+        go = slot >= 0 && this.answer[slot] === 1;
+        const mode = x.kind !== ZEBRA ? AT_GAP : p.waited > BOLD_AFTER ? AT_ZEBRA_BOLD : AT_ZEBRA;
+        if (dist < POST_AHEAD) p.slot = this.walkers.post(e.kx, e.kz, e.ux, e.uz, mode, x.back);
+      }
+      // Those who stood waiting set off a moment after one another.
+      if (go && p.react > 0) {
+        p.react -= dt;
+        go = false;
+      }
+      if (go) {
+        if (dist < 0.8) {
+          p.cross = e.id;
+          p.rank = p.react = -1;
+          p.waited = 0;
+        }
+        return;
+      }
+      if (p.rank < 0) {
+        // Behind those already waiting there, if there's room to stop. Too close for that, at the kerb
+        // itself; too close even for that (or the walking figure only just started flashing), on across.
+        const need = (p.current * p.current) / (2 * STOP_DECEL);
+        const room = e.at - KERB_GAP - p.s - need;
+        if (p.s + need > e.at - 0.1 || (room < 0 && light === 1)) {
+          p.cross = e.id;
+          return;
+        }
+        p.rank = room > 0 ? Math.min(this.queue[e.id], Math.floor(room / QUEUE_STEP)) : 0;
+        p.hold = Math.max(e.at - KERB_GAP - p.rank * QUEUE_STEP, p.s + need);
+      }
+      // Once standing, each takes their own moment to react when let go.
+      if (p.current < 0.25) {
+        if (p.react < 0) p.react = 0.25 + this.random() * 1.3;
+        p.waited += dt;
+      }
+      this.queueNext[e.id] = Math.min(this.queueNext[e.id] + 1, 255);
+      this.limit = Math.max(p.hold, p.s);
+      return;
+    }
   }
 
   /** The level of detail for someone this far from the camera. */

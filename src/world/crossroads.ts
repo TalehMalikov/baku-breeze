@@ -66,6 +66,11 @@ export class Crossroads {
     }
   }
 
+  /** The lights' clock, seconds (walkState() tells what the pedestrian heads show). */
+  get time(): number {
+    return this.clock;
+  }
+
   /** Paints the junctions onto the roads, after the roads themselves. */
   paint(builder: DrapeBuilder): void {
     if (QUALITY.low) return;

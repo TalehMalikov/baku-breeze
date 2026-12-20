@@ -24,6 +24,7 @@ import { bakeLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { promenadeFurniture, promenadeGround, type PromenadeKind } from './boulevard';
 import { FLOWERS, grandLamp, GRAND_GLOBE_HEIGHT, hedge, modernBench, planter, ringBin, thuja, TULIP_HEAD_HEIGHT, tulipLamp } from './boulevardProps';
+import { propCleared } from './propClearings';
 import { at, GALVANIZED, GLASS, globe, IRON, merge, part, tilted, WOOD } from './propKit';
 import type { Terrain } from './terrain';
 
@@ -413,7 +414,8 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
   for (let i = 0; i < L.length; i += 4) {
     const x = L[i] * s;
     const z = L[i + 1] * s;
-    if (promenadeGround.contains(x, z)) continue;
+    // A landmark with lamps of its own (Fountain Square) clears these.
+    if (promenadeGround.contains(x, z) || propCleared(x, z, 'lamps')) continue;
     bucket(x, z).lamps[L[i + 2]].push({ x, z, heading: L[i + 3], kind: L[i + 2] });
   }
   const B = props.benches;

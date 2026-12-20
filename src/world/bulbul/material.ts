@@ -284,8 +284,8 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 		if ( bbKind == ${BK.glass}.0 ) {
 			// Net curtains or blinds behind some windows: soft folds, fading out where they would shimmer.
 			float folds = mix( 0.85, 0.75 + 0.25 * sin( uv.x * 14.0 + r2 * 6.0 ), bbNear );
-			curtain = step( 0.55, r1 ) * folds;
-			room = mix( room, vec3( 0.42, 0.4, 0.36 ) * ( 0.7 + 0.5 * r2 ), curtain * 0.55 );
+			curtain = step( 0.68, r1 ) * folds;
+			room = mix( room, vec3( 0.36, 0.35, 0.32 ) * ( 0.7 + 0.5 * r2 ), curtain * 0.5 );
 		} else {
 			// A shop: a pale back wall, shelves of goods in bands, a counter; quieter far off.
 			float shelf = step( 0.5, fract( uv.y / 0.55 ) ) * step( 0.6, uv.y ) * step( uv.y, h * 0.7 );
@@ -298,7 +298,7 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 		}
 		diffuseColor.rgb = mix( room, frameCol, frame );
 		bbRough = mix( 0.06, 0.45, frame );
-		bbMetal = mix( 0.35, 0.0, frame );
+		bbMetal = mix( 0.25, 0.0, frame );
 		// After dark: about half the rooms lit, warm or cool; every shop bright.
 		if ( bbKind == ${BK.glass}.0 ) {
 			float lit = step( 0.48, r2 ) * ( 0.45 + 0.55 * r1 );

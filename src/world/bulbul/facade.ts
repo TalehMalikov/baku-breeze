@@ -53,12 +53,17 @@ export interface Storey {
   balcony?: (bay: number, bays: number, wall: number) => BalconyKind;
   /** A string course at the foot of this storey. */
   belt?: V2[];
+  /** Its own palette and course height (a stone storey over rendered ones, say). */
+  pal?: number;
+  course?: number;
+  /** Pilasters between the bays, capitals under the storey's top. */
+  pilasters?: boolean;
 }
 
 export interface Ground {
   h: number;
   kind: 'shops' | 'arches' | 'windows';
-  /** Sign atlas rows, cycled bay by bay (shops); none for no signs. */
+  /** Sign atlas rows, cycled bay by bay (shops; -1 for none in that bay); none for no signs. */
   signs?: number[];
   awnings?: boolean;
   /** Pilasters between the bays. */
@@ -66,6 +71,9 @@ export interface Ground {
   /** Rusticated (grooved) stone. */
   rustic?: boolean;
   win?: Win;
+  /** Its own palette and course height (0: smooth render). */
+  pal?: number;
+  course?: number;
 }
 
 export interface FrontSpec {
@@ -146,6 +154,7 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
   const g = spec.groundFor?.(wi) ?? spec.ground;
   const base = floors[0];
   const pal = spec.pal;
+  const gpal = g.pal ?? pal;
 
   // Ground floor.
   const gTop = base + g.h;
@@ -160,7 +169,7 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
       const op: Opening = { u0: uc - win.w / 2, u1: uc + win.w / 2, y0: base + win.sill, y1: base + win.sill + win.h };
       if (win.arch) op.rise = win.w / 2;
       holes.push(op);
-      windowTrim(b, w, op, win.style, pal);
+      windowTrim(b, w, op, win.style, gpal);
       return;
     }
     // Shops (or doors): a tall opening of glass with a sign band over it.
@@ -169,17 +178,17 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
     const op: Opening = { u0: bay.u0 + inset, u1: bay.u1 - inset, y0: base + 0.12, y1 };
     if (g.kind === 'arches') op.rise = (op.u1 - op.u0) / 2;
     holes.push(op);
-    shopfront(b, w, op, g, i, pal, k === 'door');
+    shopfront(b, w, op, g, i, gpal, k === 'door');
   });
-  band(b, w, 0, w.len, base - 1.5, gTop, holes, pal, spec.course || 0.42, g.rustic ? 1 : 0);
+  band(b, w, 0, w.len, base - 1.5, gTop, holes, gpal, g.course ?? (spec.course || 0.42), g.rustic ? 1 : 0);
   // A plinth along the foot, and the band over the ground floor.
-  course(b, w, 0, w.len, base - 0.6, PROFILE.plinth, pal, m0, m1);
-  course(b, w, 0, w.len, gTop - 0.32, PROFILE.cornice.map(([o, y]) => [o * 0.7, y * 0.6] as V2), pal, m0, m1);
+  course(b, w, 0, w.len, base - 0.6, PROFILE.plinth, gpal, m0, m1);
+  course(b, w, 0, w.len, gTop - 0.32, PROFILE.cornice.map(([o, y]) => [o * 0.7, y * 0.6] as V2), gpal, m0, m1);
   if (g.pilasters) {
     list.forEach((bay) => {
       for (const u of [bay.u0, bay.u1]) {
-        fbox(b.stone, w, u - 0.32, u + 0.32, base + 0.6, gTop - 0.35, 0, 0.12, trimTag(pal));
-        fbox(b.stone, w, u - 0.4, u + 0.4, gTop - 0.62, gTop - 0.35, 0, 0.2, trimTag(pal));
+        fbox(b.stone, w, u - 0.32, u + 0.32, base + 0.6, gTop - 0.35, 0, 0.12, trimTag(gpal));
+        fbox(b.stone, w, u - 0.4, u + 0.4, gTop - 0.62, gTop - 0.35, 0, 0.2, trimTag(gpal));
       }
     });
   }
@@ -188,6 +197,7 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
   spec.storeys.forEach((st, si) => {
     const y0 = floors[si + 1];
     const y1 = y0 + st.h;
+    const spal = st.pal ?? pal;
     const holes: Opening[] = [];
     list.forEach((bay, i) => {
       const k = kinds[i];
@@ -219,15 +229,23 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
       const op: Opening = { u0: uc - win.w / 2, u1: uc + win.w / 2, y0: y0 + win.sill, y1: y0 + win.sill + win.h };
       if (win.arch) op.rise = win.w / 2;
       holes.push(op);
-      windowTrim(b, w, op, win.style, pal);
+      windowTrim(b, w, op, win.style, spal);
       const bk = st.balcony?.(i, list.length, wi) ?? null;
       if (bk === 'french') frenchBalcony(b, w, op.u0, op.u1, y0 + 0.02, win.style.trim);
       else if (bk === 'round') roundBalcony(b, w, uc, Math.min(1.9, (bay.u1 - bay.u0) / 2 - 0.15), y0 + 0.02, 0.85, win.style.trim, spec.railing ?? IRON.balusters);
       else if (bk === 'full') balcony(b, w, op.u0 - 0.45, op.u1 + 0.45, y0 + 0.02, 0.9, win.style.trim, spec.railing ?? IRON.lattice);
       else if (bk === 'wide') balcony(b, w, bay.u0 + 0.12, bay.u1 - 0.12, y0 + 0.02, 1.15, win.style.trim, spec.railing ?? IRON.lattice);
     });
-    band(b, w, 0, w.len, y0, y1, holes, pal, spec.course);
-    if (st.belt) course(b, w, 0, w.len, y0 - 0.02, st.belt, pal, m0, m1);
+    band(b, w, 0, w.len, y0, y1, holes, spal, st.course ?? spec.course);
+    if (st.belt) course(b, w, 0, w.len, y0 - 0.02, st.belt, spal, m0, m1);
+    if (st.pilasters && list.length) {
+      const t = trimTag(spal);
+      for (const u of [list[0].u0, ...list.map((bay) => bay.u1)]) {
+        fbox(b.stone, w, u - 0.24, u + 0.24, y0 + 0.2, y1 - 0.42, 0, 0.1, t);
+        fbox(b.stone, w, u - 0.32, u + 0.32, y1 - 0.42, y1 - 0.12, 0, 0.17, t);
+        fbox(b.stone, w, u - 0.3, u + 0.3, y0 + 0.02, y0 + 0.2, 0, 0.14, t);
+      }
+    }
   });
 
   // The cornice, and the parapet over it.
@@ -310,7 +328,8 @@ function shopfront(b: Builders, w: Wall, op: Opening, g: Ground, i: number, pal:
   mb.face([q(op.u1, op.y0, 0), q(op.u1, op.y0, -depth), q(op.u1, op.y1, -depth), q(op.u1, op.y1, 0)], [-w.d3[0], 0, -w.d3[2]], [[0, 0], [depth, 0], [depth, 1], [0, 1]]);
   if (!op.rise) mb.face([q(op.u0, op.y1, 0), q(op.u1, op.y1, 0), q(op.u1, op.y1, -depth), q(op.u0, op.y1, -depth)], [0, -1, 0], [[0, 0], [1, 0], [1, depth], [0, depth]]);
   const signH = 0.55;
-  const hasSign = !!g.signs?.length && !door;
+  // A sign of -1 leaves that bay's opening without one.
+  const hasSign = !!g.signs?.length && !door && g.signs[i % g.signs.length] >= 0;
   const glassTop = hasSign && !op.rise ? op.y1 - signH - 0.05 : op.y1;
   glassPane(mb, w, { u0: op.u0, u1: op.u1, y0: op.y0, y1: glassTop, rise: op.rise }, depth - 0.02, FRAME.bronze, true);
   if (hasSign && !op.rise) {

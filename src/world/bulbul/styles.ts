@@ -1,5 +1,4 @@
-import type { V2 } from '../landmarks/meshBuilder';
-import type { BalconyKind, Storey, Win } from './facade';
+import type { Storey, Win } from './facade';
 import type { WindowStyle } from './kit';
 import { FRAME } from './material';
 
@@ -14,13 +13,13 @@ export function win(head: WindowStyle['head'], trim: number, w = 1.45, h = 2.15,
 export function storeys(
   count: number,
   h: number,
-  pick: (k: number) => { win: Win | null; alt?: Win; belt?: V2[]; balcony?: (bay: number, bays: number, wall: number) => BalconyKind; h?: number },
+  pick: (k: number) => Omit<Storey, 'h'> & { h?: number },
   first = 0,
 ): Storey[] {
   const out: Storey[] = [];
   for (let k = first; k < first + count; k++) {
     const p = pick(k);
-    out.push({ h: p.h ?? h, win: p.win, alt: p.alt, belt: p.belt, balcony: p.balcony });
+    out.push({ ...p, h: p.h ?? h });
   }
   return out;
 }

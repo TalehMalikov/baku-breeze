@@ -11,6 +11,7 @@ import { clearTrees } from '../trees';
 import { insideRing } from './building';
 import type { Builders } from './kit';
 import { bulbulMaterials } from './material';
+import { BULBUL8, BULBUL10, BULBUL10_FRONTS, buildBulbul10 } from './bulbul10';
 import { BULBUL11, BULBUL11_FRONTS, BULBUL11_ID, buildBulbul11 } from './bulbul11';
 import { buildHotel, HOTEL, HOTEL_FRONTS, HOTEL_ID } from './hotel';
 import { buildSahilIncisi, SAHIL_FRONTS, SAHIL_ID, SAHIL_RINGS } from './sahilIncisi';
@@ -51,19 +52,20 @@ export function createBulbul(terrain: Terrain): { group: Group; footprints: Foot
   const b: Builders = { stone: new MeshBuilder(), iron: new MeshBuilder() };
   b.iron.floodlit = false;
 
-  const rings: V2[][] = [...SAHIL_RINGS, WHITE_TOWER, SEAMEN, BULBUL11, HOTEL];
+  const rings: V2[][] = [...SAHIL_RINGS, WHITE_TOWER, SEAMEN, BULBUL11, HOTEL, BULBUL10, BULBUL8];
   buildSahilIncisi(b, terrain);
   buildWhiteTower(b, terrain);
   buildSeamen(b, terrain);
   buildBulbul11(b, terrain);
   buildHotel(b, terrain);
+  buildBulbul10(b, terrain);
 
   // Nothing of the city's stands inside the walls, and DriveAtBaku's buildings there give way
   // (theirs stand a meter or two out from OSM's outlines: up to 3.5 m out of the fronts).
   const inside = (x: number, z: number) => rings.some((r) => insideRing(x, z, r));
   clearTrees(inside);
   clearFurniture(inside);
-  const fronts = [...SAHIL_FRONTS, ...WHITE_TOWER_FRONTS, ...SEAMEN_FRONTS, ...BULBUL11_FRONTS, ...HOTEL_FRONTS];
+  const fronts = [...SAHIL_FRONTS, ...WHITE_TOWER_FRONTS, ...SEAMEN_FRONTS, ...BULBUL11_FRONTS, ...HOTEL_FRONTS, ...BULBUL10_FRONTS];
   hideDabBuildings((x, z) => inside(x, z) || fronts.some((f) => nearRun(x, z, f, 3.5)));
   furnishBulbul(b, terrain, fronts, inside);
   for (const r of rings) footprints.push(footprintFromPolygon([r.flat()], 1));

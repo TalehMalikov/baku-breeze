@@ -69,7 +69,7 @@ function ground(L: PlazaLayout, pool: XZ[], terrain: Terrain): Group {
 	vec2 qw = max( fwidth( q ), vec2( 1e-4 ) );
 	float y = mod( q.y, 8.8 );
 	vec3 salmon = vec3( 0.46, 0.31, 0.27 );
-	vec3 dark = vec3( 0.165, 0.162, 0.158 );
+	vec3 dark = vec3( 0.18, 0.172, 0.164 );
 	vec3 mid = vec3( 0.29, 0.29, 0.285 );
 	vec3 pale = vec3( 0.55, 0.54, 0.51 );
 	// Which band, softened across a pixel so distant stripes don't shimmer.
@@ -508,7 +508,7 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
   const plantMat = plantingMaterial();
   const benchMat = new MeshStandardMaterial({ color: 0xa3a19b, roughness: 0.85 });
   addLampLight(benchMat);
-  const woodMat = new MeshStandardMaterial({ color: 0x8a5f3e, roughness: 0.72 });
+  const woodMat = new MeshStandardMaterial({ color: 0xa98a62, roughness: 0.72 });
   withWorld(woodMat, 'teak', 'diffuseColor.rgb *= 0.85 + 0.25 * sNoise( vec2( dot( vSiteWorld.xz, vec2( 0.7, 0.7 ) ) * 0.6, dot( vSiteWorld.xz, vec2( -0.7, 0.7 ) ) * 30.0 ) );');
   addLampLight(woodMat);
   const binMat = new MeshStandardMaterial({ color: 0xc6c6c1, roughness: 0.5, metalness: 0.2 });

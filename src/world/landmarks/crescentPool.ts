@@ -151,7 +151,7 @@ export function createCrescentPool(outline: XZ[], terrain: Terrain): Group {
   const waterGeo = water.build();
   const up = waterGeo.getAttribute('normal');
   for (let i = 0; i < up.count; i++) up.setXYZ(i, 0, 1, 0);
-  const waterMat = new MeshStandardMaterial({ color: 0x2fb5b8, roughness: 0.05, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  const waterMat = new MeshStandardMaterial({ color: 0x2fb5b8, roughness: 0.05, metalness: 0, envMapIntensity: 0.55, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   const ringU = rings.map(([x, z, r]) => `vec3( ${x.toFixed(2)}, ${z.toFixed(2)}, ${r.toFixed(2)} )`);
   while (ringU.length < 3) ringU.push('vec3( 0.0, 0.0, -100.0 )');
   const rowPts = [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => row[Math.min(Math.round(f * (row.length - 1)), row.length - 1)] ?? [0, 0]);

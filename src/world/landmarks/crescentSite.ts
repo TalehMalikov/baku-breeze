@@ -60,9 +60,10 @@ export function createCrescentSite(site: CrescentData, podium: V2[], deckY: numb
 }
 
 /**
- * The hotel's drive on its bridge: an asphalt deck with walkways and glass
- * balustrades on white edge beams, climbing from the street to the podium's
- * first terrace on round piers with flared heads, lamps along its outer edge.
+ * The hotel's drive on its bridge, as "Opening of Crescent Mall 01" shows it:
+ * an asphalt deck with walkways between slate-gray edge beams and steel bar
+ * railings, climbing from the street to the podium's first terrace on single
+ * round columns that flare into hammerhead caps; lamps along its outer edge.
  */
 function createBridge(samples: { p: XZ; t: XZ; s: number }[], half: number, deckY: number, terrain: Terrain): Group {
   const group = new Group();
@@ -114,8 +115,8 @@ function createBridge(samples: { p: XZ; t: XZ; s: number }[], half: number, deck
       white.face([across(a, dIn, ya + PARAPET), across(b, dIn, yb + PARAPET), across(b, dOut, yb + PARAPET), across(a, dOut, ya + PARAPET)], [0, 1, 0], [[a.s, 0], [b.s, 0], [b.s, 0.4], [a.s, 0.4]]);
       white.face([across(a, dOut, ya - DECK_DEPTH), across(b, dOut, yb - DECK_DEPTH), across(b, dOut, yb + PARAPET), across(a, dOut, ya + PARAPET)], out, [[a.s, ya - DECK_DEPTH], [b.s, yb - DECK_DEPTH], [b.s, yb + PARAPET], [a.s, ya + PARAPET]]);
       white.face([across(a, dIn, ya + CURB), across(b, dIn, yb + CURB), across(b, dIn, yb + PARAPET), across(a, dIn, ya + PARAPET)], [-out[0], 0, -out[2]], [[a.s, 0], [b.s, 0], [b.s, 0.2], [a.s, 0.2]]);
-      // Glass balustrade on the parapet.
-      glass.face([across(a, side * (half - 0.2), ya + PARAPET), across(b, side * (half - 0.2), yb + PARAPET), across(b, side * (half - 0.2), yb + PARAPET + 1.1), across(a, side * (half - 0.2), ya + PARAPET + 1.1)], out, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      // The steel railing on the parapet (bars drawn by its shader; uv: meters along, up).
+      glass.face([across(a, side * (half - 0.2), ya + PARAPET), across(b, side * (half - 0.2), yb + PARAPET), across(b, side * (half - 0.2), yb + PARAPET + 1.1), across(a, side * (half - 0.2), ya + PARAPET + 1.1)], out, [[a.s, 0], [b.s, 0], [b.s, 1.1], [a.s, 1.1]]);
     }
     // Soffit, slightly narrower with chamfered edges.
     white.face([across(a, -half, ya - DECK_DEPTH), across(b, -half, yb - DECK_DEPTH), across(b, half, yb - DECK_DEPTH), across(a, half, ya - DECK_DEPTH)], [0, -1, 0], [[a.s, -half], [b.s, -half], [b.s, half], [a.s, half]]);
@@ -142,19 +143,19 @@ function createBridge(samples: { p: XZ; t: XZ; s: number }[], half: number, deck
     const g = terrain.heightAt(o.p[0], o.p[1]) - 0.3;
     if (y - g < 2.2) continue;
     piers.ground = g;
-    for (const side of [-1, 1]) {
-      const c = across(o, side * (half - 2.4), 0);
-      piers.lathe(c[0], c[2], [
-        { r: 0.75, y: g },
-        { r: 0.75, y: y - 1.4 },
-        { r: 1.05, y: y - 0.6 },
-        { r: 1.25, y: y - 0.25 },
-        { r: 1.25, y },
-      ], 16);
-    }
-    // The crosshead under the deck between the two columns.
+    // One round column under the middle of the deck, flaring into a hammerhead cap.
     const c = across(o, 0, 0);
-    piers.box(c[0], c[2], y - 0.9, y, 1.6, half * 2 - 3.2, Math.atan2(o.t[1], o.t[0]));
+    const capY = y - 1.3;
+    piers.lathe(c[0], c[2], [
+      { r: 0.8, y: g },
+      { r: 0.8, y: Math.max(capY - 1.6, g + 0.5) },
+      { r: 0.95, y: capY - 0.7 },
+      { r: 1.25, y: capY - 0.15 },
+      { r: 1.35, y: capY },
+    ], 20);
+    const angle = Math.atan2(o.t[1], o.t[0]);
+    piers.box(c[0], c[2], capY, y, 1.5, half * 2 - 2.6, angle);
+    piers.box(c[0], c[2], capY - 0.45, capY, 1.2, half * 2 - 5.2, angle);
   }
   for (let s = 8; s < total - 4; s += LAMP_SPACING) {
     const o = sampleAt(s);
@@ -208,9 +209,31 @@ function createBridge(samples: { p: XZ; t: XZ; s: number }[], half: number, deck
 	}`,
       );
   });
-  const whiteMat = new MeshStandardMaterial({ color: 0xdedbd4, roughness: 0.55 });
-  const glassMat = new MeshStandardMaterial({ color: 0x9fc0bb, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.28, depthWrite: false, side: DoubleSide });
-  const pierMat = new MeshStandardMaterial({ color: 0xcfcbc2, roughness: 0.7 });
+  const whiteMat = new MeshStandardMaterial({ color: 0x646b72, roughness: 0.62 });
+  const glassMat = new MeshStandardMaterial({ color: 0x8b9196, metalness: 0.6, roughness: 0.4, transparent: true, depthWrite: false, side: DoubleSide });
+  // Square bars every 12 cm between a top rail and a bottom rail, posts every 1.6 m; far away the
+  // bars blend into their average coverage rather than flickering.
+  patchMaterial(glassMat, 'crescent-bridge-railing', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRailUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRailUv = uv;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRailUv;').replace(
+      '#include <color_fragment>',
+      /* glsl */ `#include <color_fragment>
+	{
+		vec2 ru = vRailUv;
+		vec2 fw = max( fwidth( ru ), vec2( 1e-4 ) );
+		float d = abs( fract( ru.x / 0.12 ) - 0.5 ) * 0.12;
+		float bar = clamp( ( 0.011 - d ) / fw.x + 0.5, 0.0, 1.0 );
+		bar = mix( bar, 0.19, smoothstep( 0.03, 0.12, fw.x ) );
+		float dp = abs( fract( ru.x / 1.6 ) - 0.5 ) * 1.6;
+		float post = clamp( ( 0.03 - dp ) / fw.x + 0.5, 0.0, 1.0 );
+		float rails = clamp( ( ru.y - 1.04 ) / fw.y + 0.5, 0.0, 1.0 ) + clamp( ( 0.035 - abs( ru.y - 0.08 ) ) / fw.y + 0.5, 0.0, 1.0 );
+		diffuseColor.a = clamp( max( max( bar, post ), rails ), 0.0, 1.0 );
+	}`,
+    );
+  });
+  const pierMat = new MeshStandardMaterial({ color: 0x5f666d, roughness: 0.65 });
   const poleMat = new MeshStandardMaterial({ color: 0x5d6266, metalness: 0.6, roughness: 0.4 });
   const headMat = new MeshStandardMaterial({ color: 0xe8e8e4, roughness: 0.3 });
   patchMaterial(headMat, 'crescent-lamp-head', (shader) => {

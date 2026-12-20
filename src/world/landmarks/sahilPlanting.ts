@@ -1,13 +1,11 @@
-import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TreeSpecies } from '../../data/propsData';
 import { QUALITY } from '../../render/quality';
 import { thuja } from '../boulevardProps';
 import { at, merge, part } from '../propKit';
-import { propMaterial } from '../streetFurniture';
 import type { Terrain } from '../terrain';
 import { plantTrees, type TreeSpot } from '../trees';
-import { nearOnly } from './nearOnly';
 import { offsetRing } from './meshBuilder';
 import { sahilFurniture } from './sahilFurniture';
 import { gardenPaths, onPaving } from './sahilGround';
@@ -18,8 +16,9 @@ import { C, inside, local, OUTLINE, PLAZA_R, POOLS, world } from './sahilLayout'
  * The garden's planting, after the photos (Commons' "Sahil bağı 01" and "02",
  * 2019, and the view toward Üzeyir Hacıbəyov and Bülbül): between the
  * promenade loop and the edge a close grove of old trees, tall dark Italian
- * cypresses and Eldar pines over plane trees, mulberries and locusts, with
- * olives and a few fan palms where there is light; inside the loop, along
+ * cypresses and Eldar pines among plane trees, with olives, thujas and a few
+ * fan palms where there is light (the species the photos show, and few tree
+ * forms to draw); inside the loop, along
  * the pools, open lawn with olives, fan palms, clipped thujas and boxwood
  * balls; and round the fountain's plaza a ring of big clipped boxwood balls,
  * golden euonymus standards at the paths' mouths.
@@ -42,32 +41,22 @@ const KINDS: Record<Kind, { room: number; margin: number; scale: [number, number
   thuja: { room: 0.9, margin: 0.6, scale: [0.9, 1.3] },
 };
 
-/** The mix in the grove round the loop, and inside it along the pools. */
-const GROVE: [Kind, number][] = [
-  ['cypress', 0.3],
-  ['pine', 0.26],
-  ['broadleaf', 0.17],
-  ['mulberry', 0.06],
-  ['acacia', 0.07],
-  ['olive', 0.06],
-  ['palm', 0.03],
-  ['thuja', 0.05],
+/**
+ * The planting in passes, biggest first, each on its own ground: darts thrown
+ * at the lawns, kept where they have room. Caps keep the small kinds (which
+ * always find room) from crowding in. Phones leave the palms out: three more
+ * tree forms to draw for a handful of trees.
+ */
+type Zone = 'grove' | 'inner' | 'axis';
+const PASSES: { zone: Zone; mix: [Kind, number][]; tries: number; overlap: number }[] = [
+  { zone: 'grove', mix: [['broadleaf', 0.5], ['pine', 0.5]], tries: 9000, overlap: 0.85 },
+  { zone: 'grove', mix: [['cypress', 1]], tries: 7000, overlap: 0.72 },
+  { zone: 'inner', mix: [['olive', 0.45], ['cypress', 0.35], ['pine', 0.2]], tries: 4000, overlap: 1.35 },
+  { zone: 'grove', mix: [['olive', 0.55], ['thuja', 0.3], ['palm', 0.15]], tries: 3000, overlap: 0.8 },
+  { zone: 'inner', mix: [['ball', 0.55], ['thuja', 0.25], ['standard', 0.08], ['palm', 0.12]], tries: 3000, overlap: 1.5 },
+  { zone: 'axis', mix: [['ball', 0.6], ['thuja', 0.3], ['standard', 0.1]], tries: 2000, overlap: 3.2 },
 ];
-const INNER: [Kind, number][] = [
-  ['olive', 0.22],
-  ['palm', 0.1],
-  ['cypress', 0.16],
-  ['pine', 0.08],
-  ['thuja', 0.16],
-  ['ball', 0.24],
-  ['standard', 0.04],
-];
-/** On the axis beyond the pools, where the view down the garden stays open: only clipped shrubs. */
-const AXIS: [Kind, number][] = [
-  ['ball', 0.6],
-  ['thuja', 0.3],
-  ['standard', 0.1],
-];
+const CAPS: Partial<Record<Kind, number>> = { cypress: 130, olive: 45, thuja: 50, ball: 95, standard: 26, palm: QUALITY.low ? 0 : 10 };
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -87,8 +76,8 @@ interface Plant {
   scale: number;
 }
 
-/** Plants the garden: its trees join the city's (plantTrees); the clipped shrubs come back as a mesh. */
-export function plantSahilGarden(terrain: Terrain): Group {
+/** Plants the garden: its trees join the city's (plantTrees); the clipped shrubs come back as geometry in place. */
+export function plantSahilGarden(terrain: Terrain): BufferGeometry[] {
   const paths = gardenPaths();
   const loop = paths[1].pts;
   const furniture = sahilFurniture();
@@ -131,18 +120,26 @@ export function plantSahilGarden(terrain: Terrain): Group {
     if (fits(p, 1.6)) plants.push(p);
   }
 
-  // Everywhere else, darts thrown at the lawns: the grove outside the loop, the sparse lawns inside it.
+  // Everywhere else, the passes.
+  const count: Partial<Record<Kind, number>> = {};
+  for (const p of plants) count[p.kind] = (count[p.kind] ?? 0) + 1;
   const [a0, a1, b0, b1] = [-126, 119, -42, 47];
-  for (let i = 0; i < 26000; i++) {
-    const [a, b] = [a0 + (a1 - a0) * r(), b0 + (b1 - b0) * r()];
-    const [x, z] = world(a, b);
-    const inner = inside(x, z, loop);
-    if (inner && Math.hypot(x - C[0], z - C[1]) < PLAZA_R + 4) continue;
-    // Inside the loop, sparsely: trees on the lawns either side of the pools' paths, shrubs on the axis.
-    const axis = inner && Math.abs(b) < 9;
-    const kind = pick(axis ? AXIS : inner ? INNER : GROVE);
-    const p: Plant = { kind, x, z, scale: sized(kind) };
-    if (fits(p, axis ? 3.2 : inner ? 1.7 : 0.82)) plants.push(p);
+  for (const pass of PASSES) {
+    for (let i = 0; i < pass.tries; i++) {
+      const [a, b] = [a0 + (a1 - a0) * r(), b0 + (b1 - b0) * r()];
+      const [x, z] = world(a, b);
+      const inner = inside(x, z, loop);
+      if (inner && Math.hypot(x - C[0], z - C[1]) < PLAZA_R + 4) continue;
+      // Inside the loop: trees either side of the pools' paths, only shrubs on the axis between them.
+      const zone: Zone = !inner ? 'grove' : Math.abs(b) < 9 ? 'axis' : 'inner';
+      if (zone !== pass.zone) continue;
+      const kind = pick(pass.mix);
+      if ((count[kind] ?? 0) >= (CAPS[kind] ?? Infinity)) continue;
+      const p: Plant = { kind, x, z, scale: sized(kind) };
+      if (!fits(p, pass.overlap)) continue;
+      plants.push(p);
+      count[kind] = (count[kind] ?? 0) + 1;
+    }
   }
 
   const trees: TreeSpot[] = [];
@@ -151,9 +148,10 @@ export function plantSahilGarden(terrain: Terrain): Group {
     trees.push({ species: p.kind, x: p.x, z: p.z, scale: p.scale });
   }
   plantTrees(trees);
+  if (import.meta.env.DEV) console.debug(`sahil planting: ${trees.length} trees, ${plants.length - trees.length} shrubs`, JSON.stringify(plants.reduce<Record<string, number>>((o, p) => ((o[p.kind] = (o[p.kind] ?? 0) + 1), o), {})));
 
-  // The clipped shrubs, merged into one mesh.
-  const models = { ball: boxwoodBall(), standard: goldenStandard(), thuja: thuja() };
+  // The clipped shrubs, placed, for the garden's one mesh of small things (sahilGarden).
+  const models = { ball: boxwoodBall(), standard: goldenStandard(), thuja: clippedThuja() };
   const m = new Matrix4();
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);
@@ -167,21 +165,13 @@ export function plantSahilGarden(terrain: Terrain): Group {
     m.compose(pos.set(p.x, terrain.heightAt(p.x, p.z) - 0.05, p.z), q, s.set(sc, sc * (p.kind === 'ball' ? 0.9 : 1), sc));
     parts.push(models[p.kind].clone().applyMatrix4(m));
   }
-  const group = new Group();
-  group.name = 'sahil-planting';
-  const merged = mergeGeometries(parts);
-  if (merged) {
-    const mesh = new Mesh(merged, propMaterial());
-    mesh.name = 'sahil-shrubs';
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(nearOnly(mesh, 320, 170));
-  }
-  return group;
+  return parts;
 }
 
 const BOX = new Color('#33521f');
 const BOX_TOP = new Color('#56782f');
+const THUJA_DARK = new Color('#2c4a22');
+const THUJA_TOP = new Color('#4c6e2c');
 const GOLD = new Color('#78822f');
 const GOLD_TOP = new Color('#aeb04c');
 
@@ -202,6 +192,19 @@ function clippedBall(dark: Color, light: Color, detail: number): BufferGeometry 
   g.computeVertexNormals();
   g.setAttribute('color', new Float32BufferAttribute(colors, 3));
   g.setAttribute('lit', new Float32BufferAttribute(new Float32Array(n).fill(-1), 1));
+  return g;
+}
+
+/** A clipped thuja: a narrow, lumpy dark cone with a rounded tip, about 2.3 m tall (as boulevardProps' thuja, lighter on phones). */
+function clippedThuja(): BufferGeometry {
+  if (!QUALITY.low) return thuja();
+  const g = clippedBall(THUJA_DARK, THUJA_TOP, 1);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const h = pos.getY(i) / 2;
+    pos.setXYZ(i, pos.getX(i) * 0.4 * (1.15 - 0.7 * h), h * 2.3, pos.getZ(i) * 0.4 * (1.15 - 0.7 * h));
+  }
+  g.computeVertexNormals();
   return g;
 }
 

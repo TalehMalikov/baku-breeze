@@ -138,7 +138,8 @@ export function createSahilFountains(terrain: Terrain, level: number): { group: 
   for (const p of pools) poolCoping(marble, p, terrain);
   const marbleMesh = new Mesh(marble.build(), new MeshStandardMaterial({ color: 0xdcd7cc, roughness: 0.45, metalness: 0 }));
   marbleMesh.name = 'sahil-fountain-coping';
-  marbleMesh.castShadow = marbleMesh.receiveShadow = true;
+  marbleMesh.receiveShadow = true;
+  marbleMesh.castShadow = !QUALITY.low;
   group.add(marbleMesh);
 
   // The tiered fountain.
@@ -148,7 +149,8 @@ export function createSahilFountains(terrain: Terrain, level: number): { group: 
   addSkyReflection(bronzeMaterial, 0.35);
   const bronzeMesh = new Mesh(bronze, bronzeMaterial);
   bronzeMesh.name = 'sahil-fountain-bronze';
-  bronzeMesh.castShadow = bronzeMesh.receiveShadow = true;
+  bronzeMesh.receiveShadow = true;
+  bronzeMesh.castShadow = !QUALITY.low;
   group.add(bronzeMesh);
 
   // Water: the basin and the cups lie level; the pools follow the slope.
@@ -353,7 +355,8 @@ function waterMaterial(inner: number): MeshStandardMaterial {
 }`,
     roughness: 'roughnessFactor = 0.04;',
     lights: /* glsl */ `#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
-	radiance *= 1.0 - 0.75 * clamp( cityLights, 0.0, 1.0 );
+	// After dark the water mirrors the dark trees round it more than the city's glow in the sky.
+	radiance *= 1.0 - 0.9 * clamp( cityLights, 0.0, 1.0 );
 #endif`,
     normal: /* glsl */ `{
 	vec2 wp = vGardenWorld.xz;
@@ -386,7 +389,7 @@ function waterMaterial(inner: number): MeshStandardMaterial {
  * bubbling top. White water by day; after dark lit warm white from below.
  */
 function jetMesh(jets: Jet[]): ReturnType<typeof nearOnly> {
-  const steps = 20;
+  const steps = QUALITY.low ? 14 : 20;
   const strip = new PlaneGeometry(2, 1, 1, steps);
   strip.translate(0, 0.5, 0);
   const geo = new BufferGeometry();

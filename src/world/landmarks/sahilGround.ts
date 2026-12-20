@@ -1,5 +1,6 @@
 import { Color, Group, Mesh, MeshStandardMaterial } from 'three';
 import { addLampLight } from '../../render/lampLight';
+import { QUALITY } from '../../render/quality';
 import { addDrapeCut, DrapeBuilder } from '../drape';
 import { dabKeepOut } from '../driveAtBaku';
 import { addGroundDetail, GROUND_KIND } from '../groundDetail';
@@ -66,7 +67,8 @@ export function createSahilGround(terrain: Terrain): Group {
   fill(paving, ccw(disc));
   group.add(surfaceMesh(paving.build(), pavingMaterial(), LAYER.roads + 0.5, 'sahil-paving'));
 
-  // Granite curbs along the paths' edges and round the plaza, broken where paths meet.
+  // Granite curbs along the paths' edges and round the plaza, broken where paths meet (not on phones, where they're a few pixels).
+  if (QUALITY.low) return group;
   const curbs = new MeshBuilder();
   curbs.floodlit = false;
   const covered = (x: number, z: number, self: Path | null) =>

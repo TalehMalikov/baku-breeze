@@ -4,24 +4,18 @@ import {
   CatmullRomCurve3,
   Color,
   CylinderGeometry,
-  Group,
-  InstancedMesh,
   LatheGeometry,
   Matrix4,
-  Mesh,
   Quaternion,
   SphereGeometry,
   TubeGeometry,
   Vector2,
   Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addLandmarkLamps } from '../../render/lampLight';
 import { QUALITY } from '../../render/quality';
 import { at, GLASS, IRON, merge, part, tilted } from '../propKit';
-import { propMaterial } from '../streetFurniture';
 import type { Terrain } from '../terrain';
-import { nearOnly } from './nearOnly';
 import { gardenPaths, onPaving } from './sahilGround';
 import { C, distToLine, headingTo, inside, local, OUTLINE, PLAZA_R, POOLS, world, type Path } from './sahilLayout';
 
@@ -31,7 +25,7 @@ import { C, distToLine, headingTo, inside, local, OUTLINE, PLAZA_R, POOLS, world
  * dark green cast-iron lamps of four lanterns (three on scrolled arms round
  * a fluted post, one on top), set in the lawn beside the paths and round the
  * fountain's plaza; park benches of orange-brown slats on black cast-iron
- * frames along the paths, a dark green bin by every other one; and a few tall
+ * frames along the paths, a dark green bin by every third one; and a few tall
  * black poles of police cameras over the plaza and the gates.
  */
 
@@ -96,7 +90,7 @@ export function sahilFurniture(): Placed {
   for (const p of paths) {
     const main = p.main ?? false;
     const lampStep = main ? 27 : 30;
-    const benchStep = main ? 15 : 13;
+    const benchStep = p === paths[0] ? 30 : main ? 20 : 19;
     const edge = p === paths[0];
     walk(p, lampStep, main ? 6 : 9, (x, z, tx, tz, k) => {
       const side = edge ? innerSide(x, z, tx, tz) : k % 2 ? 1 : -1;
@@ -117,7 +111,7 @@ export function sahilFurniture(): Placed {
         const item = { x: bx, z: bz, heading: headingTo(tz * side, -tx * side) };
         benches.push(item);
         taken.push(item);
-        if (benches.length % 2 === 0) {
+        if (benches.length % 3 === 0) {
           // Its bin just beyond its end.
           const [nx, nz] = [bx + tx * 1.25, bz + tz * 1.25];
           if (nearOther(nx, nz, p) > 0.6 && clear(nx, nz, 0.9)) {
@@ -157,6 +151,7 @@ export function sahilFurniture(): Placed {
     cams.push(item);
     taken.push(item);
   }
+  if (import.meta.env.DEV) console.debug(`sahil furniture: ${lamps.length} lamps, ${benches.length} benches, ${bins.length} bins, ${cams.length} camera poles`);
   placed = { lamps, benches, bins, cams };
   return placed;
 }
@@ -194,12 +189,19 @@ function walk(p: Path, step: number, start: number, fn: (x: number, z: number, t
 
 const lathe = (profile: [number, number][], sides: number) => new LatheGeometry(profile.map(([r, y]) => new Vector2(r, y)), sides);
 
-/** A lantern standing on its own base at the origin: a cup, a glass body flaring to the top, a roof and finial. */
-function lantern(sides: number): BufferGeometry[] {
+/** A lantern standing on its own base at the origin: a cup, a glass body flaring to the top, a roof and finial (plainer on phones). */
+function lantern(low: boolean): BufferGeometry[] {
+  if (low) {
+    return [
+      part(lathe([[0.0, 0.0], [0.08, 0.04], [0.1, 0.09]], 4), POST),
+      part(lathe([[0.1, 0.09], [0.155, 0.42], [0.0, 0.42]], 4), GLASS, 1),
+      part(lathe([[0.0, 0.41], [0.2, 0.41], [0.12, 0.52], [0.0, 0.62]], 4), POST),
+    ];
+  }
   return [
-    part(lathe([[0.0, 0.0], [0.05, 0.0], [0.08, 0.05], [0.1, 0.09]], sides), POST),
-    part(lathe([[0.1, 0.09], [0.12, 0.2], [0.155, 0.42], [0.0, 0.42]], sides), GLASS, 1),
-    part(lathe([[0.0, 0.41], [0.2, 0.41], [0.2, 0.44], [0.13, 0.52], [0.05, 0.58], [0.0, 0.6]], sides), POST),
+    part(lathe([[0.0, 0.0], [0.05, 0.0], [0.08, 0.05], [0.1, 0.09]], 6), POST),
+    part(lathe([[0.1, 0.09], [0.12, 0.2], [0.155, 0.42], [0.0, 0.42]], 6), GLASS, 1),
+    part(lathe([[0.0, 0.41], [0.2, 0.41], [0.2, 0.44], [0.13, 0.52], [0.05, 0.58], [0.0, 0.6]], 6), POST),
     part(at(new SphereGeometry(0.03, 5, 3), 0, 0.64, 0), POST),
   ];
 }
@@ -209,9 +211,17 @@ function lantern(sides: number): BufferGeometry[] {
  * a collar, and at the top three scrolled arms carrying lanterns, a fourth on top.
  */
 export function gardenLamp(low = QUALITY.low): BufferGeometry {
-  const sides = low ? 8 : 12;
+  const sides = low ? 6 : 12;
   const parts: BufferGeometry[] = [
-    part(lathe([[0.0, 0.0], [0.27, 0.0], [0.27, 0.09], [0.23, 0.13], [0.2, 0.17], [0.2, 0.62], [0.25, 0.68], [0.25, 0.73], [0.16, 0.85], [0.12, 1.02], [0.0, 1.02]], sides), POST),
+    part(
+      lathe(
+        low
+          ? [[0.27, 0.0], [0.27, 0.09], [0.2, 0.17], [0.2, 0.62], [0.25, 0.7], [0.12, 1.02], [0.0, 1.02]]
+          : [[0.0, 0.0], [0.27, 0.0], [0.27, 0.09], [0.23, 0.13], [0.2, 0.17], [0.2, 0.62], [0.25, 0.68], [0.25, 0.73], [0.16, 0.85], [0.12, 1.02], [0.0, 1.02]],
+        sides,
+      ),
+      POST,
+    ),
     part(lathe([[0.095, 1.0], [0.08, 2.0], [0.065, 3.65], [0.0, 3.65]], low ? 6 : 8), POST),
     part(lathe([[0.0, 1.55], [0.11, 1.55], [0.11, 1.62], [0.0, 1.62]], low ? 6 : 8), POST),
     part(lathe([[0.065, 3.6], [0.12, 3.68], [0.12, 3.74], [0.07, 3.8], [0.06, 4.25], [0.1, 4.3], [0.0, 4.3]], low ? 6 : 8), POST),
@@ -239,9 +249,9 @@ export function gardenLamp(low = QUALITY.low): BufferGeometry {
       ]);
       parts.push(part(new TubeGeometry(scroll, 8, 0.014, 4, false), POST));
     }
-    for (const g of lantern(low ? 6 : 8)) parts.push(at(g, reach * cx, 3.95, reach * cz));
+    for (const g of lantern(low)) parts.push(at(g, reach * cx, 3.95, reach * cz));
   }
-  for (const g of lantern(low ? 6 : 8)) parts.push(at(g, 0, 4.29, 0));
+  for (const g of lantern(low)) parts.push(at(g, 0, 4.29, 0));
   return merge(parts);
 }
 
@@ -255,8 +265,10 @@ function gardenBench(): BufferGeometry {
   for (const x of [-0.84, 0.84]) {
     parts.push(part(tilted(0.05, 0.42, 0.06, -0.08, x, 0.21, 0.2), IRON));
     parts.push(part(tilted(0.05, 0.44, 0.06, 0.12, x, 0.22, -0.2), IRON));
-    parts.push(part(tilted(0.05, 0.05, 0.5, 0.06, x, 0.41, 0), IRON));
     parts.push(part(tilted(0.05, 0.5, 0.05, recline, x, 0.68, -0.29), IRON));
+    // The seat rail and the armrest on its post (phones leave them to the slats and legs).
+    if (QUALITY.low) continue;
+    parts.push(part(tilted(0.05, 0.05, 0.5, 0.06, x, 0.41, 0), IRON));
     parts.push(part(tilted(0.06, 0.04, 0.5, 0, x, 0.66, 0.02), IRON));
     parts.push(part(tilted(0.04, 0.22, 0.04, 0, x, 0.54, 0.22), IRON));
   }
@@ -270,9 +282,10 @@ function gardenBench(): BufferGeometry {
 
 /** A dark green cast-iron bin with a domed lid. */
 function gardenBin(): BufferGeometry {
+  const sides = QUALITY.low ? 7 : 10;
   return merge([
-    part(lathe([[0.0, 0.0], [0.17, 0.0], [0.2, 0.06], [0.21, 0.62], [0.23, 0.66], [0.23, 0.7], [0.0, 0.7]], 10), POST),
-    part(lathe([[0.0, 0.7], [0.21, 0.7], [0.17, 0.76], [0.06, 0.8], [0.0, 0.81]], 10), POST),
+    part(lathe([[0.0, 0.0], [0.17, 0.0], [0.2, 0.06], [0.21, 0.62], [0.23, 0.66], [0.23, 0.7], [0.0, 0.7]], sides), POST),
+    part(lathe([[0.0, 0.7], [0.21, 0.7], [0.17, 0.76], [0.06, 0.8], [0.0, 0.81]], sides), POST),
     part(at(new BoxGeometry(0.16, 0.05, 0.02), 0, 0.6, 0.215), IRON),
   ]);
 }
@@ -289,48 +302,28 @@ function cameraPole(): BufferGeometry {
   ]);
 }
 
-/** The furniture, near the camera only; registers the lanterns' light for the lamp map. */
-export function createSahilFurniture(terrain: Terrain): Group {
-  const group = new Group();
-  group.name = 'sahil-furniture';
+/**
+ * The furniture in place, for the garden's one mesh of small things (with the
+ * clipped shrubs: sahilGarden); registers the lanterns' light for the lamp map.
+ */
+export function sahilFurnitureParts(terrain: Terrain): BufferGeometry[] {
   const { lamps, benches, bins, cams } = sahilFurniture();
-  const material = propMaterial();
   const m = new Matrix4();
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const one = new Vector3(1, 1, 1);
   const pos = new Vector3();
-  const place = (item: Item, lift = -0.03) => {
+  const place = (item: Item, lift: number) => {
     q.setFromAxisAngle(up, (item.heading * Math.PI) / 180);
     return m.compose(pos.set(item.x, terrain.heightAt(item.x, item.z) + lift, item.z), q, one);
   };
-
-  // The lamps, instanced.
-  const lampMesh = new InstancedMesh(gardenLamp(), material, lamps.length);
-  lampMesh.name = 'sahil-lamps';
-  lamps.forEach((l, k) => lampMesh.setMatrixAt(k, place(l)));
-  lampMesh.castShadow = true;
-  lampMesh.receiveShadow = true;
-  group.add(nearOnly(lampMesh, 420, 220));
-
-  // Benches, bins and camera poles merged into one mesh in world space.
-  const bench = gardenBench();
-  const bin = gardenBin();
-  const cam = cameraPole();
+  const models = { lamp: gardenLamp(), bench: gardenBench(), bin: gardenBin(), cam: cameraPole() };
   const parts: BufferGeometry[] = [];
-  for (const b of benches) parts.push(bench.clone().applyMatrix4(place(b, 0)));
-  for (const b of bins) parts.push(bin.clone().applyMatrix4(place(b, 0)));
-  for (const c of cams) parts.push(cam.clone().applyMatrix4(place(c, -0.05)));
-  const merged = mergeGeometries(parts);
-  if (merged) {
-    const mesh = new Mesh(merged, material);
-    mesh.name = 'sahil-benches';
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(nearOnly(mesh, 240, 150));
-  }
-
+  for (const l of lamps) parts.push(models.lamp.clone().applyMatrix4(place(l, -0.03)));
+  for (const b of benches) parts.push(models.bench.clone().applyMatrix4(place(b, 0)));
+  for (const b of bins) parts.push(models.bin.clone().applyMatrix4(place(b, 0)));
+  for (const c of cams) parts.push(models.cam.clone().applyMatrix4(place(c, -0.05)));
   addLandmarkLamps(lamps.map((l) => ({ x: l.x, z: l.z, kind: 0, heading: 0 })));
   built = true;
-  return group;
+  return parts;
 }

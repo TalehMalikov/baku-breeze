@@ -405,17 +405,25 @@ export const FORMS: Record<TreeSpecies, Form[]> = {
     {
       // Washingtonia robusta left untrimmed: a slender gray trunk swelling at the foot, a round head of
       // glossy fans on long toothed stalks, the oldest hanging, over a straw skirt of dead leaves.
-      kind: 'palm', name: 'fan palm, skirted', weight: [0.5, 0.45],
+      kind: 'palm', name: 'fan palm, skirted', weight: [0.4, 0.35],
       height: 7.4, radius: 0.27, flare: 0.55, lean: 0.03, fronds: 40, petiole: 1.2, blade: 0.98, span: 3.7, droop: 0.7,
       rise: [1.35, -0.3], column: 1.4, skirt: 3.0, pineapple: 0, dead: 6, fan: 0,
       cards: 0, size: [1, 1], faceUp: 0, leaf: '#4f6a2c', bark: '#7f766a', fissure: 0,
     },
     {
       // A trimmed Washingtonia: the old leaves cut away, the leaf bases left as a neat diamond "pineapple" under a smaller crown.
-      kind: 'palm', name: 'fan palm, trimmed', weight: [0.5, 0.55],
+      kind: 'palm', name: 'fan palm, trimmed', weight: [0.35, 0.45],
       height: 6.3, radius: 0.29, flare: 0.6, lean: 0.05, fronds: 28, petiole: 1.1, blade: 0.94, span: 3.6, droop: 0.6,
       rise: [1.4, -0.05], column: 1.0, skirt: 0, pineapple: 1.7, dead: 1, fan: 0,
       cards: 0, size: [1, 1], faceUp: 0, leaf: '#4f6a2c', bark: '#857b6e', fissure: 0,
+    },
+    {
+      // A windmill palm (Trachycarpus): a slim trunk wrapped in brown fibre, a compact head of stiff,
+      // deeply split dark fans, dead leaves hanging under it.
+      kind: 'palm', name: 'windmill palm', weight: [0.25, 0.2],
+      height: 4.4, radius: 0.12, flare: 0.25, lean: 0.07, fronds: 26, petiole: 0.68, blade: 0.56, span: 4.5, droop: 0.35,
+      rise: [1.35, -0.65], column: 0.8, skirt: 0, pineapple: 0, dead: 7, fibre: true, fan: 1,
+      cards: 0, size: [1, 1], faceUp: 0, leaf: '#3f5a2a', bark: '#5e4a36', fissure: 0,
     },
   ],
   shrub: [

@@ -73,13 +73,15 @@ interface FanPaint {
   light: [number, number];
   /** Share of the gaps with a white thread hanging in them (Washingtonia filifera's). */
   threads: number;
+  /** The free part of a segment: its half-width just past the split, two-thirds of the way out, and at the point (shares of a segment's width). */
+  strap: [number, number, number];
 }
 
 const FANS: FanPaint[] = [
   // Washingtonia: about fifty folded segments, split half-way, glossy mid green, a few threads.
-  { segments: 46, split: 0.5, hue: [82, 96], sat: [26, 38], light: [19, 30], threads: 0.35 },
+  { segments: 46, split: 0.5, hue: [82, 96], sat: [26, 38], light: [19, 30], threads: 0.35, strap: [0.34, 0.24, 0.13] },
   // Trachycarpus: stiff narrow segments split nearly to the stalk, darker and bluer.
-  { segments: 34, split: 0.22, hue: [90, 104], sat: [26, 36], light: [20, 31], threads: 0 },
+  { segments: 34, split: 0.24, hue: [92, 106], sat: [24, 34], light: [18, 29], threads: 0, strap: [0.3, 0.2, 0.1] },
 ];
 
 /** One fan, unrolled: across [x0, x1] round the fan, from the stalk (bottom) to the tips (top). */
@@ -125,10 +127,10 @@ function paintFan(g: CanvasRenderingContext2D, r: () => number, [x0, x1]: [numbe
       // Joined to the neighbour up to the split (overlapping a hair, so no seam shows) ...
       g.lineTo(cx + side * w * 0.56, Y(split));
       // ... then a free strap narrowing to its point.
-      g.lineTo(cx + side * w * 0.36, Y(split + (tip - split) * 0.12));
-      g.lineTo(cx + side * w * 0.26, Y(split + (tip - split) * 0.7));
+      g.lineTo(cx + side * w * o.strap[0], Y(split + (tip - split) * 0.12));
+      g.lineTo(cx + side * w * o.strap[1], Y(split + (tip - split) * 0.7));
       // The point is split in two.
-      g.lineTo(cx + side * w * 0.16, Y(tip));
+      g.lineTo(cx + side * w * o.strap[2], Y(tip));
       g.lineTo(cx + side * w * 0.04, Y(tip - 0.05));
       g.lineTo(cx, Y(tip - 0.05));
       g.closePath();
@@ -194,7 +196,7 @@ function paintDead(g: CanvasRenderingContext2D, r: () => number): void {
   g.fillRect(cx - 3.5, Y0, 7, top - Y0 + 6);
   // The folded blade: a dark body with lighter strands over it.
   const width = (y: number) => half * Math.min(0.28 + ((y - top) / 150) * 0.72, 0.95);
-  g.fillStyle = 'hsl(30, 26%, 22%)';
+  g.fillStyle = 'hsl(28, 22%, 15%)';
   g.beginPath();
   g.moveTo(cx - 4, top);
   for (let y = top; y <= Y1 - 70; y += 8) g.lineTo(cx - width(y), y);
@@ -205,8 +207,8 @@ function paintDead(g: CanvasRenderingContext2D, r: () => number): void {
   for (let i = 0; i < strands; i++) {
     const s = (i + 0.5) / strands - 0.5;
     const end = Y1 - 40 * r();
-    const light = 36 + r() * 20;
-    g.strokeStyle = r() < 0.3 ? `hsl(35, ${8 + r() * 8}%, ${light}%)` : `hsl(${32 + r() * 8}, ${26 + r() * 16}%, ${light}%)`;
+    const light = 27 + r() * 18;
+    g.strokeStyle = r() < 0.35 ? `hsl(35, ${6 + r() * 8}%, ${light + 4}%)` : `hsl(${30 + r() * 8}, ${18 + r() * 14}%, ${light}%)`;
     g.lineWidth = 2.2 + r() * 1.4;
     g.lineCap = 'round';
     g.beginPath();
@@ -482,7 +484,7 @@ export function growPalm(f: PalmSpec, seed: number, tile: number): PalmGeometrie
       const az = deadAz[k];
       radial.set(Math.cos(az), 0, Math.sin(az));
       const top = axis(crownBottom + 0.2).addScaledVector(radial, R * 1.6 + 0.35);
-      hangCard(top, radial.clone(), 1.25 + 0.3 * rr(), 0.24, 0.12, -0.08, 0.85 + 0.2 * rr());
+      hangCard(top, radial.clone(), (f.blade + 0.35) * (0.9 + 0.3 * rr()), 0.2, 0.14, -0.06, 0.75 + 0.2 * rr());
     }
 
     // The trunk: flared at the foot, tapering a little, ringed (or wrapped in fibre).

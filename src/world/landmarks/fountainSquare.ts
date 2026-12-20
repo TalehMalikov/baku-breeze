@@ -6,6 +6,7 @@ import type { DrapeBuilder } from '../drape';
 import { GROUND_KIND } from '../groundDetail';
 import { clearProps } from '../propClearings';
 import { roadOverlays } from '../roads';
+import { areaCuts } from '../surfaces';
 import type { Terrain } from '../terrain';
 import { plantTrees, type TreeSpot } from '../trees';
 import { buildFountains } from './fountains';
@@ -16,7 +17,7 @@ import { rod } from './metroPyramid';
 import { nearOnly } from './nearOnly';
 import { createNizamiMuseum } from './nizamiMuseum';
 import { ccw, groundRange, prof, sharp } from './squareKit';
-import { paint, squareMaterial, SURF } from './squareMaterial';
+import { compact, paint, squareMaterial, SURF } from './squareMaterial';
 import { FxBuilder, waterFxMesh } from './waterFx';
 
 /**
@@ -201,14 +202,14 @@ function planter(mb: MeshBuilder, terrain: Terrain, x: number, z: number): numbe
 function lamp(mb: MeshBuilder, x: number, z: number, g: number, heading: number, low: boolean): void {
   const c = Math.cos(heading);
   const s = Math.sin(heading);
-  const seg = low ? 6 : 8;
+  const seg = low ? 5 : 8;
   mb.ground = g;
   paint(mb, 0x4f5a53, SURF.polished);
   mb.lathe(x, z, sharp(prof(g, [[0.17, -0.1], [0.17, 0.35], [0.11, 0.45]])).concat(prof(g, [[0.08, 0.6], [0.055, 4.1]])), seg);
   // The neck: a quarter circle over and down to the lantern.
   const R = 0.42;
   let prev: [number, number, number] = [x, g + 4.1, z];
-  const n = low ? 4 : 7;
+  const n = low ? 3 : 7;
   for (let i = 1; i <= n; i++) {
     const a = (i / n) * Math.PI * 0.75;
     const f = R - Math.cos(a) * R;
@@ -314,8 +315,8 @@ function trees(planterTops: number[], beds: RaisedBed[]): TreeSpot[] {
   row([-81.9, -573.5], [-19.8, -593.8], 8, -3.2, 'broadleaf', 1.05);
   row([-19.8, -593.8], [0.2, -600.3], 8, -3.2, 'broadleaf', 1.0);
   row([23.5, -503.6], [63.8, -612.1], 9, 3.4, 'broadleaf', 1.0);
-  // Fan palms by the east fountains.
-  for (const [x, z] of [
+  // Fan palms by the east fountains (not on phones, where palms would add draw calls of their own).
+  for (const [x, z] of QUALITY.low ? [] : [
     [24, -572],
     [43, -588],
     [10, -594],
@@ -323,7 +324,8 @@ function trees(planterTops: number[], beds: RaisedBed[]): TreeSpot[] {
   ] as V2[]) {
     if (free(x, z, 1.5, 1.2)) spots.push({ species: 'palm', x, z, scale: 0.9 + r() * 0.2 });
   }
-  PLANTERS.forEach(([x, z], i) => spots.push({ species: 'palm', x, z, y: planterTops[i], scale: 1.05 + r() * 0.15 }));
+  // Palms in the planters; on phones a clipped box, a form the city draws anyway.
+  PLANTERS.forEach(([x, z], i) => spots.push({ species: QUALITY.low ? 'shrub' : 'palm', x, z, y: planterTops[i], scale: QUALITY.low ? 1.4 : 1.05 + r() * 0.15 }));
   // The raised beds: mostly tall Eldar pines, some plane trees and cypresses.
   for (const bed of beds) {
     for (const [x, z] of bed.trees) {
@@ -348,7 +350,7 @@ interface RaisedBed {
 const BED_W = 1.75;
 
 /** A stadium (two half circles joined by straight sides) around (cx, cz), its axis at `ang`, straight part 2h long. */
-function stadium(cx: number, cz: number, ang: number, h: number, w: number, n = 9): V2[] {
+function stadium(cx: number, cz: number, ang: number, h: number, w: number, n = QUALITY.low ? 5 : 9): V2[] {
   const out: V2[] = [];
   for (const end of [1, -1]) {
     const ex = cx + Math.cos(ang) * h * end;
@@ -408,7 +410,8 @@ function layBeds(terrain: Terrain, edgeTrees: TreeSpot[]): RaisedBed[] {
     }
   }
   return beds.map(({ cx, cz, h, ang, ring }) => {
-    const n = h < 1.2 ? 1 : h < 2.2 ? 2 : 3;
+    // Phones: one tree a bed.
+    const n = QUALITY.low ? 1 : h < 1.2 ? 1 : h < 2.2 ? 2 : 3;
     const trees: V2[] = [];
     for (let i = 0; i < n; i++) {
       const t = n === 1 ? 0 : (i / (n - 1) - 0.5) * 2 * h * 0.95;
@@ -447,6 +450,8 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
   for (const ring of [SQUARE, WEST_PASSAGE, EAST_PASSAGE, BACK_GARDEN, FORECOURT]) clearProps(ring, { trees: true, lamps: true });
   // Paving and lawns ride in the roads' mesh, drawn over the paths OSM maps here.
   roadOverlays.push({ draw: pave, patch: (m: MeshStandardMaterial) => addFountainPaving(m) });
+  // OSM's park, woods and pools under the paving are left out of the areas' mesh.
+  for (const ring of [SQUARE, WEST_PASSAGE, EAST_PASSAGE, BACK_GARDEN]) areaCuts.push(offsetRing(ccw(toV2(ring)), 2).flat());
 
   const solid = new MeshBuilder();
   const detail = new MeshBuilder();
@@ -483,14 +488,18 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
   plantTrees(trees(tops, beds));
 
   const material = squareMaterial();
-  const solidMesh = new Mesh(solid.build(), material);
+  const solidMesh = new Mesh(compact(solid.build()), material);
   solidMesh.name = 'fountain-square-solid';
   solidMesh.castShadow = !low;
   solidMesh.receiveShadow = true;
-  const detailMesh = new Mesh(detail.build(), material);
-  detailMesh.name = 'fountain-square-detail';
-  detailMesh.castShadow = true;
-  detailMesh.receiveShadow = true;
-  group.add(solidMesh, nearOnly(detailMesh, 220, 90), waterFxMesh(fx, 'fountain-square-water'));
+  group.add(solidMesh, waterFxMesh(fx, 'fountain-square-water'));
+  // Small detail near the camera only, and not on phones.
+  if (!low) {
+    const detailMesh = new Mesh(compact(detail.build()), material);
+    detailMesh.name = 'fountain-square-detail';
+    detailMesh.castShadow = true;
+    detailMesh.receiveShadow = true;
+    group.add(nearOnly(detailMesh, 120, 0));
+  }
   return { group, footprints: [museum] };
 }

@@ -111,7 +111,7 @@ export function createNizamiMuseum(terrain: Terrain, solid: MeshBuilder, detail:
     if (isFront) {
       fwall(solid, f, 0, l0, Y(FLOOR1 + 0.5), Y(CORNICE));
       fwall(solid, f, l1, f.len, Y(FLOOR1 + 0.5), Y(CORNICE));
-      loggias(solid, detail, f, l0, l1, bw, Y, low);
+      loggias(solid, f, l0, l1, bw, Y, low);
     } else {
       fwall(solid, f, 0, f.len, Y(FLOOR1 + 0.5), Y(CORNICE));
     }
@@ -183,7 +183,7 @@ export function createNizamiMuseum(terrain: Terrain, solid: MeshBuilder, detail:
 }
 
 /** The six loggias: tall ogee arches into a recess, white statues of poets on plinths inside. */
-function loggias(solid: MeshBuilder, detail: MeshBuilder, f: Facade, l0: number, l1: number, bw: number, Y: (h: number) => number, low: boolean): void {
+function loggias(solid: MeshBuilder, f: Facade, l0: number, l1: number, bw: number, Y: (h: number) => number, low: boolean): void {
   const bottom = Y(FLOOR1 + 0.5);
   const top = Y(CORNICE);
   const hw = 1.05;
@@ -219,9 +219,10 @@ function loggias(solid: MeshBuilder, detail: MeshBuilder, f: Facade, l0: number,
     const uc = (arch.u0 + arch.u1) / 2 + l0;
     fbox(solid, f, uc - hw, uc + hw, bottom - 0.1, bottom, -depth, 0.05);
     const [x, z] = at(f, uc, -depth / 2);
-    paint(detail, WHITE, SURF.stone);
-    detail.box(x, z, bottom, bottom + 0.95, 0.85, 0.85, f.angle);
-    poet(detail, x, bottom + 0.95, z, low);
+    // The statues stay on phones too: they are what the front is known for.
+    paint(solid, WHITE, SURF.stone);
+    solid.box(x, z, bottom, bottom + 0.95, 0.85, 0.85, f.angle);
+    poet(solid, x, bottom + 0.95, z, low);
   }
 }
 

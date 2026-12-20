@@ -1,4 +1,4 @@
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial, ShaderMaterial, type Color } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshStandardMaterial, ShaderMaterial, type Color } from 'three';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import type { V2, V3 } from './meshBuilder';
 
@@ -107,7 +107,8 @@ export class FxBuilder {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(this.pos, 3));
     g.setAttribute('fx', new Float32BufferAttribute(this.fx, 4));
-    g.setAttribute('tint', new Float32BufferAttribute(this.tint, 4));
+    // Night tint and opacity in bytes.
+    g.setAttribute('tint', new BufferAttribute(Uint8Array.from(this.tint, (v) => Math.round(Math.min(Math.max(v, 0), 1) * 255)), 4, true));
     g.computeBoundingSphere();
     return g;
   }

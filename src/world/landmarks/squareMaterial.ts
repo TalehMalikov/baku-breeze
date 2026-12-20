@@ -1,4 +1,4 @@
-import { Color, MeshStandardMaterial } from 'three';
+import { BufferAttribute, Color, MeshStandardMaterial, type BufferGeometry } from 'three';
 import { addFloodlight, addSkyReflection, cityLightUniforms, patchMaterial } from '../../render/patches';
 import type { MeshBuilder } from './meshBuilder';
 import { waterUniforms } from './waterFx';
@@ -39,6 +39,32 @@ export const SURF = {
 } as const;
 export type SurfKind = (typeof SURF)[keyof typeof SURF];
 
+/**
+ * Packs a built geometry's attributes for the GPU: the tag in bytes (color, and
+ * the kind times 16) and normals in signed bytes, which takes a vertex from 52
+ * bytes to 31.
+ */
+export function compact(g: BufferGeometry): BufferGeometry {
+  const tag = g.getAttribute('tag');
+  if (tag) {
+    const t = new Uint8Array(tag.count * 4);
+    for (let i = 0; i < tag.count; i++) {
+      t[i * 4] = Math.round(Math.min(Math.max(tag.getX(i), 0), 1) * 255);
+      t[i * 4 + 1] = Math.round(Math.min(Math.max(tag.getY(i), 0), 1) * 255);
+      t[i * 4 + 2] = Math.round(Math.min(Math.max(tag.getZ(i), 0), 1) * 255);
+      t[i * 4 + 3] = tag.getW(i) * 16;
+    }
+    g.setAttribute('tag', new BufferAttribute(t, 4, true));
+  }
+  const n = g.getAttribute('normal');
+  if (n) {
+    const a = new Int8Array(n.count * 3);
+    for (let i = 0; i < n.count * 3; i++) a[i] = Math.round(Math.min(Math.max((n.array as Float32Array)[i], -1), 1) * 127);
+    g.setAttribute('normal', new BufferAttribute(a, 3, true));
+  }
+  return g;
+}
+
 const tmp = new Color();
 /** Sets what the vertices that follow are made of (color as sRGB hex). */
 export function paint(mb: MeshBuilder, hex: number | string, kind: SurfKind, floodlit = kind <= SURF.chrome || kind === SURF.tile || kind === SURF.mosaic): void {
@@ -67,7 +93,7 @@ float sqNoise( vec2 p ) {
 `;
 
 const COLOR = /* glsl */ `
-float sqK = floor( vTag.w + 0.5 );
+float sqK = floor( vTag.w * 255.0 / 16.0 + 0.5 );
 vec3 sqC = vTag.rgb;
 float sqRough = 0.8;
 float sqMetal = 0.0;

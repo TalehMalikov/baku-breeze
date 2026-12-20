@@ -301,11 +301,13 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 		bbMetal = mix( 0.25, 0.0, frame );
 		// After dark: about half the rooms lit, warm or cool; every shop bright.
 		if ( bbKind == ${BK.glass}.0 ) {
-			float lit = step( 0.48, r2 ) * ( 0.45 + 0.55 * r1 );
-			vec3 shade = mix( vec3( 1.0, 0.66, 0.36 ), vec3( 0.78, 0.86, 1.0 ), step( 0.85, r1 ) );
-			bbGlow = shade * ( 1.0 - frame ) * ( lit * ( 0.55 + 0.5 * curtain ) + 0.015 );
+			float lit = step( 0.6, r2 ) * ( 0.45 + 0.55 * r1 );
+			// About as bright as the city's windows (facades/material.ts), warm lamps, a few cool screens.
+			vec3 shade = mix( vec3( 1.0, 0.6, 0.3 ), vec3( 0.7, 0.8, 1.0 ), step( 0.88, r1 ) );
+			bbGlow = shade * ( 1.0 - frame ) * ( lit * ( 0.17 + 0.07 * curtain ) + 0.006 );
 		} else {
-			bbGlow = vec3( 1.0, 0.86, 0.66 ) * ( 1.0 - frame ) * ( 1.1 + 0.6 * room.r * 3.0 );
+			// A shop's light, its back wall and goods showing through rather than a white panel.
+			bbGlow = ( vec3( 1.0, 0.75, 0.5 ) * 0.16 + room * vec3( 1.0, 0.85, 0.65 ) * 0.9 ) * ( 1.0 - frame );
 		}
 	} else if ( bbKind == ${BK.dark}.0 ) {
 		diffuseColor.rgb = vec3( 0.025, 0.024, 0.023 );

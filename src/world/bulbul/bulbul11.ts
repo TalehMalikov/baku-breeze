@@ -9,7 +9,7 @@ import { storeys, win } from './styles';
 /**
  * Bülbül Avenue 11, on the corner of Zərifə Əliyeva Street (OSM way
  * 249200550; photo: Commons "Yaşayış binası, Bülbül prospekti, 11"): four
- * storeys over a tall ground floor of shops under red awnings, butter-yellow
+ * storeys over a tall ground floor of shops under red signs, butter-yellow
  * render with white ornament, window surrounds under small pediments and
  * hoods, single iron balconies all along and wide ones stacked on the corner,
  * a deep cornice. DriveAtBaku's map leaves its outline empty.
@@ -41,8 +41,7 @@ export function buildBulbul11(b: Builders, terrain: Terrain): void {
     ground: {
       h: 4.6,
       kind: 'shops',
-      signs: [signIndex('ASSORTİ'), signIndex('MARKET'), signIndex('ASSORTİ'), signIndex('APTEK'), signIndex('ASSORTİ'), signIndex('ŞİRNİYYAT')],
-      awnings: true,
+      signs: [signIndex('ASSORTİ'), signIndex('ASSORTİ'), signIndex('MARKET'), signIndex('ASSORTİ'), signIndex('APTEK'), signIndex('ASSORTİ'), signIndex('ŞİRNİYYAT')],
       rustic: true,
     },
     storeys: storeys(4, 3.6, (k) => ({

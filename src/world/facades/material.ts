@@ -65,9 +65,11 @@ const recesses = FACADE_STYLES.map((s) => STYLE_SPECS[s].recess.toFixed(2)).join
 /**
  * The facade material. Each wall vertex carries:
  *   facade  = (u in bays from the wall run's right end, meters above the ground
- *              (negative on roofs), seed of the wall run, style + 8 * iron + 16 * bays,
- *              where iron marks limestone buildings with wrought-iron balconies and
- *              style 6 is the iron railing itself, standing out of the wall)
+ *              (negative on roofs), seed of the wall run, style + 8 * iron + 16 * bays
+ *              (up to 255) + 4096 * scheme, where iron marks limestone buildings with
+ *              wrought-iron balconies, style 6 is the iron railing itself, standing out
+ *              of the wall, and scheme is a modern or glass building's look, the same on
+ *              all its walls: buildings.ts towerScheme)
  *   facade2 = (ground-floor height, storey height, where the top band starts, wall top)
  *   tint    = the building's wall (or roof) color, linear
  * The fragment shader works out which tile (ground floor, storey, top band) and
@@ -149,13 +151,38 @@ float iHash( float seed, float a, float b ) {
 	h ^= h >> 15u;
 	return float( h >> 8u ) / 16777216.0;
 }
+// A modern facade's upper-storey tile, exactly as buildings.ts's modernKind picks it (so the 3D
+// glazed balconies and bay windows land on their tiles): stacks of glazed balconies (1), bay
+// windows (14) or arched loggias (16) in symmetric columns by the building's pattern, and windows
+// alone (0), in pairs (2) or French (15) between them.
+float modernUpper( float seed, float fl, float col, float bays, float scheme ) {
+	float pattern = mod( scheme, 4.0 );
+	float m = min( col, bays - 1.0 - col );
+	float pc = iHash( seed, m, 2.0 );
+	float pw = iHash( seed, m, 13.0 );
+	float k = -1.0;
+	if ( bays > 2.5 ) {
+		if ( pattern < 0.5 ) {
+			if ( pc < 0.42 ) k = 1.0;
+		} else if ( pattern < 1.5 ) {
+			if ( m > 0.5 && pc < 0.36 ) k = fl > 0.5 ? 14.0 : 0.0;
+			else if ( m < 0.5 && pc < 0.55 ) k = 1.0;
+		} else if ( pattern < 2.5 ) {
+			if ( pc < 0.45 ) k = 16.0;
+		}
+	}
+	if ( k < 0.0 ) k = pattern > 2.5 ? ( pw < 0.6 ? 0.0 : 2.0 ) : pw < 0.4 ? 0.0 : pw < 0.78 ? 2.0 : 15.0;
+	#ifndef FACADE_EXTRA
+	if ( k > 13.5 ) k = k > 14.5 && k < 15.5 ? 0.0 : 1.0;
+	#endif
+	return k;
+}
 // Which upper-storey tile: 0-2 are variants, 6 is a blank wall.
-float facadeUpper( float style, float seed, float fl, float col, float bays, float iron ) {
+float facadeUpper( float style, float seed, float fl, float col, float bays, float iron, float scheme ) {
 	float mirrored = min( col, bays - 1.0 - col ); // facades are symmetric
 	float perFloor = fHash( vec3( seed * 91.0, fl, 1.0 ) );
 	float perColumn = iHash( seed, mirrored, 2.0 );
 	float perWindow = iHash( seed, fl * 256.0 + col, 3.0 );
-	float perWall = fHash( vec3( seed * 11.0, 4.0, 3.0 ) );
 	if ( style < 0.5 ) { // Old City: sparse windows, an occasional shah-nishin
 		if ( perWindow < 0.3 ) return 6.0;
 		if ( perColumn < 0.16 && fl < 1.5 ) return 2.0;
@@ -174,8 +201,8 @@ float facadeUpper( float style, float seed, float fl, float col, float bays, flo
 		if ( perColumn < 0.4 ) return 0.0;
 		return perWindow < 0.62 ? 1.0 : 2.0;
 	}
-	if ( style < 3.5 ) return perWall < 0.6 ? 0.0 : perWall < 0.85 ? 1.0 : 2.0;
-	return perWall < 0.4 ? 0.0 : perWall < 0.75 ? 1.0 : 2.0;
+	if ( style < 3.5 ) return min( mod( scheme, 4.0 ), 2.0 ); // glass: one curtain wall per tower
+	return modernUpper( seed, fl, col, bays, scheme );
 }
 // Smooth value noise, for stains and streaks.
 float fNoise( vec2 p ) {
@@ -205,7 +232,8 @@ float facadeGround( float style, float seed, float col ) {
 float fStyleCode = floor( vFacade.w + 0.5 );
 float fStyle = mod( fStyleCode, 8.0 );
 float fIron = mod( floor( fStyleCode / 8.0 ), 2.0 );
-float fBays = floor( fStyleCode / 16.0 );
+float fBays = mod( floor( fStyleCode / 16.0 ), 256.0 );
+float fScheme = floor( fStyleCode / 4096.0 ); // a modern or glass building's look (buildings.ts towerScheme)
 float fRail = fStyle > 5.5 ? 1.0 : 0.0; // a limestone balcony's wrought-iron railing
 if ( fRail > 0.5 ) fStyle = 1.0;
 vec2 fdU = vec2( dFdx( vFacade.x ), dFdy( vFacade.x ) );
@@ -252,7 +280,7 @@ if ( fRoof > 0.5 ) {
 		float f = ( v - vFacade2.x ) / fZone;
 		fFloor = floor( f );
 		lv = fract( f );
-		fLayer = facadeUpper( fStyle, vFacade.z, fFloor, fCol, fBays, fIron );
+		fLayer = facadeUpper( fStyle, vFacade.z, fFloor, fCol, fBays, fIron, fScheme );
 		#ifdef FACADE_EXTRA
 		if ( fRail > 0.5 ) fLayer = 9.0;
 		#endif
@@ -268,6 +296,17 @@ float fKind = fLayer;
 fLayer = fKind < 7.5 ? fLayer + fStyle * ${LAYERS_PER_STYLE.toFixed(1)} : fLayer + ${(FACADE_STYLES.length * LAYERS_PER_STYLE - 8).toFixed(1)};
 vec4 fAlb = textureGrad( facadeMap, vec3( fUV, fLayer ), fGx, fGy );
 vec4 fDet = textureGrad( facadeDetail, vec3( fUV, fLayer ), fGx, fGy );
+// A modern building's accent: its stacks (glazed balconies, bay windows, arched loggias) clad in
+// terracotta, graphite or white, and with graphite its podium too, as Baku's new-builds are.
+vec3 fTint = vTint;
+float fBld = fHash( vTint * 271.0 + 1.3 ); // one random number per building, the same on all its walls
+if ( fStyle > 3.5 && fRoof < 0.5 ) {
+	float accent = mod( floor( fScheme / 4.0 ), 4.0 );
+	bool stackTile = fFloor >= 0.0 && ( abs( fKind - 1.0 ) < 0.5 || abs( fKind - 14.0 ) < 0.5 || abs( fKind - 16.0 ) < 0.5 );
+	if ( accent > 0.5 && accent < 1.5 && stackTile ) fTint = mix( vec3( 0.3, 0.11, 0.07 ), vec3( 0.42, 0.18, 0.12 ), fBld );
+	else if ( accent > 1.5 && accent < 2.5 && ( stackTile || fFloor == -1.0 ) ) fTint = vec3( 0.07, 0.075, 0.083 ) * ( 0.85 + 0.35 * fBld );
+	else if ( accent > 2.5 && stackTile ) fTint = mix( vTint, vec3( 0.86, 0.85, 0.82 ), 0.7 );
+}
 // The railing is cut out of its tile where there's no iron (the tile's "empty" takes the wall's
 // tint); far off, where bars blend into the background, a screen-space dither keeps its share.
 #ifdef FACADE_RAIL
@@ -299,7 +338,7 @@ float fRecessLit = 1.0;
 		else {
 			// The reveal: the wall's own stone, turned away from the sky.
 			fReveal = 1.0;
-			fAlb = vec4( mix( back.rgb, vec3( 0.85 ), 0.5 ) * vTint * 0.62, 0.0 );
+			fAlb = vec4( mix( back.rgb, vec3( 0.85 ), 0.5 ) * fTint * 0.62, 0.0 );
 		}
 		#if NUM_DIR_LIGHTS > 0
 		vec3 L = directionalLights[ 0 ].direction;
@@ -314,7 +353,7 @@ float fRecessLit = 1.0;
 }
 float fGlass = fAlb.a * ( 1.0 - fRoof );
 float fWin = fHash( vec3( fCol, fFloor, vFacade.z * 97.0 ) );
-vec3 fColor = fAlb.rgb * mix( vec3( 1.0 ), vTint, fDet.b );
+vec3 fColor = fAlb.rgb * mix( vec3( 1.0 ), fTint, fDet.b );
 float fCurtainWall = fStyle > 2.5 && fStyle < 3.5 ? 1.0 : 0.0;
 vec3 fGlassTint = vec3( 0.2, 0.24, 0.28 );
 // Every flat in Baku has replaced its own windows: on one facade the frames come in white PVC,
@@ -348,6 +387,13 @@ if ( fRoof < 0.5 && fFloor >= 0.0 && fStyle < 2.5 ) {
 		}
 	}
 }
+// A new-build's windows came with it: one frame color on all of them (dark aluminum or white
+// PVC) and one tint of glass, picked per building.
+if ( fStyle > 3.5 && fRoof < 0.5 ) {
+	float bare = step( fDet.b, 0.1 ) * step( fAlb.a, 0.5 );
+	if ( fFloor >= 0.0 && bare > 0.5 && abs( fDet.a - 0.5 ) < 0.04 ) fColor = mod( floor( fScheme / 16.0 ), 2.0 ) > 0.5 ? vec3( 0.78, 0.77, 0.74 ) : vec3( 0.05, 0.052, 0.056 );
+	fGlassTint = fBld < 0.35 ? vec3( 0.16, 0.18, 0.21 ) : fBld < 0.6 ? vec3( 0.17, 0.175, 0.18 ) : fBld < 0.85 ? vec3( 0.12, 0.125, 0.13 ) : vec3( 0.2, 0.18, 0.16 );
+}
 // Window glass reflects the sky: a light, partly metallic surface stands in for glass's strong
 // reflection at a glance. Each pane is tilted a hair differently, so reflections vary.
 if ( fCurtainWall < 0.5 ) fColor = mix( fColor, fGlassTint * ( 0.85 + 0.3 * fract( fWin * 3.7 ) ), fGlass );
@@ -356,6 +402,21 @@ float fOpen = fract( fWin * 5.1 ) * 0.22;
 float fCurtain = fGlass * ( 1.0 - fCurtainWall ) * step( 0.5, fWin ) * ( fFloor >= 0.0 ? 1.0 : 0.0 ) * step( fOpen, abs( fUV.x - 0.5 ) );
 vec3 fCloth = mix( vec3( 0.5, 0.42, 0.32 ), vec3( 0.8, 0.77, 0.7 ), fract( fWin * 7.3 ) ) * ( 0.82 + 0.18 * sin( fUV.x * 90.0 ) );
 fColor = mix( fColor, fCloth, fCurtain * 0.75 );
+// Belt courses on modern buildings: a pale band at the slab line every few storeys, across the
+// whole facade, over a shadow line (filtered, so far off it fades to its average, not shimmering).
+if ( fStyle > 3.5 && fFloor >= 0.0 && fRoof < 0.5 ) {
+	float belts = mod( floor( fScheme / 64.0 ), 4.0 );
+	float every = belts < 0.5 ? 0.0 : belts < 1.5 ? 4.0 : belts < 2.5 ? 5.0 : 7.0;
+	if ( every > 0.0 && mod( fFloor + 1.0, every ) < 0.5 && vFacade2.x + ( fFloor + 1.0 ) * vFacade2.y < vFacade2.z - 0.5 * vFacade2.y ) {
+		float y = ( 1.0 - fUV.y ) * fZone; // meters below the storey's top
+		float w = max( max( abs( fdV.x ), abs( fdV.y ) ), 1e-4 ); // meters per pixel up the wall
+		float band = clamp( ( 0.28 - y ) / w + 0.5, 0.0, 1.0 );
+		float shadow = clamp( ( 0.36 - y ) / w + 0.5, 0.0, 1.0 ) - band;
+		vec3 beltColor = mod( floor( fScheme / 4.0 ), 4.0 ) > 2.5 ? vec3( 0.8, 0.79, 0.76 ) : vTint * 0.98;
+		fColor = mix( fColor, beltColor, band );
+		fColor *= 1.0 - 0.3 * shadow;
+	}
+}
 // Weathering, so walls aren't one clean flat color: soot and rain streaks run down from the top
 // of the wall, the foot of it is splashed darker, stains spread in broad patches, and each
 // building (told apart by its color) has aged differently. Glass is wiped clean more often.
@@ -410,7 +471,7 @@ roughnessFactor = fPitched > 0.5 ? fMetalRough : fReveal > 0.5 ? 0.88 : mix( fDe
       .replace(
         '#include <metalnessmap_fragment>',
         /* glsl */ `#include <metalnessmap_fragment>
-metalnessFactor = fPitched > 0.5 ? fMetal : fGlass * ( 1.0 - fCurtain ) * ( fCurtainWall > 0.5 ? 0.55 : 0.5 );`,
+metalnessFactor = fPitched > 0.5 ? fMetal : fCurtainWall > 0.5 ? max( fGlass, 1.0 - smoothstep( 0.16, 0.3, fDet.a ) ) * ( 1.0 - fRoof ) * 0.55 : fGlass * ( 1.0 - fCurtain ) * 0.5;`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -423,6 +484,12 @@ if ( fPitched > 0.5 ) {
 	normal = normalize( normal + fTu * fRibTilt );
 } else {
 	vec2 nxy = fDet.rg * 2.0 - 1.0;
+	// Curtain walls: each pane (vision glass and spandrel apart) is tilted a hair off true, so the
+	// sky and the city they mirror break up pane by pane instead of sliding over one flat sheet.
+	if ( fCurtainWall > 0.5 && fRoof < 0.5 && fDet.a < 0.2 ) {
+		float tilt = fHash( vec3( fCol * 1.31 + fGlass * 0.5, fFloor * 0.71, vFacade.z * 37.0 ) );
+		nxy += ( vec2( tilt, fract( tilt * 7.9 ) ) - 0.5 ) * 0.06;
+	}
 	vec3 tsn = vec3( nxy, sqrt( max( 1.0 - dot( nxy, nxy ), 0.0 ) ) );
 	normal = normalize( normalize( vFT ) * tsn.x + normalize( vFB ) * tsn.y + normal * tsn.z );
 }`,
@@ -507,6 +574,27 @@ if ( cityLights > 0.0 && fRoof < 0.5 ) {
 	// Far away, where windows shrink below a pixel, glow with their average instead of shimmering.
 	vec3 average = vec3( 1.0, 0.74, 0.48 ) * occ * 0.2;
 	totalEmissiveRadiance += mix( warm * lit * 0.38, average, far ) * fGlass * cityLights;
+	// New-build towers after dark: some have the frieze of their crown floodlit, and some trace
+	// their corners and top edge in LED lines (white, cool blue, violet or gold).
+	if ( fStyle > 2.5 && fStyle < 4.5 && vFacade2.w > 28.0 ) {
+		if ( fStyle > 3.5 && fFloor == -2.0 && fBld > 0.45 ) totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.8, 0.58 ) * ( 0.1 + 0.22 * clamp( ( vFacade.y - vFacade2.z ) / fZone, 0.0, 1.0 ) ) * cityLights;
+		if ( mod( floor( fScheme / 32.0 ), 2.0 ) > 0.5 ) {
+			float bayM = FACADE_BAY[ int( fStyle ) ];
+			float wu = max( max( abs( fdU.x ), abs( fdU.y ) ) * bayM, 1e-4 ); // meters per pixel along the wall
+			float wv = max( max( abs( fdV.x ), abs( fdV.y ) ), 1e-4 ); // and up it
+			float edge = min( vFacade.x, fBays - vFacade.x ) * bayM; // meters from the wall's corner
+			// The top line runs under the cornice (or the glass's top edge); lines keep at least
+			// about a pixel's width far off, as a bright strip still reads from across the city. Only
+			// walls three bays wide or more trace their corners, so curved towers keep to the top line.
+			float lineY = fStyle > 3.5 ? vFacade2.z - 0.1 : vFacade2.w - 0.15;
+			float hu = clamp( 0.6 * wu, 0.06, 0.25 );
+			float hv = clamp( 0.6 * wv, 0.06, 0.25 );
+			float led = max( clamp( ( hu - edge ) / wu + 0.5, 0.0, 1.0 ) * step( vFacade2.x, vFacade.y ) * step( 2.5, fBays ), clamp( ( hv - abs( vFacade.y - lineY ) ) / wv + 0.5, 0.0, 1.0 ) );
+			float pick = fract( fBld * 13.7 );
+			vec3 ledColor = pick < 0.4 ? vec3( 0.85, 0.92, 1.0 ) : pick < 0.65 ? vec3( 0.3, 0.55, 1.0 ) : pick < 0.85 ? vec3( 0.65, 0.35, 1.0 ) : vec3( 1.0, 0.68, 0.3 );
+			totalEmissiveRadiance += ledColor * led * 2.0 * cityLights;
+		}
+	}
 	// Baku floodlights its old limestone: in the center most of these buildings glow gold at
 	// night, brightest at the foot of the wall where the lights stand.
 	if ( fStyle > 0.5 && fStyle < 1.5 ) {

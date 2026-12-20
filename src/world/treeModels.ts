@@ -1,8 +1,10 @@
-import { BufferGeometry, Color, Float32BufferAttribute, IcosahedronGeometry, Vector3 } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TreeSpecies } from '../data/propsData';
 import { QUALITY } from '../render/quality';
 import { WOOD_UV, rng, tileUv } from './treeCrowns';
+import { growPalm, type PalmSpec } from './treePalms';
+import { Wood } from './treeWood';
 
 /*
  * The city's tree models, grown in code after photos of the species in Baku's
@@ -32,7 +34,7 @@ export interface TreeModel {
   /** Wood and leaves in one geometry (the wood first, so it's drawn before the cards it hides). */
   near: BufferGeometry;
   mid: BufferGeometry;
-  /** The far blob's fit: crown bottom, crown height and crown radius at scale 1. */
+  /** The far blob's fit: crown bottom, crown height and crown radius at scale 1 (palms: the heart's height, the skirt's length and the crown's reach). */
   fit: [number, number, number];
   /** The color of the crown from afar (linear). */
   leaf: Color;
@@ -173,99 +175,6 @@ class Cards {
   }
 }
 
-/** Builds wood: tapered tubes along polylines and lumpy blobs, vertex colored, with a bark strength per vertex. */
-class Wood {
-  private readonly pos: number[] = [];
-  private readonly nrm: number[] = [];
-  private readonly col: number[] = [];
-  private readonly bark: number[] = [];
-  private readonly idx: number[] = [];
-
-  /** A tube through pts with the given radii; `fissure` is the bark's furrow depth (negative: plane-tree patches). */
-  tube(pts: Vector3[], radii: number[], sides: number, color: (p: Vector3) => Color, fissure: number): void {
-    const n = new Vector3();
-    const b = new Vector3();
-    const t = new Vector3();
-    const q = new Vector3();
-    const d = new Vector3();
-    for (let i = 0; i < pts.length; i++) {
-      t.copy(pts[Math.min(i + 1, pts.length - 1)]).sub(pts[Math.max(i - 1, 0)]);
-      if (t.lengthSq() < 1e-10) t.copy(UP);
-      t.normalize();
-      if (i === 0) {
-        n.set(1, 0, 0);
-        if (Math.abs(t.x) > 0.9) n.set(0, 0, 1);
-      }
-      // Parallel transport: keep the ring's frame from twisting along the tube.
-      n.addScaledVector(t, -n.dot(t));
-      if (n.lengthSq() < 1e-10) n.set(t.y, -t.x, 0);
-      n.normalize();
-      b.crossVectors(t, n);
-      const first = this.pos.length / 3;
-      for (let k = 0; k < sides; k++) {
-        const a = (k / sides) * Math.PI * 2;
-        d.copy(n).multiplyScalar(Math.cos(a)).addScaledVector(b, Math.sin(a));
-        q.copy(pts[i]).addScaledVector(d, radii[i]);
-        this.pos.push(q.x, q.y, q.z);
-        this.nrm.push(d.x, d.y, d.z);
-        const c = color(q);
-        this.col.push(c.r, c.g, c.b);
-        this.bark.push(fissure);
-      }
-      if (i > 0) {
-        const prev = first - sides;
-        for (let k = 0; k < sides; k++) {
-          const k1 = (k + 1) % sides;
-          // Wound counter-clockwise seen from outside, so the outside is the front.
-          this.idx.push(prev + k, first + k1, first + k, prev + k, prev + k1, first + k1);
-        }
-      }
-    }
-  }
-
-  /** A lumpy ellipsoid (a crown's dark core, a pollarded knuckle). */
-  blob(c: Vector3, rx: number, ry: number, rz: number, color: (p: Vector3) => Color, detail: number, seed: number, fissure = 0): void {
-    const g = new IcosahedronGeometry(1, detail);
-    const pos = g.getAttribute('position');
-    const p = new Vector3();
-    const first = this.pos.length / 3;
-    // IcosahedronGeometry is non-indexed: weld its corners so the lumps stay closed.
-    const welded = new Map<string, number>();
-    const remap: number[] = [];
-    for (let i = 0; i < pos.count; i++) {
-      p.fromBufferAttribute(pos, i);
-      const key = `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)}`;
-      let k = welded.get(key);
-      if (k === undefined) {
-        k = welded.size;
-        welded.set(key, k);
-        const bump = 0.84 + 0.32 * Math.abs(Math.sin(p.x * 5.1 + seed) * Math.cos(p.y * 4.3 - p.z * 3.7 + seed * 0.7));
-        const n = p.clone().normalize();
-        p.set(c.x + p.x * rx * bump, c.y + p.y * ry * bump, c.z + p.z * rz * bump);
-        this.pos.push(p.x, p.y, p.z);
-        this.nrm.push(n.x, n.y, n.z);
-        const col = color(p);
-        this.col.push(col.r, col.g, col.b);
-        this.bark.push(fissure);
-      }
-      remap.push(first + k);
-    }
-    this.idx.push(...remap);
-    g.dispose();
-  }
-
-  geometry(): BufferGeometry {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new Float32BufferAttribute(this.nrm, 3));
-    g.setAttribute('color', new Float32BufferAttribute(this.col, 3));
-    g.setAttribute('aBark', new Float32BufferAttribute(this.bark, 1));
-    g.setIndex(this.idx);
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Forms.
 
@@ -316,23 +225,19 @@ interface Column extends Common {
   trunk: { radius: number };
 }
 
-/** Fan palms: a ringed trunk and a round head of fans, with or without the skirt of dead fronds. */
-interface Palm extends Common {
+/** Fan palms: a trunk and a crown of fans on long stalks (see treePalms). */
+interface Palm extends Common, PalmSpec {
   kind: 'palm';
-  height: number;
-  radius: number;
-  fronds: number;
-  length: number;
-  skirt: number;
-  lean: number;
 }
 
 /** Bushes: a mound of leaves on hidden stems. */
 interface Bush extends Common {
   kind: 'bush';
   env: Envelope;
-  /** Cards stand upright (oleander's leafy shoots) rather than at random (clipped boxwood). */
+  /** Cards stand upright (oleander's leafy shoots) rather than lying on the clipped surface (boxwood). */
   upright?: boolean;
+  /** Bare stems fanning up from the ground into the leaves (oleander's), or none (a clipped mound hides them). */
+  stems?: number;
 }
 
 type Form = Broad | Pine | Column | Palm | Bush;
@@ -409,13 +314,13 @@ export const FORMS: Record<TreeSpecies, Form[]> = {
       leaf: '#56732e', bark: '#4f4539', fissure: 1,
     },
     {
-      // Silk tree: a low fork into long limbs holding a wide, flat-topped umbrella.
+      // Silk tree: a low fork into long limbs holding a wide, flat-topped umbrella of level, feathery layers.
       kind: 'broad', name: 'silk tree', weight: [0.25, 0.25],
-      env: { bottom: 3.0, top: 6.9, radius: 4.1, peak: 0.65, p: 3.0, lobes: 0.2 },
-      trunk: { height: 1.8, radius: 0.25, lean: 0.15 },
-      limbs: { count: 4, rise: [0.5, 0.85], reach: 0.86, bow: -0.2, radius: 0.6, kink: 0.6 },
-      branches: { per: 5, reach: 0.95, up: 0.15 },
-      twigs: 3, cards: 230, size: [1.7, 2.4], faceUp: 0.45,
+      env: { bottom: 3.4, top: 6.6, radius: 4.2, peak: 0.74, p: 3.4, lobes: 0.12 },
+      trunk: { height: 1.5, radius: 0.25, lean: 0.12 },
+      limbs: { count: 4, rise: [0.55, 0.9], reach: 0.82, bow: -0.25, radius: 0.55, kink: 0.6 },
+      branches: { per: 5, reach: 0.96, up: 0.04 },
+      twigs: 3, cards: 230, size: [1.7, 2.4], faceUp: 0.7, inner: 0.06,
       leaf: '#5a7530', bark: '#6b6253', fissure: 0.25,
     },
     {
@@ -500,31 +405,42 @@ export const FORMS: Record<TreeSpecies, Form[]> = {
   ],
   palm: [
     {
-      // Washingtonia: a tall trunk with a straw skirt of dead fronds under a round head of fans.
-      kind: 'palm', name: 'fan palm, skirted', weight: [0.5, 0.5],
-      height: 7.2, radius: 0.34, fronds: 32, length: 3.3, skirt: 1.8, lean: 0.25,
-      cards: 0, size: [1, 1], faceUp: 0, leaf: '#4d6331', bark: '#776b5c', fissure: 0.3,
+      // Washingtonia robusta left untrimmed: a slender gray trunk swelling at the foot, a round head of
+      // glossy fans on long toothed stalks, the oldest hanging, over a straw skirt of dead leaves.
+      kind: 'palm', name: 'fan palm, skirted', weight: [0.4, 0.35],
+      height: 7.4, radius: 0.27, flare: 0.55, lean: 0.03, fronds: 40, petiole: 1.2, blade: 0.98, span: 3.7, droop: 0.7,
+      rise: [1.35, -0.3], column: 1.4, skirt: 3.0, pineapple: 0, dead: 6, fan: 0,
+      cards: 0, size: [1, 1], faceUp: 0, leaf: '#4f6a2c', bark: '#7f766a', fissure: 0,
     },
     {
-      // A trimmed fan palm: the skirt cut back to the stalk bases, the head smaller.
-      kind: 'palm', name: 'fan palm, trimmed', weight: [0.5, 0.5],
-      height: 6.0, radius: 0.3, fronds: 26, length: 3.0, skirt: 0.5, lean: 0.4,
-      cards: 0, size: [1, 1], faceUp: 0, leaf: '#4d6331', bark: '#6f6455', fissure: 0.3,
+      // A trimmed Washingtonia: the old leaves cut away, the leaf bases left as a neat diamond "pineapple" under a smaller crown.
+      kind: 'palm', name: 'fan palm, trimmed', weight: [0.35, 0.45],
+      height: 6.3, radius: 0.29, flare: 0.6, lean: 0.05, fronds: 28, petiole: 1.1, blade: 0.94, span: 3.6, droop: 0.6,
+      rise: [1.4, -0.05], column: 1.0, skirt: 0, pineapple: 1.7, dead: 1, fan: 0,
+      cards: 0, size: [1, 1], faceUp: 0, leaf: '#4f6a2c', bark: '#857b6e', fissure: 0,
+    },
+    {
+      // A windmill palm (Trachycarpus): a slim trunk wrapped in brown fibre, a compact head of stiff,
+      // deeply split dark fans, dead leaves hanging under it.
+      kind: 'palm', name: 'windmill palm', weight: [0.25, 0.2],
+      height: 4.4, radius: 0.12, flare: 0.25, lean: 0.07, fronds: 26, petiole: 0.68, blade: 0.56, span: 4.5, droop: 0.35,
+      rise: [1.35, -0.65], column: 0.8, skirt: 0, pineapple: 0, dead: 7, fibre: true, fan: 1,
+      cards: 0, size: [1, 1], faceUp: 0, leaf: '#3f5a2a', bark: '#5e4a36', fissure: 0,
     },
   ],
   shrub: [
     {
-      // Clipped boxwood: a dense, small-leaved dome.
+      // Clipped boxwood: a dense, small-leaved dome, its leaves lying on the clipped surface.
       kind: 'bush', name: 'boxwood, clipped', weight: [0.5, 0.5],
-      env: { bottom: -0.05, top: 1.35, radius: 0.85, peak: 0.4, p: 2.4, lobes: 0.06 },
-      cards: 60, size: [0.5, 0.72], faceUp: 0, core: 0.72, coreShade: 0.5,
+      env: { bottom: -0.05, top: 1.3, radius: 0.9, peak: 0.36, p: 2.6, lobes: 0.03 },
+      cards: 60, size: [0.4, 0.54], faceUp: 0.15, core: 0.88, coreShade: 0.62,
       leaf: '#344d22', bark: '#4a3d30', fissure: 0,
     },
     {
-      // Oleander: a loose, upright bush of leafy shoots.
-      kind: 'bush', name: 'oleander', weight: [0.5, 0.5], upright: true,
-      env: { bottom: 0.05, top: 1.9, radius: 0.95, peak: 0.55, p: 1.8, lobes: 0.22 },
-      cards: 62, size: [0.7, 1.0], faceUp: 0, core: 0.5, coreShade: 0.5,
+      // Oleander: a vase of bare stems from the ground, opening into a loose head of upright leafy shoots.
+      kind: 'bush', name: 'oleander', weight: [0.5, 0.5], upright: true, stems: 9,
+      env: { bottom: 0.35, top: 2.3, radius: 1.05, peak: 0.68, p: 1.7, lobes: 0.26 },
+      cards: 62, size: [0.7, 1.0], faceUp: 0, core: 0.42, coreShade: 0.5,
       leaf: '#3a5426', bark: '#4a3d30', fissure: 0,
     },
   ],
@@ -1017,123 +933,32 @@ function growBush(f: Bush, seed: number): [TreeGeometries, TreeGeometries, Crown
   for (let tries = 0; clusters.length < n && tries < n * 30; tries++) {
     const p = new Vector3((r() * 2 - 1) * env.radius, env.bottom + r() * (env.top - env.bottom), (r() * 2 - 1) * env.radius);
     const d = crown.depth(p);
-    if (d < 0 || d > (f.upright ? 0.45 : 0.28)) continue;
+    // A clipped mound's leaves sit just under its surface, so no card edge sticks out of the dome.
+    if (d < (f.upright ? 0 : 0.14) || d > (f.upright ? 0.45 : 0.32)) continue;
     clusters.push({ p, dir: f.upright ? UP.clone().addScaledVector(rand3(r, j), 0.4).normalize() : rand3(r, new Vector3()), ao: 1 });
+  }
+  // Stems: from a tight clump at the foot, fanning out and up into the leaves.
+  const stems: Limb[] = [];
+  const bark = barkColor(f, seed);
+  for (let s = 0; s < (f.stems ?? 0); s++) {
+    const a = (s / (f.stems ?? 1)) * Math.PI * 2 + r() * 0.6;
+    const o = 0.04 + r() * 0.1;
+    const top = env.bottom + (env.top - env.bottom) * (0.35 + 0.3 * r());
+    const out = env.radius * (0.35 + 0.3 * r());
+    const pts = [0, 0.33, 0.66, 1].map((t) => new Vector3(Math.cos(a) * (o + out * Math.pow(t, 1.3)), -0.1 + (top + 0.1) * t, Math.sin(a) * (o + out * Math.pow(t, 1.3))));
+    stems.push({ pts, radii: [0.03, 0.026, 0.02, 0.012] });
   }
   const wood = (mid: boolean): BufferGeometry => {
     const w = new Wood();
+    for (const s of stems) w.tube(mid ? [s.pts[0], s.pts[3]] : s.pts, mid ? [s.radii[0], s.radii[3]] : s.radii, mid ? 3 : 4, bark, 0);
     core(f, crown, w, mid, seed);
     return w.geometry();
   };
   return [
-    { leaves: clothe(f, crown, clusters, TILE.shrub, r, false, !!f.upright), wood: wood(false) },
-    { leaves: clothe(f, crown, clusters, TILE.shrub, rng(seed + 1), true, !!f.upright), wood: wood(true) },
+    { leaves: clothe(f, crown, clusters, TILE.shrub, r, false, true), wood: wood(false) },
+    { leaves: clothe(f, crown, clusters, TILE.shrub, rng(seed + 1), true, true), wood: wood(true) },
     crown,
   ];
-}
-
-/** A fan palm: its ringed trunk with the skirt of dead fronds, and its head of fans bent along their length. */
-function growPalm(f: Palm, seed: number): [TreeGeometries, TreeGeometries, Crown] {
-  const r = rng(seed);
-  const h = f.height;
-  const lean = (r() - 0.5) * f.lean;
-  const la = r() * Math.PI * 2;
-  const bark = new Color(f.bark);
-  const ring = bark.clone().multiplyScalar(0.8);
-  const straw = new Color('#7d6a4c');
-  const axis = (y: number) => {
-    const t = Math.max(y / h, 0);
-    const o = lean * Math.sin(t * Math.PI * 0.7) * 0.9 * h * 0.12;
-    return new Vector3(Math.cos(la) * o, y, Math.sin(la) * o);
-  };
-  const top = axis(h);
-  const c = new Color();
-  const wood = (mid: boolean): BufferGeometry => {
-    const w = new Wood();
-    const rings = mid ? 6 : 16;
-    const pts: Vector3[] = [];
-    const radii: number[] = [];
-    for (let i = 0; i <= rings; i++) {
-      const y = -0.4 + ((h + 0.4) * i) / rings;
-      pts.push(axis(y));
-      radii.push(f.radius * (1 - 0.18 * (y / h)) * (y < 0.4 ? 1.25 : 1));
-    }
-    w.tube(pts, radii, mid ? 5 : 9, (p) => (Math.round((p.y / (h + 0.4)) * 30) % 2 ? ring : bark).clone().multiplyScalar(0.82 + 0.18 * Math.min(p.y / h, 1)), f.fissure);
-    // The skirt: old fronds hanging down the top of the trunk (or the cut stalk bases of a trimmed palm).
-    const sk = f.skirt;
-    const skPts = [axis(h - sk - 0.1), axis(h - sk * 0.4), axis(h + 0.1)];
-    const flare = sk > 1 ? 2.2 : 1.45;
-    w.tube(skPts, [f.radius * 1.1, f.radius * (flare * 0.8), f.radius * flare], mid ? 6 : 10, (p) => c.copy(straw).multiplyScalar(0.55 + 0.45 * Math.min(Math.max((p.y - h + sk) / sk, 0), 1)), 0.9);
-    return w.geometry();
-  };
-  const leaves = (mid: boolean, rr: () => number): BufferGeometry => {
-    const [u0, v1, su, sv] = tileUv(TILE.palm);
-    const pos: number[] = [];
-    const nrm: number[] = [];
-    const uv: number[] = [];
-    const col: number[] = [];
-    const rnd: number[] = [];
-    const index: number[] = [];
-    const fronds = mid ? Math.round(f.fronds * 0.6) : f.fronds;
-    const dir = new Vector3();
-    const side = new Vector3();
-    const p = new Vector3();
-    const nn = new Vector3();
-    const across = new Vector3();
-    const v = new Vector3();
-    for (let k = 0; k < fronds; k++) {
-      const az = k * 2.39996 + rr() * 0.3;
-      const t = k / fronds;
-      // Young fronds up, old ones out and drooping: a round head.
-      const elevation = 1.1 - t * 1.9 + (rr() - 0.5) * 0.25;
-      const len = f.length * (0.85 + rr() * 0.25) * (mid ? 1.08 : 1);
-      dir.set(Math.cos(az) * Math.cos(elevation), Math.sin(elevation), Math.sin(az) * Math.cos(elevation));
-      side.set(-Math.sin(az), 0, Math.cos(az));
-      const width = len * (mid ? 0.95 : 0.82);
-      const sag = 0.35 * len * (0.4 + t);
-      const shade = 0.64 + 0.24 * (1 - t) + (rr() - 0.5) * 0.08;
-      // The oldest, lowest fronds yellowing toward the skirt.
-      const old = Math.max(t - 0.78, 0) / 0.22;
-      const tint: [number, number, number] = [shade * (1 + 0.45 * old), shade * (1 + 0.12 * old), shade * (1 - 0.35 * old)];
-      const rows = mid ? 2 : 3;
-      // Each fan twice, crossed (flat and on edge), so it has body from every side.
-      across.crossVectors(side, dir).normalize();
-      for (const wing of [side, across]) {
-        const base = pos.length / 3;
-        for (let s = 0; s <= rows; s++) {
-          const q = s / rows;
-          p.copy(top).addScaledVector(dir, len * q);
-          p.y -= sag * q * q;
-          for (const cx of [-1, 1]) {
-            v.copy(p).addScaledVector(wing, (cx * width) / 2);
-            pos.push(v.x, v.y, v.z);
-            // Out of the head and up.
-            nn.copy(v).sub(top).normalize().add(UP).normalize();
-            nrm.push(nn.x, nn.y, nn.z);
-            uv.push(u0 + ((cx + 1) / 2) * su, v1 - sv + q * sv);
-            col.push(tint[0], tint[1], tint[2] * (0.96 + rr() * 0.08));
-            rnd.push(-1);
-          }
-          if (s) {
-            const a = base + (s - 1) * 2;
-            index.push(a, a + 1, a + 3, a, a + 3, a + 2);
-          }
-        }
-      }
-    }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new Float32BufferAttribute(uv, 2));
-    g.setAttribute('color', new Float32BufferAttribute(col, 3));
-    // Palms keep every frond (a negative number is never thinned).
-    g.setAttribute('aCard', new Float32BufferAttribute(rnd.map(() => -1), 1));
-    g.setIndex(index);
-    g.computeBoundingSphere();
-    return g;
-  };
-  const crown = new Crown({ bottom: h - 1.2, top: h + 1.6, radius: f.length * 0.95, peak: 0.5, p: 2, lobes: 0 }, r);
-  return [{ leaves: leaves(false, r), wood: wood(false) }, { leaves: leaves(true, rng(seed + 1)), wood: wood(true) }, crown];
 }
 
 /** How many of a species' forms phones keep (fewer draw calls): two of the common street and park trees, one of the rest. */
@@ -1152,14 +977,17 @@ export function treeModels(species: readonly TreeSpecies[]): TreeModel[][] {
   models = species.map((sp, si) =>
     formsOf(sp).map((form, fi) => {
       const seed = 1000 + si * 97 + fi * 13;
+      if (form.kind === 'palm') {
+        const palm = growPalm(form, seed, TILE[sp]);
+        return { species: sp, name: form.name, near: oneGeometry(palm.near), mid: oneGeometry(palm.mid), fit: palm.fit, leaf: new Color(form.leaf) };
+      }
       const [near, mid, crown] =
         form.kind === 'broad' ? growBroad(form, seed, TILE[sp])
         : form.kind === 'pine' ? growPine(form, seed)
         : form.kind === 'column' ? growColumn(form, seed)
-        : form.kind === 'bush' ? growBush(form, seed)
-        : growPalm(form, seed);
+        : growBush(form, seed);
       const env = crown.env;
-      const fit: [number, number, number] = form.kind === 'palm' ? [form.height - 0.6, 2.2, form.length * 0.9] : [env.bottom, env.top - env.bottom, env.radius * (0.86 + env.lobes * 0.2)];
+      const fit: [number, number, number] = [env.bottom, env.top - env.bottom, env.radius * (0.86 + env.lobes * 0.2)];
       return { species: sp, name: form.name, near: oneGeometry(near), mid: oneGeometry(mid), fit, leaf: new Color(form.leaf) };
     }),
   );

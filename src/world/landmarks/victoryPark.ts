@@ -35,6 +35,7 @@ const PARAPET = 1.1;
 const FASCIA = 3.2;
 const GLASS_SET = 3; // how far the glass stands back from the fascia's face
 const BOLLARDS = 28; // low lamps round the walkway
+const OUTER_TOP = 8.5; // the outer ring's walkway at its west ends, by the arch
 /** The museum's name board in the roof texture (u0, v0, width, height), in its bottom-right corner. */
 const SIGN_UV = [0.865, 0.04, 0.13, 0.022] as const;
 
@@ -457,6 +458,44 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
       if (k % 6 === 0 && clear(oa) > 2.4) columns.push(tm);
     }
   }
+  // The outer ring (photos 1, 4 and 6): a white walkway a few meters out from the museum,
+  // rising from the lawns on its east side round both flanks to meet the arch on the west
+  // at about the roof's height, its smooth outer face swelling into a tall white wall there.
+  {
+    const [r0, r1] = [rOut + 3.6, rOut + 7.6];
+    const START = (50 * Math.PI) / 180; // from the east
+    const END = (154 * Math.PI) / 180; // stops short of the arch and the entrance ramp
+    const deckAt = (t: number) => OUTER_TOP * Math.pow((Math.abs(t) - START) / (END - START), 1.3);
+    const segs = QUALITY.low ? 24 : 56;
+    band.floodlit = true;
+    for (const side of [1, -1]) {
+      for (let k = 0; k < segs; k++) {
+        const [ta, tb] = [side * (START + ((END - START) * k) / segs), side * (START + ((END - START) * (k + 1)) / segs)];
+        const at = (t: number, rad: number): V2 => [Math.cos(t) * rad, Math.sin(t) * rad];
+        const [ia, ib, oa, ob] = [at(ta, r0), at(tb, r0), at(ta, r1), at(tb, r1)];
+        const [ya, yb] = [deckAt(ta), deckAt(tb)];
+        const gr = (p: V2) => groundAt(p[0], p[1]) - 0.3;
+        const tm = (ta + tb) / 2;
+        const out = f.dir(Math.cos(tm), Math.sin(tm));
+        const inn = f.dir(-Math.cos(tm), -Math.sin(tm));
+        const P = (p: V2, y: number) => f.at(p[0], p[1], y);
+        // Deck, outer face up to the parapet's top, inner face, and (desktop) the parapet's top and inner side.
+        band.face([P(ia, ya), P(ib, yb), P(ob, yb), P(oa, ya)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+        band.face([P(oa, gr(oa)), P(ob, gr(ob)), P(ob, yb + PARAPET), P(oa, ya + PARAPET)], out, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+        band.face([P(ia, gr(ia)), P(ib, gr(ib)), P(ib, yb + 0.05), P(ia, ya + 0.05)], inn, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+        if (!QUALITY.low) {
+          const [pa, pb] = [at(ta, r1 - 0.3), at(tb, r1 - 0.3)];
+          band.face([P(pa, ya + PARAPET), P(pb, yb + PARAPET), P(ob, yb + PARAPET), P(oa, ya + PARAPET)], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+          band.face([P(pa, ya), P(pb, yb), P(pb, yb + PARAPET), P(pa, ya + PARAPET)], inn, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+        }
+      }
+      // The tall end by the arch.
+      const t = side * END;
+      const [i, o] = [[Math.cos(t) * r0, Math.sin(t) * r0] as V2, [Math.cos(t) * r1, Math.sin(t) * r1] as V2];
+      const y = deckAt(t) + PARAPET;
+      band.face([f.at(i[0], i[1], groundAt(i[0], i[1]) - 0.3), f.at(o[0], o[1], groundAt(o[0], o[1]) - 0.3), f.at(o[0], o[1], y), f.at(i[0], i[1], y)], f.dir(-Math.sin(t) * side, Math.cos(t) * side), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    }
+  }
   // Slim columns under the fascia where the museum's entrance front is tall.
   band.floodlit = true;
   for (const t of columns) {
@@ -631,7 +670,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
 
   // Lights: a line along the fascia's lower edge where the museum's front is glazed, and
   // low lamps along the walkway round the lawn.
-  for (let k = 0; k < ribs; k += QUALITY.low ? 4 : 2) {
+  for (let k = 0; k < ribs; k += QUALITY.low ? 6 : 2) {
     const t = (k / ribs) * Math.PI * 2;
     const [u, v] = [Math.cos(t) * (rOut - 0.25), Math.sin(t) * (rOut - 0.25)];
     if (bottomAt(u, v) - groundAt(u, v) > 0.6) {

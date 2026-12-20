@@ -1,4 +1,6 @@
 import { CanvasTexture, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type BufferGeometry } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { QUALITY } from '../../render/quality';
 import { DRAPE_LIFT } from '../surfaces';
 import type { Terrain } from '../terrain';
 import { CYCLE, PIER, PONTOON } from './route';
@@ -250,7 +252,7 @@ export function createLanding(terrain: Terrain, shipMaterial: MeshStandardMateri
 
   const mesh = new Mesh(b.build(), shipMaterial);
   mesh.name = 'boat-landing';
-  mesh.castShadow = true;
+  mesh.castShadow = !QUALITY.low; // phones: not worth a shadow pass
   mesh.receiveShadow = true;
   group.add(mesh);
 
@@ -264,15 +266,19 @@ export function createLanding(terrain: Terrain, shipMaterial: MeshStandardMateri
   board.position.set(bp[0], bp[1], bp[2]);
   board.rotation.y = BOARD.yaw + Math.PI;
   board.translateZ(0.004);
-  board.name = 'boat-price-board';
   const fascia = new PlaneGeometry(kw * 2 - 0.1, 0.36);
   setUv(fascia, 0, 1, 1 - 780 / 1024, 1 - 980 / 1024);
   const sign = new Mesh(fascia, signs);
   const sp = K(0, ky + 2.4, -kd + 0.225);
   sign.position.set(sp[0], sp[1], sp[2]);
   sign.rotation.y = KIOSK.yaw + Math.PI;
-  sign.name = 'boat-kiosk-sign';
-  group.add(board, sign);
+  // One mesh for both (one draw).
+  board.updateMatrix();
+  sign.updateMatrix();
+  const faces = mergeGeometries([boardFace.applyMatrix4(board.matrix), fascia.applyMatrix4(sign.matrix)])!;
+  const signMesh = new Mesh(faces, signs);
+  signMesh.name = 'boat-signs';
+  group.add(signMesh);
 
   // The gangway: 1 m wide, 2.7 m long aluminium ramp with handrails, built along local -X from its hinge.
   const g = new ShipBuilder();
@@ -289,7 +295,7 @@ export function createLanding(terrain: Terrain, shipMaterial: MeshStandardMateri
   }
   const gangway = new Mesh(g.build() as BufferGeometry, shipMaterial);
   gangway.name = 'boat-gangway';
-  gangway.castShadow = true;
+  gangway.castShadow = !QUALITY.low;
   gangway.receiveShadow = true;
   // Hinged on the pontoon's middle, so it climbs gently across the gap to the gate.
   const hinge = P(0, deckY, 24.75 - 20.5);

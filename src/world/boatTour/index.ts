@@ -15,7 +15,7 @@ import { Wake } from './wake';
 
 export type TourPhase = 'reverse' | 'pivot' | 'sail' | 'docked';
 
-const NEAR = QUALITY.low ? 140 : 380; // m: closer than this the boat is drawn with its rails, seats and fittings
+const NEAR = QUALITY.low ? 60 : 380; // m: closer than this the boat is drawn with its rails, seats and fittings
 const STOWED = -1.32; // the gangway's angle when raised (radians; 0 is level, toward the boat)
 const GANGWAY = 2.75; // its length as built (m)
 
@@ -84,6 +84,8 @@ export class BoatTour {
       m.castShadow = true;
       m.receiveShadow = true;
     }
+    // Phones: the detailed boat casts no shadow of its own (the plain one still does, from afar).
+    if (QUALITY.low) this.near.castShadow = false;
     this.near.name = 'mirvari-near';
     this.far.name = 'mirvari-far';
     this.ship.add(this.near, this.far);

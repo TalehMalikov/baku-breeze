@@ -82,12 +82,19 @@ function mixHex(a: number, b: number, t: number): number {
   return out;
 }
 
-/** Everyone's looks, kept per person and copied into whichever crowd draws them. */
-class Looks {
-  readonly colA = new Float32Array(TOTAL * 4); // top, bottom, hair, accent
-  readonly colB = new Float32Array(TOTAL * 4); // shoes, skin, bag, legwear
-  readonly body = new Float32Array(TOTAL * 4); // wear mask, style, girth, child
-  readonly scale = new Float32Array(TOTAL);
+/** Everyone's looks, kept per person and copied into whichever crowd draws them (also the boat tour's people). */
+export class Looks {
+  readonly colA: Float32Array; // top, bottom, hair, accent
+  readonly colB: Float32Array; // shoes, skin, bag, legwear
+  readonly body: Float32Array; // wear mask, style, girth, child
+  readonly scale: Float32Array;
+
+  constructor(size = TOTAL) {
+    this.colA = new Float32Array(size * 4);
+    this.colB = new Float32Array(size * 4);
+    this.body = new Float32Array(size * 4);
+    this.scale = new Float32Array(size);
+  }
 
   /** Dresses person i for a December day in Baku and returns their wear mask. */
   dress(i: number, r: () => number, who: Who, extra = 0): number {
@@ -194,7 +201,7 @@ class Looks {
 }
 
 /** One level of detail: an instanced mesh plus the per-person data its shader reads. */
-class Crowd {
+export class Crowd {
   readonly mesh: InstancedMesh;
   private readonly matrices: InstanceRing;
   private readonly rings: Record<'iColA' | 'iColB' | 'iAnim' | 'iBody', InstanceRing>;

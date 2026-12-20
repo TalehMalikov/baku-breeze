@@ -18,6 +18,12 @@ const FLY_ALTITUDE = { start: 20, per: 65, max: 10 };
 const WALK = { speed: 4, run: 8, eyeHeight: 1.7, radius: 0.35, gravity: 22, jump: 6, response: 10, stride: 1.5, stepDown: 0.6 };
 const FLAT: Ground = { heightAt: () => 0 };
 
+/** Something carrying the player (the boat trip): while set, it places them each frame and the move keys walk them about on it. */
+export interface Ride {
+  /** Moves the player this frame (f, r: the move keys, -1 to 1); false once the ride is over. */
+  carry(dt: number, f: number, r: number, player: Player): boolean;
+}
+
 /** Chase camera per vehicle: distance behind, pivot height, default pitch (down is negative). */
 const CHASE = {
   car: { distance: 7.5, height: 1.6, pitch: -0.2, eye: new Vector3(-0.37, 1.22, 0.15) },
@@ -38,6 +44,8 @@ export class Player {
   firstPersonInVehicles = false;
   /** Vertical field of view at rest, degrees; wider on portrait screens. */
   baseFov = BASE_FOV;
+  /** What's carrying the player, if anything (they fly along with it, looking freely). */
+  ride: Ride | null = null;
   readonly vehicles = new Group();
 
   private readonly car: Vehicle;
@@ -99,6 +107,7 @@ export class Player {
    */
   takeControl(): void {
     this.travel = null;
+    this.ride = null;
     if (this.mode !== 'fly') this.setMode('fly');
     this.velocity.set(0, 0, 0);
   }
@@ -174,7 +183,17 @@ export class Player {
     this.flySpeed = MathUtils.clamp(this.flySpeed * factor, FLY.minSpeed, FLY.maxSpeed);
   }
 
+  /** Gets on a ride on foot (out of any vehicle), carried by it until it lets go or the mode changes. */
+  board(ride: Ride): void {
+    this.setMode('walk');
+    this.travel = null;
+    this.velocity.set(0, 0, 0);
+    this.bobAmount = 0;
+    this.ride = ride;
+  }
+
   setMode(mode: Mode): void {
+    this.ride = null;
     if (mode === this.mode) return;
     this.travel = null;
     const from = this.groundSpot();
@@ -216,6 +235,7 @@ export class Player {
   }
 
   update(dt: number, input: Input): void {
+    if (this.ride && (input.wasPressed('Tab') || MODES.some((_, i) => input.wasPressed(`Digit${i + 1}`)))) this.ride = null;
     if (input.wasPressed('Tab')) this.setMode(MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]);
     MODES.forEach((m, i) => {
       if (input.wasPressed(`Digit${i + 1}`)) this.setMode(m);
@@ -239,6 +259,12 @@ export class Player {
     }
     const turn = (input.isDown('ArrowLeft') ? 1 : 0) - (input.isDown('ArrowRight') ? 1 : 0);
     const fast = input.isDown('ShiftLeft', 'ShiftRight');
+    if (this.ride) {
+      this.yaw += turn * TURN_SPEED * dt - look.x * LOOK_SPEED;
+      this.pitch = MathUtils.clamp(this.pitch - look.y * LOOK_SPEED, -MAX_PITCH, MAX_PITCH);
+      if (!this.ride.carry(dt, f, r, this)) this.ride = null;
+      return;
+    }
 
     const v = this.vehicle;
     if (v) {
@@ -431,6 +457,7 @@ export class Player {
   /** Restores a view from a link. */
   restore(mode: Mode, x: number, y: number, z: number, yaw: number, pitch: number): void {
     this.travel = null;
+    this.ride = null;
     this.mode = 'fly';
     this.position.set(x, y, z);
     this.yaw = yaw;

@@ -50,6 +50,7 @@ import { createTrees, updateTrees } from './world/trees';
 import { updateBuildingDetail } from './world/buildings';
 import { Traffic } from './world/traffic';
 import { BusStops } from './world/busStops';
+import { BoatTour } from './world/boatTour';
 import { Pedestrians } from './world/pedestrians';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
@@ -170,12 +171,18 @@ traffic.yieldTo(pedestrians.walkers);
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group, crossroads.group);
 if (busStops) scene.add(busStops.group);
+// The Mirvari's sightseeing trips round the bay from the pier by the Sea Terminal.
+const boatTour = new BoatTour(terrain);
+boatTour.setTime(startTime.hours);
+scene.add(boatTour.group);
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
+// Tickets for the boat trip at the kiosk on the pier (B).
+boatTour.connect(player);
 // Touch gestures work on any touch screen; phones and tablets also get the touch hints.
 const touch = new TouchControls(renderer.domElement, player, camera, terrain);
 if (TOUCH_FIRST) hud.useTouch();
@@ -218,6 +225,7 @@ hud.setStatus(null);
 const timePanel = new TimePanel(startTime, (t) => {
   lighting.setTime(t);
   pedestrians.setTime(t.hours);
+  boatTour.setTime(t.hours);
 });
 const viewLink = new ViewLink(player, () => timePanel.value);
 // A phone's browser can drop the 3D context when memory runs short. three.js brings it back
@@ -244,7 +252,7 @@ new ContextMenu(renderer.domElement, {
 new Credits();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -272,6 +280,7 @@ renderer.setAnimationLoop((timestamp) => {
   timer.update(timestamp);
   const dt = Math.min(timer.getDelta(), 0.1);
 
+  boatTour.update(dt, camera);
   touch.update(dt);
   player.update(dt, input);
   input.endFrame();

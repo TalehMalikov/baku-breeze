@@ -20,7 +20,7 @@ import { gardenPaths, onPaving } from './sahilGround';
 import { C, distToLine, headingTo, inside, local, OUTLINE, PLAZA_R, POOLS, world, type Path } from './sahilLayout';
 
 /**
- * The garden's furniture, as photographed (Commons' "Sahil bağı 01", 2019;
+ * The garden's furniture, as photographed (Commons' "Sahil bağı 01", 2023;
  * "Sahil bağından Üzeyir Hacıbəyov və Bülbül küçələrinin kəsişməsi"):
  * dark green cast-iron lamps of four lanterns (three on scrolled arms round
  * a fluted post, one on top), set in the lawn beside the paths and round the
@@ -151,7 +151,6 @@ export function sahilFurniture(): Placed {
     cams.push(item);
     taken.push(item);
   }
-  if (import.meta.env.DEV) console.debug(`sahil furniture: ${lamps.length} lamps, ${benches.length} benches, ${bins.length} bins, ${cams.length} camera poles`);
   placed = { lamps, benches, bins, cams };
   return placed;
 }

@@ -14,7 +14,7 @@ import { C, inside, local, OUTLINE, PLAZA_R, POOLS, world } from './sahilLayout'
 
 /**
  * The garden's planting, after the photos (Commons' "Sahil bağı 01" and "02",
- * 2019, and the view toward Üzeyir Hacıbəyov and Bülbül): between the
+ * 2023, and the view toward Üzeyir Hacıbəyov and Bülbül, 2018): between the
  * promenade loop and the edge a close grove of old trees, tall dark Italian
  * cypresses and Eldar pines among plane trees, with olives, thujas and a few
  * fan palms where there is light (the species the photos show, and few tree
@@ -151,7 +151,6 @@ export function plantSahilGarden(terrain: Terrain): BufferGeometry[] {
     trees.push({ species: p.kind, x: p.x, z: p.z, scale: p.scale });
   }
   plantTrees(trees);
-  if (import.meta.env.DEV) console.debug(`sahil planting: ${trees.length} trees, ${plants.length - trees.length} shrubs`, JSON.stringify(plants.reduce<Record<string, number>>((o, p) => ((o[p.kind] = (o[p.kind] ?? 0) + 1), o), {})));
 
   // The clipped shrubs, placed, for the garden's one mesh of small things (sahilGarden).
   const models = { ball: boxwoodBall(), standard: goldenStandard(), thuja: clippedThuja() };

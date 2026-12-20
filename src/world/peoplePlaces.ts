@@ -7,6 +7,7 @@ import { promenadeFurniture, promenadeGround } from './boulevard';
 import type { CollisionWorld } from './collision';
 import type { JunctionLayout } from './junctions';
 import { crescentBenches } from './landmarks/crescentPlaza';
+import { sahilBenches, sahilFurnished } from './landmarks/sahilFurniture';
 import { buildNetwork, sampleLane, type Lane } from './network';
 import { POSE } from './peopleBody';
 import { tarqovuBenches } from './tarqovu/furniture';
@@ -768,12 +769,13 @@ function buildSpots(terrain: Terrain, walkways: Walkways, obstacles: Obstacles, 
     const B = props.benches;
     for (let i = 0; i < B.length; i += 3) {
       const [x, z] = [B[i] * ps, B[i + 1] * ps];
-      // The promenade's own benches are added below, and Tarqovu's.
-      if (promenadeGround.contains(x, z) || tarqovuFurnished(x, z)) continue;
+      // The promenade's own benches are added below, and Tarqovu's and Sahil garden's.
+      if (promenadeGround.contains(x, z) || tarqovuFurnished(x, z) || sahilFurnished(x, z)) continue;
       bench(x, z, terrain.heightAt(x, z), B[i + 2], 'classic');
     }
   }
   for (const b of tarqovuBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'classic');
+  for (const b of sahilBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'classic');
   // The Crescent plaza's benches (not on phones, where the people near the camera cost more than they add there).
   if (!QUALITY.low) for (const b of crescentBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'modern');
   for (const item of promenadeFurniture()) {
@@ -843,6 +845,7 @@ function buildSpots(terrain: Terrain, walkways: Walkways, obstacles: Obstacles, 
     [lm?.flagSquare.pole[0] ?? 672, lm?.flagSquare.pole[1] ?? 2412, 30, 95, 14],
     [12, 869, 35, 90, 7], // Deniz Mall
     [-60, -522, 7, 18, 6], // Fountain Square's fountain
+    [726.7, -781.6, 12.5, 19, 5], // Sahil garden's fountain
     [1310, -856, 45, 110, 5], // Government House
     [-350, -6, 14, 35, 5], // the Palace of the Shirvanshahs
     [-644, 1167, 8, 26, 6], // the Eternal Flame

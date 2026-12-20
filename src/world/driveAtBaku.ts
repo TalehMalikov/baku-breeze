@@ -70,6 +70,50 @@ export function prepareDriveAtBaku(): void {
   });
 }
 
+/** Our landmarks' own ground inside the district (convex rings, flat world x, z, counterclockwise). */
+const keepOut: number[][] = [];
+
+/**
+ * A landmark that lays its own ground where the district reaches into it (Sahil
+ * Garden's lawns along Xaqani Street): his ground and paint aren't drawn inside
+ * this convex ring (flat world x, z, either winding). Call before the district loads.
+ */
+export function dabKeepOut(ring: readonly number[]): void {
+  const n = ring.length / 2;
+  let area = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) area += ring[j * 2] * ring[i * 2 + 1] - ring[i * 2] * ring[j * 2 + 1];
+  const out: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const i = area < 0 ? n - 1 - k : k;
+    out.push(ring[i * 2], ring[i * 2 + 1]);
+  }
+  keepOut.push(out);
+}
+
+/** Leaves the keep-out rings undrawn: a fragment inside one is discarded. */
+function addKeepOut(material: MeshStandardMaterial): void {
+  if (!keepOut.length) return;
+  const f = (v: number) => v.toFixed(2);
+  const tests = keepOut.map((r) => {
+    const n = r.length / 2;
+    const edges: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const [ax, az, bx, bz] = [r[i * 2], r[i * 2 + 1], r[((i + 1) % n) * 2], r[((i + 1) % n) * 2 + 1]];
+      // Inside is left of every edge: the ring runs counterclockwise (positive area in x, z).
+      edges.push(`( ${f(bx - ax)} ) * ( p.y - ( ${f(az)} ) ) - ( ${f(bz - az)} ) * ( p.x - ( ${f(ax)} ) ) > 0.0`);
+    }
+    return `if ( ${edges.join(' && ')} ) discard;`;
+  });
+  patchMaterial(material, `dab-keep-out-${keepOut.length}`, (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDabKeepXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDabKeepXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDabKeepXZ;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n{\n\tvec2 p = vDabKeepXZ;\n\t${tests.join('\n\t')}\n}`);
+  });
+}
+
 /** OSM buildings the district draws instead: those whose outline's middle lies inside it. */
 export function dabBuildings(data: CityData): Set<number> {
   const out = new Set<number>();
@@ -486,6 +530,7 @@ export class DriveAtBaku {
       addWindowLights(m);
       addLampLight(m, { height: 'vDabAbove' });
     } else if (kind === 'ground' || kind === 'decal') {
+      addKeepOut(m);
       addLampLight(m);
       if (kind === 'ground') addUnderpassHoles(m);
     } else {

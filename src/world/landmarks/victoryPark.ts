@@ -383,7 +383,8 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   addLampLight(lawnMat);
   const glass = glassMaterial();
   const lamps = lampMaterial();
-  const water = new MeshStandardMaterial({ color: 0x4d8796, roughness: 0.06, metalness: 0.3 });
+  // Thin water running over grey stone steps: greyer and paler than open water (photos 5 and 6).
+  const water = new MeshStandardMaterial({ color: 0x6f8e98, roughness: 0.12, metalness: 0.2 });
   const chrome = material(0xdfe2e5, 0.16, { metalness: 1 });
 
   // Roof lawn and walkway: one tilted disc.
@@ -590,19 +591,29 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     stone.prism(inner.slice().reverse(), y + 0.1, y + 0.4);
     stone.cap(ring, y + 0.4, true, [inner]);
     pools.cap(inner, y + 0.22, true);
-    // Low weirs across each pool, where the water steps down in a cascade.
+    // Low weirs right across each pool, where the water steps down in a cascade (photos 5 and 6):
+    // a dozen steps along its length on desktop, five on phones.
+    const us = inner.map((p) => p[0] * axis[0] + p[1] * axis[1]);
+    const [u0, u1] = [Math.min(...us), Math.max(...us)];
     const c = inner.reduce((s, p) => [s[0] + p[0] / inner.length, s[1] + p[1] / inner.length] as V2, [0, 0] as V2);
-    for (let w = -2; w <= 2; w++) {
-      const along: V2 = [c[0] + axis[0] * w * 6, c[1] + axis[1] * w * 6];
-      const half = 9;
-      const line: V2[] = [[along[0] + axis[1] * half, along[1] - axis[0] * half], [along[0] - axis[1] * half, along[1] + axis[0] * half]];
-      const clipped = line.map(([x, z]) => {
-        // Pull the ends in until they're inside the pool.
-        let p: V2 = [x, z];
-        for (let i = 0; i < 20 && !inside(p, inner); i++) p = [p[0] + (along[0] - p[0]) * 0.1, p[1] + (along[1] - p[1]) * 0.1];
-        return p;
+    const cu = c[0] * axis[0] + c[1] * axis[1];
+    const steps = QUALITY.low ? 5 : 13;
+    for (let w = 0; w < steps; w++) {
+      const du = u0 + 1.5 + ((u1 - u0 - 3) * (w + 0.5)) / steps - cu;
+      const along: V2 = [c[0] + axis[0] * du, c[1] + axis[1] * du];
+      if (!inside(along, inner)) continue;
+      const ends = [1, -1].map((s): V2 => {
+        // Walk out across the pool to its curb, then halve the step back and forth onto the edge.
+        const at = (d: number): V2 => [along[0] + axis[1] * s * d, along[1] - axis[0] * s * d];
+        let [lo, hi] = [0, 60];
+        for (let i = 0; i < 18; i++) {
+          const mid = (lo + hi) / 2;
+          if (inside(at(mid), inner)) lo = mid;
+          else hi = mid;
+        }
+        return at(Math.max(0, lo - 0.1));
       });
-      if (Math.hypot(clipped[1][0] - clipped[0][0], clipped[1][1] - clipped[0][1]) > 2) strip(stone, clipped, 0.3, y + 0.1, y + 0.3);
+      if (Math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]) > 2) strip(stone, ends, 0.3, y + 0.1, y + 0.3);
     }
   }
   const poolMesh = new Mesh(pools.build(), water);

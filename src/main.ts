@@ -25,6 +25,7 @@ import { FarShadow, addFarShadow } from './render/farShadow';
 import { Lighting } from './render/lighting';
 import { addBounce, addHaze } from './render/patches';
 import { PostProcessing } from './render/post';
+import { FrameGovernor } from './render/frameGovernor';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
 import { warmUp } from './render/warmUp';
@@ -58,7 +59,8 @@ const container = document.getElementById('app');
 if (!container) throw new Error('Missing #app container');
 
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALITY.pixelRatio));
+const fullPixelRatio = Math.min(window.devicePixelRatio, QUALITY.pixelRatio);
+renderer.setPixelRatio(fullPixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = CustomToneMapping; // AgX with a look (post.ts)
 renderer.shadowMap.enabled = true;
@@ -249,7 +251,24 @@ const playerSpot = new Vector3();
 const timer = new Timer();
 timer.connect(document);
 
+// A lower render resolution when the GPU can't keep up, as on most laptops' integrated graphics
+// (`?smooth=0` turns it off). Phones, already drawn lighter, don't go as low.
+const governor = new FrameGovernor(
+  renderer,
+  (scale) => {
+    const ratio = fullPixelRatio * scale;
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    post.setPixelRatio(ratio, window.innerWidth, window.innerHeight);
+    lighting.nightSky.setPixelRatio(ratio);
+  },
+  new URLSearchParams(window.location.search).get('smooth') !== '0',
+  TOUCH_FIRST ? 0.75 : 0.5,
+);
+if (import.meta.env.DEV) (window as unknown as { baku: Record<string, unknown> }).baku.governor = governor;
+
 renderer.setAnimationLoop((timestamp) => {
+  governor.begin();
   timer.update(timestamp);
   const dt = Math.min(timer.getDelta(), 0.1);
 
@@ -288,4 +307,5 @@ renderer.setAnimationLoop((timestamp) => {
   hud.update({ mode: player.mode, flySpeed: player.flySpeed });
   if (TOUCH_FIRST) hud.updateTouch(dt, touch.gestures);
   post.render(dt);
+  governor.end();
 });

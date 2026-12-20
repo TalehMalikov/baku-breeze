@@ -1,4 +1,4 @@
-import { Group, Mesh } from 'three';
+import { Group, Mesh, type Object3D } from 'three';
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import { footprintFromPolygon } from '../collision';
@@ -94,11 +94,23 @@ export function createBulbul(terrain: Terrain): { group: Group; footprints: Foot
   if (QUALITY.low) return { group, footprints };
 
   const { facade, iron } = bulbulMaterials();
-  const b: Builders = { stone: new MeshBuilder(), iron: new MeshBuilder() };
+  const b: Builders = { stone: new MeshBuilder(), iron: new MeshBuilder(), detail: new MeshBuilder() };
   b.iron.floodlit = false;
 
+  // Each building's small relief in a mesh of its own, left out from afar.
+  const details: Object3D[] = [];
   const ours = OURS.map((k) => ENTRIES[k]);
-  for (const e of ours) e.build(b, terrain);
+  for (const k of OURS) {
+    b.detail = new MeshBuilder();
+    ENTRIES[k].build(b, terrain);
+    const g = b.detail.build();
+    if (!g.getAttribute('position')?.count) continue;
+    const m = new Mesh(g, facade);
+    m.name = `bulbul-detail-${k}`;
+    // Too small for the sun's shadow map to draw their shadows well: they only take shadow.
+    m.receiveShadow = true;
+    details.push(nearOnly(m, 140, 0));
+  }
   const rings = ours.flatMap((e) => e.rings);
   const fronts = ours.flatMap((e) => e.fronts);
 
@@ -119,6 +131,8 @@ export function createBulbul(terrain: Terrain): { group: Group; footprints: Foot
   const rails = new Mesh(b.iron.build(), iron);
   rails.name = 'bulbul-iron';
   rails.receiveShadow = true;
-  group.add(stone, nearOnly(rails, 500, 0));
+  // In development, `?bbd=0` leaves the relief out (to measure what it costs).
+  const noDetail = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).get('bbd') === '0';
+  group.add(stone, nearOnly(rails, 500, 0), ...(noDetail ? [] : details));
   return { group, footprints };
 }

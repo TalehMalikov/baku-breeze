@@ -3,6 +3,7 @@ import type { V2, V3 } from '../landmarks/meshBuilder';
 import {
   balcony,
   band,
+  det,
   course,
   frenchBalcony,
   glassPane,
@@ -286,7 +287,7 @@ function hash3(a: number, b: number, c: number): number {
 
 /** An air conditioner on the wall, its top at yTop: an off-white box with a dark fan grille. */
 function airCon(b: Builders, w: Wall, uc: number, yTop: number): void {
-  const mb = b.stone;
+  const mb = det(b);
   fbox(mb, w, uc - 0.38, uc + 0.38, yTop - 0.52, yTop, 0, 0.27, [BK.metal, PAL.trimWhite, 0, 0]);
   mb.tag = [BK.dark, 0, 0, 0];
   const q = (u: number, y: number) => w.p3(u, y, 0.275);
@@ -317,7 +318,7 @@ function rustication(b: Builders, w: Wall, y0: number, y1: number, holes: Openin
     cuts.sort((a, c) => a[0] - c[0]);
     let u = 0;
     for (const [c0, c1] of [...cuts, [w.len, w.len] as [number, number]]) {
-      if (c0 - u > 0.08) fbox(b.stone, w, u, Math.min(c0, w.len), ya, yb, 0, 0.045, t);
+      if (c0 - u > 0.08) fbox(det(b), w, u, Math.min(c0, w.len), ya, yb, 0, 0.045, t);
       u = Math.max(u, c1);
     }
   }
@@ -328,18 +329,19 @@ function corniceBrackets(b: Builders, w: Wall, y: number, cornice: V2[], pal: nu
   const s = cornice === PROFILE.bigCornice ? 1 : cornice === PROFILE.cornice ? 0.72 : 0;
   if (!s || w.len < 1.2) return;
   const t = trimTag(pal);
+  const dm = det(b);
   const dn = Math.floor((w.len - 0.5) / 0.24);
   const d0 = (w.len - (dn - 1) * 0.24) / 2;
   for (let i = 0; i < dn; i++) {
     const u = d0 + i * 0.24;
-    fbox(b.stone, w, u - 0.06, u + 0.06, y + 0.04 * s, y + 0.145 * s, 0, 0.26 * s, t);
+    fbox(dm, w, u - 0.06, u + 0.06, y + 0.04 * s, y + 0.145 * s, 0, 0.26 * s, t);
   }
   const mn = Math.floor((w.len - 0.8) / 0.72);
   const m0 = (w.len - (mn - 1) * 0.72) / 2;
   for (let i = 0; i < mn; i++) {
     const u = m0 + i * 0.72;
-    fbox(b.stone, w, u - 0.085, u + 0.085, y + 0.21 * s, y + 0.395 * s, 0, 0.64 * s, t);
-    fbox(b.stone, w, u - 0.07, u + 0.07, y + 0.15 * s, y + 0.21 * s, 0, 0.34 * s, t);
+    fbox(dm, w, u - 0.085, u + 0.085, y + 0.21 * s, y + 0.395 * s, 0, 0.64 * s, t);
+    fbox(dm, w, u - 0.07, u + 0.07, y + 0.15 * s, y + 0.21 * s, 0, 0.34 * s, t);
   }
 }
 

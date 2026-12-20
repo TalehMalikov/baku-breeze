@@ -16,6 +16,15 @@ export type { Opening, Tag };
 export interface Builders {
   stone: MeshBuilder;
   iron: MeshBuilder;
+  /** Small relief (beads, corbels, consoles, dentils, rustication, air conditioners), drawn near only. */
+  detail: MeshBuilder;
+}
+
+/** The detail builder, on the same ground and floodlit as the stone. */
+export function det(b: Builders): MeshBuilder {
+  b.detail.ground = b.stone.ground;
+  b.detail.floodlit = b.stone.floodlit;
+  return b.detail;
 }
 
 let nextId = 1;
@@ -81,36 +90,39 @@ export function windowTrim(b: Builders, w: Wall, op: Opening, s: WindowStyle, wa
     const bead = Math.min(0.065, sw * 0.45);
     fbox(mb, w, op.u0 - sw, op.u0, op.y0, op.y1, 0, o, t);
     fbox(mb, w, op.u1, op.u1 + sw, op.y0, op.y1, 0, o, t);
-    fbox(mb, w, op.u0 - bead, op.u0, op.y0, op.y1, o, o + 0.06, t);
-    fbox(mb, w, op.u1, op.u1 + bead, op.y0, op.y1, o, o + 0.06, t);
+    const dm = det(b);
+    fbox(dm, w, op.u0 - bead, op.u0, op.y0, op.y1, o, o + 0.06, t);
+    fbox(dm, w, op.u1, op.u1 + bead, op.y0, op.y1, o, o + 0.06, t);
     if (!op.rise) {
       // Eared top corners under the heavier heads.
       const ear = s.head === 'hood' || s.head === 'tri' ? 0.08 : 0;
       fbox(mb, w, op.u0 - sw - ear, op.u1 + sw + ear, op.y1, op.y1 + sw, 0, o, t);
       if (ear) {
-        fbox(mb, w, op.u0 - sw - ear, op.u0 - sw, op.y1 - 0.16, op.y1, 0, o, t);
-        fbox(mb, w, op.u1 + sw, op.u1 + sw + ear, op.y1 - 0.16, op.y1, 0, o, t);
+        fbox(dm, w, op.u0 - sw - ear, op.u0 - sw, op.y1 - 0.16, op.y1, 0, o, t);
+        fbox(dm, w, op.u1 + sw, op.u1 + sw + ear, op.y1 - 0.16, op.y1, 0, o, t);
       }
-      fbox(mb, w, op.u0 - bead, op.u1 + bead, op.y1, op.y1 + bead, o, o + 0.06, t);
+      fbox(dm, w, op.u0 - bead, op.u1 + bead, op.y1, op.y1 + bead, o, o + 0.06, t);
     } else {
       archBand(mb, w, op, sw, o, t);
-      archBand(mb, w, op, bead, o + 0.06, t, o);
+      archBand(dm, w, op, bead, o + 0.06, t, o);
     }
   }
   if (s.sill) {
     // A sill on two small corbels.
     fbox(mb, w, op.u0 - sw - 0.1, op.u1 + sw + 0.1, op.y0 - 0.12, op.y0, 0, 0.17, t);
-    fbox(mb, w, op.u0 - sw - 0.06, op.u1 + sw + 0.06, op.y0 - 0.17, op.y0 - 0.12, 0, 0.11, t);
-    for (const u of [op.u0 - sw * 0.5, op.u1 + sw * 0.5]) fbox(mb, w, u - 0.075, u + 0.075, op.y0 - 0.38, op.y0 - 0.17, 0, 0.1, t);
+    const dm = det(b);
+    fbox(dm, w, op.u0 - sw - 0.06, op.u1 + sw + 0.06, op.y0 - 0.17, op.y0 - 0.12, 0, 0.11, t);
+    for (const u of [op.u0 - sw * 0.5, op.u1 + sw * 0.5]) fbox(dm, w, u - 0.075, u + 0.075, op.y0 - 0.38, op.y0 - 0.17, 0, 0.1, t);
   }
   const uc = (op.u0 + op.u1) / 2;
   const hw = (op.u1 - op.u0) / 2 + sw + 0.1;
   const y = top + (sw > 0 && !op.rise ? sw : 0.05);
   const consoles = (dy: number) => {
     // Scrolled consoles at the ends of a head: a deeper block over a slimmer one.
+    const dm = det(b);
     for (const u of [uc - hw + 0.09, uc + hw - 0.09]) {
-      fbox(mb, w, u - 0.085, u + 0.085, y - 0.18 + dy, y + dy, 0, 0.18, t);
-      fbox(mb, w, u - 0.065, u + 0.065, y - 0.46 + dy, y - 0.18 + dy, 0, 0.11, t);
+      fbox(dm, w, u - 0.085, u + 0.085, y - 0.18 + dy, y + dy, 0, 0.18, t);
+      fbox(dm, w, u - 0.065, u + 0.065, y - 0.46 + dy, y - 0.18 + dy, 0, 0.11, t);
     }
   };
   if (s.head === 'tri') {
@@ -128,7 +140,7 @@ export function windowTrim(b: Builders, w: Wall, op: Opening, s: WindowStyle, wa
   } else if (s.head === 'key') {
     // A keystone, wider at the top.
     fbox(mb, w, uc - 0.16, uc + 0.16, top + 0.1, top + 0.3, 0, 0.15, t);
-    fbox(mb, w, uc - 0.12, uc + 0.12, top - 0.06, top + 0.1, 0, 0.12, t);
+    fbox(det(b), w, uc - 0.12, uc + 0.12, top - 0.06, top + 0.1, 0, 0.12, t);
   }
 }
 
@@ -215,14 +227,15 @@ export function balcony(b: Builders, w: Wall, u0: number, u1: number, y: number,
   const t = trimTag(pal);
   fbox(b.stone, w, u0, u1, y - 0.16, y, 0, depth, t, false);
   // A moulding under the slab's edge.
-  fbox(b.stone, w, u0 + 0.05, u1 - 0.05, y - 0.25, y - 0.16, 0, depth - 0.06, t);
+  const dm = det(b);
+  fbox(dm, w, u0 + 0.05, u1 - 0.05, y - 0.25, y - 0.16, 0, depth - 0.06, t);
   // Scrolled consoles: stepped blocks tapering back to the wall, a third under the wide ones.
   const us = [u0 + 0.3, u1 - 0.3];
   if (u1 - u0 > 2.6) us.push((u0 + u1) / 2);
   for (const u of us) {
     fbox(b.stone, w, u - 0.11, u + 0.11, y - 0.45, y - 0.25, 0, depth * 0.85, t);
-    fbox(b.stone, w, u - 0.1, u + 0.1, y - 0.64, y - 0.45, 0, depth * 0.52, t);
-    fbox(b.stone, w, u - 0.08, u + 0.08, y - 0.8, y - 0.64, 0, 0.22, t);
+    fbox(dm, w, u - 0.1, u + 0.1, y - 0.64, y - 0.45, 0, depth * 0.52, t);
+    fbox(dm, w, u - 0.08, u + 0.08, y - 0.8, y - 0.64, 0, 0.22, t);
   }
   const h = 0.95;
   const p = (u: number, o: number): V3 => w.p3(u, y, o);

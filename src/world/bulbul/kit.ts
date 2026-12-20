@@ -230,7 +230,8 @@ export function band(b: Builders, w: Wall, u0: number, u1: number, y0: number, y
 export function sign(mb: MeshBuilder, w: Wall, u0: number, u1: number, y0: number, y1: number, o: number, index: number): void {
   const floodlit = mb.floodlit;
   mb.floodlit = false;
-  fbox(mb, w, u0, u1, y0, y1, 0, o - 0.005, [BK.metal, 11, 0, 0]);
+  // The box behind the face (its front a few centimeters back, so the two never fight for depth).
+  fbox(mb, w, u0 - 0.03, u1 + 0.03, y0 - 0.03, y1 + 0.03, Math.min(0, o - 0.12), o - 0.03, [BK.metal, 11, 0, 0]);
   mb.tag = [BK.sign, index, 0, 0];
   // Seen from the street, u runs to the left: the texture runs from u1 to u0.
   mb.face([w.p3(u0, y0, o), w.p3(u1, y0, o), w.p3(u1, y1, o), w.p3(u0, y1, o)], w.n3, [[1, 0], [0, 0], [0, 1], [1, 1]]);

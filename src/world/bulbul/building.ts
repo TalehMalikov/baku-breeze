@@ -22,6 +22,8 @@ export interface Part {
   /** Roof level where no front sets it. */
   top?: number;
   back: { pal: number; storey: number; bay: number };
+  /** Edges (by their first point) the caller draws itself: no courtyard wall there. */
+  custom?: number[];
   mansard?: { h: number; d: number; bay: number; pal: number };
 }
 
@@ -105,7 +107,7 @@ export function buildPart(b: Builders, p: Part): number {
   };
   let s = 0;
   for (let i = 0; i < n; i++) {
-    if (fronted.has(i)) continue;
+    if (fronted.has(i) || p.custom?.includes(i)) continue;
     s += backWall(p.ring[i], p.ring[(i + 1) % n], s);
   }
   for (const h of holes) {

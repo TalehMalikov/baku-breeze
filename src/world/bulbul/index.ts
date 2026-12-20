@@ -11,7 +11,11 @@ import { clearTrees } from '../trees';
 import { insideRing } from './building';
 import type { Builders } from './kit';
 import { bulbulMaterials } from './material';
-import { buildSahilIncisi, SAHIL_ID, SAHIL_RINGS } from './sahilIncisi';
+import { BULBUL11, BULBUL11_FRONTS, BULBUL11_ID, buildBulbul11 } from './bulbul11';
+import { buildHotel, HOTEL, HOTEL_FRONTS, HOTEL_ID } from './hotel';
+import { buildSahilIncisi, SAHIL_FRONTS, SAHIL_ID, SAHIL_RINGS } from './sahilIncisi';
+import { buildSeamen, SEAMEN, SEAMEN_FRONTS, SEAMEN_ID } from './seamen';
+import { buildWhiteTower, WHITE_TOWER, WHITE_TOWER_FRONTS, WHITE_TOWER_ID } from './whiteTower';
 
 /**
  * Bülbül Avenue from Nizami Street down past Sahil metro to Zərifə Əliyeva
@@ -21,7 +25,20 @@ import { buildSahilIncisi, SAHIL_ID, SAHIL_RINGS } from './sahilIncisi';
  */
 
 /** OSM buildings drawn here instead (the city skips them on desktop). */
-export const BULBUL_REPLACED: number[] = QUALITY.low ? [] : [SAHIL_ID];
+export const BULBUL_REPLACED: number[] = QUALITY.low ? [] : [SAHIL_ID, WHITE_TOWER_ID, SEAMEN_ID, BULBUL11_ID, HOTEL_ID];
+
+/** Whether (x, z) is within d of the run of points. */
+function nearRun(x: number, z: number, run: V2[], d: number): boolean {
+  for (let i = 0; i + 1 < run.length; i++) {
+    const [ax, az] = run[i];
+    const [bx, bz] = run[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+    if (Math.hypot(x - ax - dx * t, z - az - dz * t) < d) return true;
+  }
+  return false;
+}
 
 export function createBulbul(terrain: Terrain): { group: Group; footprints: Footprint[] } {
   const group = new Group();
@@ -33,14 +50,20 @@ export function createBulbul(terrain: Terrain): { group: Group; footprints: Foot
   const b: Builders = { stone: new MeshBuilder(), iron: new MeshBuilder() };
   b.iron.floodlit = false;
 
-  const rings: V2[][] = [...SAHIL_RINGS];
+  const rings: V2[][] = [...SAHIL_RINGS, WHITE_TOWER, SEAMEN, BULBUL11, HOTEL];
   buildSahilIncisi(b, terrain);
+  buildWhiteTower(b, terrain);
+  buildSeamen(b, terrain);
+  buildBulbul11(b, terrain);
+  buildHotel(b, terrain);
 
-  // Nothing of the city's stands inside the walls, and DriveAtBaku's buildings there give way.
+  // Nothing of the city's stands inside the walls, and DriveAtBaku's buildings there give way
+  // (theirs stand a meter or two out from OSM's outlines: up to 3.5 m out of the fronts).
   const inside = (x: number, z: number) => rings.some((r) => insideRing(x, z, r));
   clearTrees(inside);
   clearFurniture(inside);
-  hideDabBuildings(inside);
+  const fronts = [...SAHIL_FRONTS, ...WHITE_TOWER_FRONTS, ...SEAMEN_FRONTS, ...BULBUL11_FRONTS, ...HOTEL_FRONTS];
+  hideDabBuildings((x, z) => inside(x, z) || fronts.some((f) => nearRun(x, z, f, 3.5)));
   for (const r of rings) footprints.push(footprintFromPolygon([r.flat()], 1));
 
   const stone = new Mesh(b.stone.build(), facade);

@@ -69,6 +69,8 @@ const LIGHT_WELL: V2[] = [
 
 /** Every outline of the block, for clearing trees and hiding other drawings inside it. */
 export const SAHIL_RINGS: V2[][] = [PAVILION, BULBUL_WING, UH_WING, OLD_HOUSES];
+/** Its street fronts. */
+export const SAHIL_FRONTS: V2[][] = [PAVILION.slice(0, 4), BULBUL_WING.slice(0, 2), UH_WING.slice(0, 2), OLD_HOUSES.slice(0, 2)];
 
 const T = PAL.cream;
 const COURSE = 0.45;

@@ -15,11 +15,12 @@ import {
   trimTag,
   Wall,
   wallTag,
+  windowId,
   windowTrim,
   type Builders,
   type WindowStyle,
 } from './kit';
-import { BK, FRAME, IRON } from './material';
+import { BK, FRAME, IRON, PAL } from './material';
 
 /**
  * A classical street front, bay by bay and storey by storey: a ground floor
@@ -72,6 +73,8 @@ export interface FrontSpec {
   /** Stone course height (0: smooth render). */
   course: number;
   ground: Ground;
+  /** A ground floor of its own on some walls of the front. */
+  groundFor?: (wall: number) => Ground | null;
   storeys: Storey[];
   /** Target bay width. */
   bay: number;
@@ -80,8 +83,16 @@ export interface FrontSpec {
   cornice: V2[];
   parapet: 'balustrade' | 'iron' | 'solid' | 'none';
   parapetH: number;
+  /** The balconies' iron (default: the lattice). */
+  railing?: number;
   /** What goes in each bay (default: windows). */
   bayKind?: (bay: number, bays: number, wall: number) => BayKind;
+  /**
+   * One storey's bay, for exceptions: 'skip' leaves the wall blank there (for
+   * something drawn over it), 'oculus' puts a round window in it, a Win a
+   * window of its own.
+   */
+  cell?: (bay: number, bays: number, storey: number, wall: number) => 'skip' | 'oculus' | Win | null;
 }
 
 const RAILING_H = 0.95;
@@ -132,7 +143,7 @@ function bays(w: Wall, spec: FrontSpec): { u0: number; u1: number }[] {
 function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: number[], top: number, m0: number, m1: number): void {
   const list = bays(w, spec);
   const kinds = list.map((_, i) => spec.bayKind?.(i, list.length, wi) ?? 'win');
-  const g = spec.ground;
+  const g = spec.groundFor?.(wi) ?? spec.ground;
   const base = floors[0];
   const pal = spec.pal;
 
@@ -182,6 +193,12 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
       const k = kinds[i];
       const uc = (bay.u0 + bay.u1) / 2;
       if (k === 'blank') return;
+      const c = spec.cell?.(i, list.length, si, wi) ?? null;
+      if (c === 'skip') return;
+      if (c === 'oculus') {
+        oculus(b, w, uc, (y0 + y1) / 2 + 0.1, 0.75);
+        return;
+      }
       if (k === 'strip') {
         // A slot of curtain glass running up the front, a pane per storey.
         const hw = Math.min(0.8, (bay.u1 - bay.u0) / 2 - 0.3);
@@ -197,7 +214,7 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
         bayWindow(b, w, uc - hw, uc + hw, y0 + 0.15, y1 - 0.15, 0.75, pal);
         return;
       }
-      const win = i % 2 === 1 && st.alt ? st.alt : st.win;
+      const win = c ?? (i % 2 === 1 && st.alt ? st.alt : st.win);
       if (!win) return;
       const op: Opening = { u0: uc - win.w / 2, u1: uc + win.w / 2, y0: y0 + win.sill, y1: y0 + win.sill + win.h };
       if (win.arch) op.rise = win.w / 2;
@@ -205,9 +222,9 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
       windowTrim(b, w, op, win.style, pal);
       const bk = st.balcony?.(i, list.length, wi) ?? null;
       if (bk === 'french') frenchBalcony(b, w, op.u0, op.u1, y0 + 0.02, win.style.trim);
-      else if (bk === 'round') roundBalcony(b, w, uc, Math.min(1.9, (bay.u1 - bay.u0) / 2 - 0.15), y0 + 0.02, 0.85, win.style.trim, IRON.balusters);
-      else if (bk === 'full') balcony(b, w, op.u0 - 0.45, op.u1 + 0.45, y0 + 0.02, 0.9, win.style.trim, IRON.lattice);
-      else if (bk === 'wide') balcony(b, w, bay.u0 + 0.12, bay.u1 - 0.12, y0 + 0.02, 1.15, win.style.trim, IRON.lattice);
+      else if (bk === 'round') roundBalcony(b, w, uc, Math.min(1.9, (bay.u1 - bay.u0) / 2 - 0.15), y0 + 0.02, 0.85, win.style.trim, spec.railing ?? IRON.balusters);
+      else if (bk === 'full') balcony(b, w, op.u0 - 0.45, op.u1 + 0.45, y0 + 0.02, 0.9, win.style.trim, spec.railing ?? IRON.lattice);
+      else if (bk === 'wide') balcony(b, w, bay.u0 + 0.12, bay.u1 - 0.12, y0 + 0.02, 1.15, win.style.trim, spec.railing ?? IRON.lattice);
     });
     band(b, w, 0, w.len, y0, y1, holes, pal, spec.course);
     if (st.belt) course(b, w, 0, w.len, y0 - 0.02, st.belt, pal, m0, m1);
@@ -229,6 +246,34 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
   } else if (spec.parapet === 'iron') {
     const p = (u: number): V3 => w.p3(u, py, -0.2);
     railing(b.iron, p(0.1), p(w.len - 0.1), spec.parapetH, IRON.plain, 1.4);
+  }
+}
+
+/** A round window: dark glass in a ring of polished stone, standing on the wall. */
+export function oculus(b: Builders, w: Wall, uc: number, yc: number, r: number, ring: number = PAL.marbleDark): void {
+  const mb = b.stone;
+  const steps = 20;
+  const floodlit = mb.floodlit;
+  mb.floodlit = false;
+  const id = windowId();
+  mb.tag = [BK.glass, id * 4 + FRAME.graphite, 2 * r, 2 * r];
+  const c = w.p3(uc, yc, 0.03);
+  for (let i = 0; i < steps; i++) {
+    const a0 = (i / steps) * Math.PI * 2;
+    const a1 = ((i + 1) / steps) * Math.PI * 2;
+    mb.face([c, w.p3(uc + Math.cos(a0) * r, yc + Math.sin(a0) * r, 0.03), w.p3(uc + Math.cos(a1) * r, yc + Math.sin(a1) * r, 0.03)], w.n3, [[r, r], [r + Math.cos(a0) * r, r + Math.sin(a0) * r], [r + Math.cos(a1) * r, r + Math.sin(a1) * r]]);
+  }
+  mb.floodlit = floodlit;
+  mb.tag = [BK.marble, ring, 0, 0];
+  const r1 = r + 0.28;
+  for (let i = 0; i < steps; i++) {
+    const a0 = (i / steps) * Math.PI * 2;
+    const a1 = ((i + 1) / steps) * Math.PI * 2;
+    const p = (a: number, rr: number, o: number) => w.p3(uc + Math.cos(a) * rr, yc + Math.sin(a) * rr, o);
+    mb.face([p(a0, r, 0.1), p(a0, r1, 0.1), p(a1, r1, 0.1), p(a1, r, 0.1)], w.n3, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const am = (a0 + a1) / 2;
+    mb.face([p(a0, r1, 0), p(a1, r1, 0), p(a1, r1, 0.1), p(a0, r1, 0.1)], [w.dir[0] * Math.cos(am), Math.sin(am), w.dir[1] * Math.cos(am)], [[0, 0], [1, 0], [1, 0.1], [0, 0.1]]);
+    mb.face([p(a0, r, 0.03), p(a1, r, 0.03), p(a1, r, 0.1), p(a0, r, 0.1)], [-w.dir[0] * Math.cos(am), -Math.sin(am), -w.dir[1] * Math.cos(am)], [[0, 0], [1, 0], [1, 0.1], [0, 0.1]]);
   }
 }
 

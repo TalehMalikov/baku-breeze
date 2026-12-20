@@ -282,11 +282,19 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 		vec3 room = vec3( 0.035, 0.04, 0.045 );
 		float curtain = 0.0;
 		if ( bbKind == ${BK.glass}.0 ) {
-			curtain = step( 0.55, r1 ) * smoothstep( 0.0, 0.25, uv.y / h ) * ( 0.7 + 0.3 * sin( uv.x * 26.0 + r2 * 6.0 ) );
+			// Net curtains or blinds behind some windows: soft folds, fading out where they would shimmer.
+			float folds = mix( 0.85, 0.75 + 0.25 * sin( uv.x * 14.0 + r2 * 6.0 ), bbNear );
+			curtain = step( 0.55, r1 ) * folds;
 			room = mix( room, vec3( 0.42, 0.4, 0.36 ) * ( 0.7 + 0.5 * r2 ), curtain * 0.55 );
 		} else {
-			float goods = bbNoise( vec3( uv * vec2( 2.5, 3.0 ), id ) );
-			room = mix( vec3( 0.06, 0.055, 0.05 ), vec3( 0.25, 0.2, 0.16 ) * ( 0.6 + r1 ), smoothstep( 0.45, 0.8, goods ) * step( uv.y, h * 0.75 ) );
+			// A shop: a pale back wall, shelves of goods in bands, a counter; quieter far off.
+			float shelf = step( 0.5, fract( uv.y / 0.55 ) ) * step( 0.6, uv.y ) * step( uv.y, h * 0.7 );
+			float goods = bbNoise( vec3( uv.x * 3.0, floor( uv.y / 0.55 ) * 7.0, id ) );
+			vec3 wallC = vec3( 0.36, 0.33, 0.29 ) * ( 0.7 + 0.5 * r1 );
+			vec3 goodsC = mix( vec3( 0.3, 0.12, 0.1 ), vec3( 0.18, 0.24, 0.32 ), r2 ) * ( 0.6 + 0.8 * goods );
+			room = mix( wallC, goodsC, shelf * mix( 0.5, 0.9, bbNear ) );
+			room = mix( room, vec3( 0.12, 0.1, 0.09 ), step( uv.y, 0.9 ) * step( 0.4, fract( uv.x / 3.1 + r1 ) ) );
+			room *= 0.55;
 		}
 		diffuseColor.rgb = mix( room, frameCol, frame );
 		bbRough = mix( 0.06, 0.45, frame );

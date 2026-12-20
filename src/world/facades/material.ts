@@ -583,10 +583,16 @@ if ( cityLights > 0.0 && fRoof < 0.5 ) {
 			float wu = max( max( abs( fdU.x ), abs( fdU.y ) ) * bayM, 1e-4 ); // meters per pixel along the wall
 			float wv = max( max( abs( fdV.x ), abs( fdV.y ) ), 1e-4 ); // and up it
 			float edge = min( vFacade.x, fBays - vFacade.x ) * bayM; // meters from the wall's corner
-			float led = max( clamp( ( 0.06 - edge ) / wu + 0.5, 0.0, 1.0 ) * step( vFacade2.x, vFacade.y ), clamp( ( 0.06 - ( vFacade2.w - vFacade.y ) ) / wv + 0.5, 0.0, 1.0 ) );
+			// The top line runs under the cornice (or the glass's top edge); lines keep at least
+			// about a pixel's width far off, as a bright strip still reads from across the city. Only
+			// walls three bays wide or more trace their corners, so curved towers keep to the top line.
+			float lineY = fStyle > 3.5 ? vFacade2.z - 0.1 : vFacade2.w - 0.15;
+			float hu = max( 0.06, 0.6 * wu );
+			float hv = max( 0.06, 0.6 * wv );
+			float led = max( clamp( ( hu - edge ) / wu + 0.5, 0.0, 1.0 ) * step( vFacade2.x, vFacade.y ) * step( 2.5, fBays ), clamp( ( hv - abs( vFacade.y - lineY ) ) / wv + 0.5, 0.0, 1.0 ) );
 			float pick = fract( fBld * 13.7 );
 			vec3 ledColor = pick < 0.4 ? vec3( 0.85, 0.92, 1.0 ) : pick < 0.65 ? vec3( 0.3, 0.55, 1.0 ) : pick < 0.85 ? vec3( 0.65, 0.35, 1.0 ) : vec3( 1.0, 0.68, 0.3 );
-			totalEmissiveRadiance += ledColor * led * 1.6 * cityLights;
+			totalEmissiveRadiance += ledColor * led * 2.0 * cityLights;
 		}
 	}
 	// Baku floodlights its old limestone: in the center most of these buildings glow gold at

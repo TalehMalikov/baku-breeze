@@ -55,6 +55,7 @@ const GIVE_UP = 7; // seconds a car waits at a junction before going anyway
 // squeezes through for a few seconds, and the queue behind it moves up as usual.
 const STUCK = 20;
 const UNSTICK = 4;
+const CALM_CHAIN = 80; // cars back from a red light (or a bus at its stop, or the player) still waiting for it
 const UNSTICK_SEEN = 250; // meters from the camera within which it squeezes through rather than starting over
 // Lanes across a junction where the road runs straight on (within 20 degrees) line up by position:
 // a lane further across is steered over to, this many meters along per meter across.
@@ -138,16 +139,16 @@ interface Car {
   latFrom: number;
   latGo: number;
   latLen: number;
-  // The lane it is moving over to because its own ends ahead (-1 none), the one it asks the cars
-  // there to let it into (near the end: -1 none), and seconds until it next weighs a lane change.
-  mergeTo: number;
+  // The lane it asks the cars to let it into because its own ends just ahead (-1 none), and
+  // seconds until it next weighs a lane change.
   ask: number;
   think: number;
   // The car it is following (-1 none), whether it is waiting for a reason (a red light, its bus stop,
-  // the player, or a car ahead doing so), seconds it has stood still without one, and seconds left
-  // squeezing through a jam that wouldn't clear.
+  // the player, or a car ahead doing so) and how many cars back from that reason it is, seconds it
+  // has stood still without one, and seconds left squeezing through a jam that wouldn't clear.
   lead: number;
   calm: boolean;
+  calmN: number;
   stuck: number;
   unstick: number;
   // Near the end of its stretch: the lane it will take in the next one, and the point just past
@@ -542,7 +543,6 @@ export class Traffic {
       car.pull = 0;
       car.lat = 0;
       car.fromSub = -1;
-      car.mergeTo = -1;
       car.ask = -1;
       car.prevLane = -1;
       car.seg = sampleLane(l, s, this.offsets[lane][sub], 0, this.sample);
@@ -1106,8 +1106,8 @@ export class Traffic {
           lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: bus ? 0.75 + Math.random() * 0.1 : 0.85 + Math.random() * 0.25, next: -1, claimed: -1,
           claimLane: -1, wait: 0, style, bus, len: bus ? BUS_LENGTH : FLEET[style].length, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
           stopLane: -1, stopS: 0, stopAt: 0, stopId: -1, served: -1, dwell: 0, pull: 0, curbShift: 0, lat: 0, fromSub: -1,
-          nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevSub: 0, dwellAll: 0, lead: -1, calm: false, stuck: 0, unstick: 0,
-          latFrom: 0, latGo: 0, latLen: 1, mergeTo: -1, ask: -1, think: Math.random(),
+          nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevSub: 0, dwellAll: 0, lead: -1, calm: false, calmN: 0, stuck: 0, unstick: 0,
+          latFrom: 0, latGo: 0, latLen: 1, ask: -1, think: Math.random(),
         };
         this.cars.push(car);
         if (!this.place(car)) car.lane = -1;
@@ -1215,7 +1215,6 @@ export class Traffic {
 
       const map = car.next >= 0 ? this.straightMap(car.lane, car.next) : null;
       const curb = this.offsets[car.lane].length - 1;
-      car.mergeTo = -1;
       car.ask = -1;
       if (car.bus) {
         const halt = this.busStop(car, toEnd, dt);
@@ -1226,8 +1225,7 @@ export class Traffic {
         // Pulling in at a stop on this stretch from another lane: move over to the curb lane first.
         if (car.stopLane === car.lane && car.dwell <= 0 && car.sub < curb) {
           const room = car.stopS - car.s - PULL_IN;
-          car.mergeTo = car.sub + 1;
-          if (car.fromSub < 0 && Math.abs(car.lat) < 1.5) this.moveTo(i, car, car.mergeTo, Math.min(Math.max(room / 60, 0), 1));
+          if (car.fromSub < 0 && Math.abs(car.lat) < 1.5) this.moveTo(i, car, car.sub + 1, Math.min(Math.max(room / 60, 0), 1));
         }
       } else if (car.fromSub < 0 && this.lead >= 0 && this.gap < PASS_BEHIND) {
         // Behind a bus at its stop: move over and pass it, if there is another lane with room.
@@ -1241,7 +1239,6 @@ export class Traffic {
         const left = this.laneEnd(lane, map.rank[car.sub]) - car.s - car.len / 2;
         if (left < ZONE) {
           const to = car.sub + map.dir[car.sub];
-          car.mergeTo = to;
           if (left < ASK || car.v < 2) car.ask = to;
           if (car.fromSub < 0 && Math.abs(car.lat) < 1.5 && this.moveTo(i, car, to, car.unstick > 0 ? -1 : Math.min(Math.max(left / ZONE, 0), 1))) {
             // Squeezing in ends the squeeze: from here it follows the lane it joined.
@@ -1292,7 +1289,11 @@ export class Traffic {
       car.v = Math.min(Math.max(v + acc * dt, 0), this.busCap);
       car.s += car.v * dt;
       const front = car.lead >= 0 ? this.cars[car.lead] : null;
-      car.calm = held || atStop || blocked || (front !== null && front.calm && leadGap < 12);
+      // (A bus waits for its stop once pulling up at it. Counting the cars back from the reason, a
+      // ring of cars each waiting on the one ahead, with no reason at its head, isn't calm for long.)
+      const halted = car.bus && (car.dwell > 0 || (car.stopLane === car.lane && car.pull > 0.05));
+      car.calmN = held || halted || blocked ? 0 : front !== null && front.calm && leadGap < 12 ? front.calmN + 1 : CALM_CHAIN + 1;
+      car.calm = car.calmN <= CALM_CHAIN;
       if (car.calm || car.v > 1.5 || car.unstick > 0) car.stuck = 0;
       else if (car.v < 0.5) car.stuck += dt;
       if (car.unstick > 0) car.unstick -= dt;

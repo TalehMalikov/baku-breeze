@@ -86,8 +86,9 @@ function glassMaterial(): MeshStandardMaterial {
  * above the arch, photo 6): a white-bordered lawn diamond round the monument
  * in a field of pale paving that breaks into stepped fingers, fourteen arms
  * of dark planting running out from it to white rosettes ("loops") with dark
- * beds, three to each quarter and one at either end of the cross axis with a
- * white spike beyond, and the white axis path across the whole lawn.
+ * beds: three to each quarter, parallel to its diagonal and ending in a
+ * staggered row, and one at either end of the cross axis with a white spike
+ * beyond; and the white axis path across the whole lawn.
  * Drawn at k px per meter round (cx, cy), the axis along canvas x; R is the lawn's radius.
  */
 function drawMotif(g: CanvasRenderingContext2D, k: number, cx: number, cy: number, R: number, rnd: () => number): void {
@@ -95,22 +96,24 @@ function drawMotif(g: CanvasRenderingContext2D, k: number, cx: number, cy: numbe
   const WHITE = '#ece8df';
   const LAWN = '#5d8238';
   const DARK = ['#3a2c24', '#40302a', '#33382a'];
-  // Arms: canvas angle, the rosette's distance, where the paved finger ends, and whether it ends the cross axis.
-  const arms: { a: number; r: number; end: number; tip: boolean }[] = [];
+  // Arms: the canvas angle they run at, their offset across it, how far out the rosette sits along
+  // it, where the paved finger ends, and whether it ends the cross axis.
+  const arms: { a: number; o: number; r: number; end: number; tip: boolean }[] = [];
   for (const su of [1, -1]) {
     for (const sv of [1, -1]) {
-      for (const [deg, rr, end] of [[30, 0.62, 0.5], [51, 0.66, 0.54], [71, 0.645, 0.51]]) {
-        const t = (deg * Math.PI) / 180;
-        arms.push({ a: Math.atan2(sv * Math.cos(t), su * Math.sin(t)), r: rr * R, end: end * R, tip: false });
+      // Offsets toward the cross axis and the rosettes' distance along the quarter's diagonal.
+      for (const [oc, along] of [[0.16, 0.6], [-0.04, 0.63], [-0.22, 0.56]]) {
+        arms.push({ a: Math.atan2(sv, su), o: oc * R * su * sv, r: along * R, end: (along - 0.12) * R, tip: false });
       }
     }
   }
-  for (const sv of [1, -1]) arms.push({ a: (sv * Math.PI) / 2, r: 0.585 * R, end: 0.48 * R, tip: true });
-  const inArm = (a: number, draw: () => void) => {
+  for (const sv of [1, -1]) arms.push({ a: (sv * Math.PI) / 2, o: 0, r: 0.585 * R, end: 0.48 * R, tip: true });
+  const inArm = (arm: { a: number; o: number }, draw: () => void) => {
     g.save();
     g.translate(cx, cy);
-    g.rotate(a);
+    g.rotate(arm.a);
     g.scale(k, k); // meters from here on: x out along the arm, y across it
+    g.translate(0, arm.o);
     draw();
     g.restore();
   };
@@ -131,35 +134,43 @@ function drawMotif(g: CanvasRenderingContext2D, k: number, cx: number, cy: numbe
     g.fill();
   };
   const D = 0.33 * R; // the diamond's outer half diagonal
-  // The paved field: a broad finger along every arm, stepped where they part, joined
-  // within each quarter and round the diamond.
+  const edge = D / Math.SQRT2; // where a quarter's arms leave the diamond, along its diagonal
+  // The paved field: a finger along every arm, stepped in near its end, joined to its
+  // neighbours most of the way out and round the diamond.
   g.fillStyle = PAVE;
   for (const arm of arms) {
-    inArm(arm.a, () => {
-      g.fillRect(0, -3.8, arm.end, 7.6);
-      g.fillRect(arm.end - 4, -2.6, 4, 5.2); // a step in
+    const w = arm.tip ? 7.6 : 5.8;
+    inArm(arm, () => {
+      g.fillRect(0, -w / 2, arm.end, w);
+      g.fillRect(arm.end - 4, -w / 2 + 1.2, 4, w - 2.4); // a step in
       g.fillRect(arm.end - 0.2, -1.4, arm.r - arm.end, 2.8); // a neck out to the rosette
     });
   }
   for (let q = 0; q < 4; q++) {
     const quarter = arms.slice(q * 3, q * 3 + 3);
-    g.beginPath();
-    g.moveTo(cx, cy);
-    for (const arm of quarter) g.lineTo(cx + Math.cos(arm.a) * 0.4 * R * k, cy + Math.sin(arm.a) * 0.4 * R * k);
-    g.closePath();
-    g.fill();
+    for (let i = 0; i < 2; i++) {
+      const [p, n] = [quarter[i], quarter[i + 1]];
+      const reach = Math.min(p.end, n.end) - 8;
+      g.save();
+      g.translate(cx, cy);
+      g.rotate(p.a);
+      g.scale(k, k);
+      g.fillRect(0, Math.min(p.o, n.o), reach, Math.abs(p.o - n.o));
+      g.restore();
+    }
   }
   diamond(D + 4.5, PAVE);
   // The diamond: a white border round a lawn.
   diamond(D, WHITE);
   diamond(D - 1.4, LAWN);
-  // The arms: a dark planted line from an oval bed near the diamond out to the rosette.
+  // The arms: a dark planted line from an oval bed by the diamond out to the rosette.
   for (const arm of arms) {
-    inArm(arm.a, () => {
+    const start = arm.tip ? D : edge;
+    inArm(arm, () => {
       g.fillStyle = DARK[2];
-      g.fillRect(D + 2.2, -0.32, arm.r - D - 4, 0.64);
-      ellipse(D + 3.2, 0, 1.1, 0.55, DARK[0]);
-      if (!arm.tip) ellipse(D + 8.6, 0, 0.9, 0.45, DARK[1]);
+      g.fillRect(start + 2.2, -0.32, arm.r - start - 4, 0.64);
+      ellipse(start + 3.2, 0, 1.1, 0.55, DARK[0]);
+      if (!arm.tip) ellipse(start + 8.6, 0, 0.9, 0.45, DARK[1]);
       else {
         ellipse(arm.end - 2.2, -1.5, 1.2, 0.7, DARK[0]);
         ellipse(arm.end - 2.2, 1.5, 1.2, 0.7, DARK[0]);

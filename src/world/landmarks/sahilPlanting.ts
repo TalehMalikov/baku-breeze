@@ -28,8 +28,8 @@ type Kind = TreeSpecies | 'ball' | 'standard' | 'thuja';
 
 /** Room each kind takes (crown radius at scale 1, meters), how close its trunk comes to paving, its sizes. */
 const KINDS: Record<Kind, { room: number; margin: number; scale: [number, number] }> = {
-  pine: { room: 3.3, margin: 1.4, scale: [0.95, 1.35] },
-  cypress: { room: 1.7, margin: 1.0, scale: [1.15, 1.6] },
+  pine: { room: 3.3, margin: 1.4, scale: [1.05, 1.45] },
+  cypress: { room: 1.6, margin: 1.0, scale: [1.3, 1.75] },
   broadleaf: { room: 4.2, margin: 1.8, scale: [0.85, 1.15] },
   mulberry: { room: 3.0, margin: 1.5, scale: [0.85, 1.1] },
   acacia: { room: 3.3, margin: 1.5, scale: [0.85, 1.1] },
@@ -47,14 +47,16 @@ const KINDS: Record<Kind, { room: number; margin: number; scale: [number, number
  * always find room) from crowding in. Phones leave the palms out: three more
  * tree forms to draw for a handful of trees.
  */
-type Zone = 'grove' | 'inner' | 'axis';
+type Zone = 'grove' | 'inner' | 'axis' | 'corner';
 const PASSES: { zone: Zone; mix: [Kind, number][]; tries: number; overlap: number }[] = [
-  { zone: 'grove', mix: [['broadleaf', 0.5], ['pine', 0.5]], tries: 9000, overlap: 0.85 },
+  { zone: 'grove', mix: [['broadleaf', 0.3], ['pine', 0.7]], tries: 9000, overlap: 0.85 },
   { zone: 'grove', mix: [['cypress', 1]], tries: 7000, overlap: 0.72 },
   { zone: 'inner', mix: [['olive', 0.45], ['cypress', 0.35], ['pine', 0.2]], tries: 4000, overlap: 1.35 },
   { zone: 'grove', mix: [['olive', 0.55], ['thuja', 0.3], ['palm', 0.15]], tries: 3000, overlap: 0.8 },
   { zone: 'inner', mix: [['ball', 0.55], ['thuja', 0.25], ['standard', 0.08], ['palm', 0.12]], tries: 3000, overlap: 1.5 },
   { zone: 'axis', mix: [['ball', 0.6], ['thuja', 0.3], ['standard', 0.1]], tries: 2000, overlap: 3.2 },
+  // The corners, where the diagonal paths come in from the crossings: open lawn, clipped shrubs, a few trees.
+  { zone: 'corner', mix: [['broadleaf', 0.2], ['cypress', 0.15], ['ball', 0.35], ['thuja', 0.22], ['standard', 0.08]], tries: 2500, overlap: 1.5 },
 ];
 const CAPS: Partial<Record<Kind, number>> = { cypress: 130, olive: 45, thuja: 50, ball: 95, standard: 26, palm: QUALITY.low ? 0 : 10 };
 
@@ -131,7 +133,8 @@ export function plantSahilGarden(terrain: Terrain): BufferGeometry[] {
       const inner = inside(x, z, loop);
       if (inner && Math.hypot(x - C[0], z - C[1]) < PLAZA_R + 4) continue;
       // Inside the loop: trees either side of the pools' paths, only shrubs on the axis between them.
-      const zone: Zone = !inner ? 'grove' : Math.abs(b) < 9 ? 'axis' : 'inner';
+      const corner = OUTLINE.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 24);
+      const zone: Zone = corner && !inner ? 'corner' : !inner ? 'grove' : Math.abs(b) < 9 && Math.abs(a) < 98 ? 'axis' : 'inner';
       if (zone !== pass.zone) continue;
       const kind = pick(pass.mix);
       if ((count[kind] ?? 0) >= (CAPS[kind] ?? Infinity)) continue;

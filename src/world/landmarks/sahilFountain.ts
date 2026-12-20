@@ -255,7 +255,8 @@ function lathe(profile: [number, number, number][], w: number, seg: number): Buf
   const pos: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
-  const base = new Color('#a8884a');
+  // Old bronze, browner than new gold (the 2018 photo, in the shade of the plaza's trees).
+  const base = new Color('#8f7038');
   const n = profile.length;
   for (let s = 0; s < seg; s++) {
     const t = (s / seg) * Math.PI * 2;
@@ -343,7 +344,7 @@ function waterMaterial(inner: number): MeshStandardMaterial {
 	float rho = length( wp - ${c} );
 	bool basin = rho < ${r(inner + 0.1)};
 	// Paler in the shallows near the coping, where the floor shows; foam where the arcs land and under the cups.
-	float floorShow = basin ? smoothstep( ${r(inner - 2.5)}, ${r(inner)}, rho ) * 0.35 : 0.2;
+	float floorShow = basin ? smoothstep( ${r(inner - 2.5)}, ${r(inner)}, rho ) * 0.3 : 0.12;
 	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.55, 0.68, 0.64 ), floorShow ) * ( 1.0 + 0.1 * caustic * near );
 	float foam = 0.0;
 	if ( basin ) {
@@ -378,7 +379,7 @@ function waterMaterial(inner: number): MeshStandardMaterial {
 	totalEmissiveRadiance += vec3( 1.0, 0.9, 0.72 ) * glow * 0.06 * cityLights;
 }`,
   });
-  addSkyReflection(material, 0.55);
+  addSkyReflection(material, 0.4);
   return material;
 }
 

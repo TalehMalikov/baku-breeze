@@ -212,6 +212,12 @@ export function clearFurniture(test: (x: number, z: number) => boolean): void {
 }
 const furnitureCleared = (x: number, z: number) => clearedFurniture.some((test) => test(x, z));
 
+/** Lamps a landmark sets out itself (kind as in props.lamps), added while the city is built. */
+const addedLamps: { x: number; z: number; heading: number; kind: number }[] = [];
+export function addLamps(lamps: readonly { x: number; z: number; heading: number; kind: number }[]): void {
+  addedLamps.push(...lamps);
+}
+
 function insideRing(x: number, z: number, ring: [number, number][]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -430,6 +436,7 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     if (promenadeGround.contains(x, z) || furnitureCleared(x, z) || tarqovuFurnished(x, z) || propCleared(x, z, 'lamps')) continue;
     bucket(x, z).lamps[L[i + 2]].push({ x, z, heading: L[i + 3], kind: L[i + 2] });
   }
+  for (const lamp of addedLamps) bucket(lamp.x, lamp.z).lamps[lamp.kind].push({ ...lamp });
   const B = props.benches;
   for (let i = 0; i < B.length; i += 3) {
     const x = B[i] * s;

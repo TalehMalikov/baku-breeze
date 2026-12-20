@@ -15,6 +15,7 @@ import { BULBUL11, BULBUL11_FRONTS, BULBUL11_ID, buildBulbul11 } from './bulbul1
 import { buildHotel, HOTEL, HOTEL_FRONTS, HOTEL_ID } from './hotel';
 import { buildSahilIncisi, SAHIL_FRONTS, SAHIL_ID, SAHIL_RINGS } from './sahilIncisi';
 import { buildSeamen, SEAMEN, SEAMEN_FRONTS, SEAMEN_ID } from './seamen';
+import { furnishBulbul } from './street';
 import { buildWhiteTower, WHITE_TOWER, WHITE_TOWER_FRONTS, WHITE_TOWER_ID } from './whiteTower';
 
 /**
@@ -64,6 +65,7 @@ export function createBulbul(terrain: Terrain): { group: Group; footprints: Foot
   clearFurniture(inside);
   const fronts = [...SAHIL_FRONTS, ...WHITE_TOWER_FRONTS, ...SEAMEN_FRONTS, ...BULBUL11_FRONTS, ...HOTEL_FRONTS];
   hideDabBuildings((x, z) => inside(x, z) || fronts.some((f) => nearRun(x, z, f, 3.5)));
+  furnishBulbul(b, terrain, fronts, inside);
   for (const r of rings) footprints.push(footprintFromPolygon([r.flat()], 1));
 
   const stone = new Mesh(b.stone.build(), facade);

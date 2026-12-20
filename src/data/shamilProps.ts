@@ -1,3 +1,4 @@
+import { QUALITY } from '../render/quality';
 import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies } from './propsData';
 
 /**
@@ -25,6 +26,8 @@ const GARDEN: [[number, number], [number, number]] = [[-679.2, 54.1], [-659.4, -
 const FORECOURT: [number, number] = [32.4, 43.0];
 
 export function withShamilProps(props: PropsData): PropsData {
+  // Phones keep the trees they had: the extra species and pits would cost draw calls there.
+  if (QUALITY.low) return props;
   const P = props.precision;
   const trees = [...props.trees];
   const count = trees.length / 4;

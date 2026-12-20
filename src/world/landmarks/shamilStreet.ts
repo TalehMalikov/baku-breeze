@@ -69,10 +69,12 @@ function kiosk(mb: MeshBuilder, terrain: Terrain, low: boolean): void {
     const py0 = y0 + 0.45;
     const py1 = ledge - 0.35;
     // The panel's frame stands out; the carving sits in it.
-    fbox(mb, w, pu0 - 0.06, pu1 + 0.06, py0 - 0.06, py0, 0, 0.035, TRIM);
-    fbox(mb, w, pu0 - 0.06, pu1 + 0.06, py1, py1 + 0.06, 0, 0.035, TRIM);
-    fbox(mb, w, pu0 - 0.06, pu0, py0, py1, 0, 0.035, TRIM);
-    fbox(mb, w, pu1, pu1 + 0.06, py0, py1, 0, 0.035, TRIM);
+    if (!low) {
+      fbox(mb, w, pu0 - 0.06, pu1 + 0.06, py0 - 0.06, py0, 0, 0.035, TRIM);
+      fbox(mb, w, pu0 - 0.06, pu1 + 0.06, py1, py1 + 0.06, 0, 0.035, TRIM);
+      fbox(mb, w, pu0 - 0.06, pu0, py0, py1, 0, 0.035, TRIM);
+      fbox(mb, w, pu1, pu1 + 0.06, py0, py1, 0, 0.035, TRIM);
+    }
     wallPolygon(mb, w, [[pu0, py0], [pu1, py0], [pu1, py1], [pu0, py1]], T(AK.carve, PANEL.lattice, 0, 0.5), 0.004, (u, y) => [((u - pu0) * lw) / 0.7, ((y - py0) * lw) / 0.7]);
     moulding(mb, w, 0, side, ledge, LEDGE, TRIM, -m, m);
     // The upper stage: two pointed arches, each filled with a pierced girih screen set back in it.
@@ -83,14 +85,15 @@ function kiosk(mb: MeshBuilder, terrain: Terrain, low: boolean): void {
       const u0 = 0.1 + j * (aw + 0.12);
       arches.push({ u0, u1: u0 + aw, y0: ys + 0.08, y1: top - 0.12 - aw * 0.55, rise: aw * 0.55 });
     }
-    wallFace(mb, w, 0, side, ys, top, arches, TRIM);
+    // On phones the screens sit flush in an unbroken wall.
+    wallFace(mb, w, 0, side, ys, top, low ? [] : arches, TRIM);
     for (const op of arches) {
-      reveal(mb, w, op, 0.09, TRIM);
+      if (!low) reveal(mb, w, op, 0.09, TRIM);
       const arc = pointedArch(op.u1 - op.u0, op.rise!, 12);
       const mid = (op.u0 + op.u1) / 2;
       const pts: V2[] = [[op.u0, op.y0], [op.u1, op.y0], [op.u1, op.y1], ...arc.slice(1, -1).reverse().map(([u, y]) => [mid + u, op.y1 + y] as V2), [op.u0, op.y1]];
       const k = lw / 0.57;
-      wallPolygon(mb, w, pts, T(AK.carve, PANEL.lattice, 1, 0.5), -0.09, (u, y) => [(u - mid) * k + lw * 2.5, (y - op.y0) * k]);
+      wallPolygon(mb, w, pts, T(AK.carve, PANEL.lattice, 1, 0.5), low ? 0.004 : -0.09, (u, y) => [(u - mid) * k + lw * 2.5, (y - op.y0) * k]);
     }
     moulding(mb, w, 0, side, top, CORNICE, TRIM, -m, m);
   }

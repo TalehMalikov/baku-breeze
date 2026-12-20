@@ -460,7 +460,10 @@ function buildPavilion(ctx: Ctx, ring: V2[]): void {
   const holes: Opening[] = [];
   for (const center of [(0.55 + p0) / 2, (p1 + L - 0.55) / 2]) {
     for (const du of [-0.76, 0.76]) {
-      for (const [k, r] of H.pavRows.entries()) holes.push(pavWindow(ctx, fw, center + du, Y0 + r.sill, r.h, k));
+      for (const [k, r] of H.pavRows.entries()) {
+        const op = pavWindow(ctx, fw, center + du, Y0 + r.sill, r.h, k);
+        if (op) holes.push(op);
+      }
     }
   }
   wallFace(main, fw, 0, p0, lowG, Y0 + H.pavAttic, holes.filter((h) => h.u1 < p0), WALL);
@@ -472,7 +475,7 @@ function buildPavilion(ctx: Ctx, ring: V2[]): void {
   }
   // Sides and back: the sides show one window column each; above the wings' roofs everything shows.
   for (const [w, uc] of [[north, 2.9], [south, PAV_DEPTH - 3.5]] as const) {
-    const hs = H.pavRows.map((r, k) => pavWindow(ctx, w, uc, Y0 + r.sill, r.h, k));
+    const hs = H.pavRows.map((r, k) => pavWindow(ctx, w, uc, Y0 + r.sill, r.h, k)).filter((h): h is Opening => h !== null);
     wallFace(main, w, 0, w.len, lowG, Y0 + H.pavAttic, hs, WALL);
   }
   wallFace(main, rear, 0, rear.len, Y0 + H.cornice, Y0 + H.pavAttic, [], WALL);
@@ -493,10 +496,14 @@ function buildPavilion(ctx: Ctx, ring: V2[]): void {
 }
 
 /** A flank window of the pavilion: taller, with a pediment over a frieze, the pair sharing its rhythm. */
-function pavWindow(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, row: number): Opening {
+function pavWindow(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, row: number): Opening | null {
   const { main, detail } = ctx;
   const hw = 0.6;
   const op: Opening = { u0: uc - hw, u1: uc + hw, y0: sill, y1: sill + h };
+  if (ctx.low) {
+    pediment(main, w, uc, hw + 0.3, sill + h + 0.2, row === 0 ? 0.42 : 0.48, 0, 0.15, TRIM);
+    return flatWindow(ctx, w, op);
+  }
   reveal(main, w, op, REVEAL + 0.04, TRIM);
   glass(main, w, op, REVEAL + 0.04);
   fbox(main, w, uc - hw - 0.16, uc + hw + 0.16, sill - 0.12, sill, 0, 0.18, TRIM);

@@ -1,5 +1,4 @@
 import { CanvasTexture, DoubleSide, Group, Mesh, MeshStandardMaterial, SRGBColorSpace } from 'three';
-import type { Building, CityData } from '../../data/cityData';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
@@ -24,13 +23,11 @@ import { stoneMaterial } from './stone';
  * canopy, the blue BAKI METROPOLİTENİ sign with the red M and a lit M blade
  * sign over the pavement.
  *
- * The block itself is drawn by the city's building code: DriveAtBaku's map
- * paves over its outline (it keeps only the two small buildings in the
- * courtyard), so the city draws OSM's outline in four parts of its own
- * heights: the twelve-storey corner pavilion, the wings along both streets,
- * and the lower old houses at the west end. The pavilion carries the arched
- * gable over its cut corner, two cupolas and the red script letters on its
- * roof ("Sahil" over Bülbül, "İncisi" over Üzeyir Hacıbəyli).
+ * The block itself is bulbul/sahilIncisi.ts's (DriveAtBaku's map paves over
+ * its outline): the twelve-storey corner pavilion, the wings along both
+ * streets, and the lower old houses at the west end. The pavilion carries the
+ * arched gable over its cut corner, two cupolas and the red script letters on
+ * its roof ("Sahil" over Bülbül, "İncisi" over Üzeyir Hacıbəyli), drawn here.
  */
 
 /** OSM's outline of the block over the station (a multipolygon with a light well). */
@@ -71,18 +68,6 @@ const CORNER_E: V2 = [617.8, -663.2]; // its east end, on Bülbül
 const ENTRANCE: V2 = [631.5, -631.4]; // the way in (OSM node 11760387618), on the Bülbül front
 const EXIT: V2 = [584.4, -652.9]; // the way out (OSM node 5158432039), on the Üzeyir Hacıbəyli front
 const BULBUL_END: V2 = [640.5, -610.7]; // the Bülbül wing's south end
-
-/**
- * The parts to draw instead of OSM's single outline, or none if the data has no
- * such building. Phones keep the plain outline (no more geometry there).
- */
-export function sahilParts(data: CityData): Building[] {
-  if (QUALITY.low) return [];
-  const original = data.buildings.find((b) => b[0] === SAHIL_BUILDING);
-  if (!original) return [];
-  const k = data.precision / 10;
-  return PARTS.map((p) => [p.id, Math.round(p.height * k), 0, original[3], p.rings.map((r) => r.map((v) => Math.round(v * k))), p.style] as Building);
-}
 
 /** The pavilion's ring in meters, for its height above the ground. */
 const pavilionRing = (): number[] => PARTS[0].rings[0].map((v) => v / 10);

@@ -5,6 +5,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   Vector3,
+  type BufferGeometry,
   type Camera,
   type Object3D,
   type Scene,
@@ -67,6 +68,32 @@ export function prepareDriveAtBaku(): void {
     box: { x0: Math.min(b.x0, s.x0), z0: Math.min(b.z0, s.z0), x1: Math.max(b.x1, s.x1), z1: Math.max(b.z1, s.z1) },
     outside: (poly) => a.outside(poly).flatMap((p) => square.outside(p)),
   });
+}
+
+const hidden: ((x: number, z: number) => boolean)[] = [];
+/** Leaves out his building faces whose middle passes `test` (where we draw our own, as along Bülbül Avenue). */
+export function hideDabBuildings(test: (x: number, z: number) => boolean): void {
+  hidden.push(test);
+}
+
+/** Drops the triangles of a laid-out building mesh whose middle a hidden test claims. */
+function dropHidden(g: BufferGeometry, pos: Float32Array): void {
+  if (!hidden.length) return;
+  const index = g.getIndex();
+  const count = index ? index.count : pos.length / 3;
+  const at = (k: number) => (index ? index.getX(k) : k);
+  const keep: number[] = [];
+  let dropped = 0;
+  for (let t = 0; t + 2 < count; t += 3) {
+    const a = at(t);
+    const b = at(t + 1);
+    const c = at(t + 2);
+    const x = (pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3;
+    const z = (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3;
+    if (hidden.some((h) => h(x, z))) dropped++;
+    else keep.push(a, b, c);
+  }
+  if (dropped) g.setIndex(keep);
 }
 
 /** Our landmarks' own ground inside the district (convex rings, flat world x, z, counterclockwise). */
@@ -437,6 +464,7 @@ export class DriveAtBaku {
       if (nrm) g.setAttribute('normal', new BufferAttribute(outN, 3));
       if (uv) g.setAttribute('uv', new BufferAttribute(uv, 2));
       if (kind === 'building' || kind === 'gh') g.setAttribute('dabAbove', new BufferAttribute(above, 1));
+      if (kind === 'building') dropHidden(g, out);
       g.computeBoundingSphere();
       g.computeBoundingBox();
       mesh.position.set(0, 0, 0);

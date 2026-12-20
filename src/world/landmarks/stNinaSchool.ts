@@ -51,8 +51,7 @@ const PORTICO_EDGE = 9;
 const H = {
   plinth: 0.55,
   gfSill: 1.05,
-  gfSpring: 3.7,
-  gfRise: 0.3,
+  gfHead: 3.95,
   doorSpring: 3.35,
   gfTop: 5.0, // the string course's foot
   bal0: 5.42, // the balustrade's foot (on the string course)
@@ -72,8 +71,8 @@ const H = {
 /** The mansard's slope: rise over inset. */
 const MANSARD_INSET = 1.4;
 const PAV_INSET = 1.45;
-/** Pavilions: their width along each face and how far they stand forward. */
-const PAV_W = 8.6;
+/** Pavilions: their width along each face (three bays) and how far they stand forward. */
+const PAV_W = 10.2;
 const PAV_OUT = 0.35;
 /** The portico: half its width, how far it stands forward, the column spacing. */
 const PORT_HALF = 10.9;
@@ -87,7 +86,8 @@ const BAY = 3.3;
 const T = (kind: number, a = 0, b = 0, c = 0): Tag => [kind, a, b, c];
 /** Floodlight boost on the stone: the school is lit brighter than the Academy's default. */
 const LIT = 0.6;
-const WALL = T(AK.wall, 0, CREAM, LIT);
+/** The ground floor is lit a little less than the floors over it, as in the night photos. */
+const WALL = T(AK.wall, 0, CREAM, 0.2);
 const TRIM = T(AK.trim, 0, CREAM, LIT);
 const TIN = T(AK.tin);
 const ROOF = T(AK.roof);
@@ -203,11 +203,11 @@ interface Layout {
 function bayLayout(z: Zone): Layout {
   const len = z.u1 - z.u0;
   if (z.kind === 'pav') {
-    // Two windows between paired pilasters at the pavilion's edges.
+    // Three windows: coupled pilasters at the pavilion's edges, single ones between the windows.
     const a = z.u0 + (z.u0 < 0 ? PAV_OUT : 0);
     const b = z.u1 - (z.u0 < 0 ? 0 : PAV_OUT);
     const m = (a + b) / 2;
-    return { windows: [m - 1.55, m + 1.55], piers: [a + 0.55, a + 1.45, b - 1.45, b - 0.55], doors: [], columns: [] };
+    return { windows: [m - 3, m, m + 3], piers: [a + 0.32, a + 0.86, m - 1.5, m + 1.5, b - 0.86, b - 0.32], doors: [], columns: [] };
   }
   if (z.kind === 'portico') {
     const c = (z.u0 + z.u1) / 2;
@@ -225,6 +225,7 @@ function bayLayout(z: Zone): Layout {
   const count = Math.max(1, Math.round(len / BAY));
   const pitch = len / count;
   const windows = Array.from({ length: count }, (_, k) => z.u0 + (k + 0.5) * pitch);
+  // Coupled giant pilasters between the wing's bays (a single one at the building's plain corners).
   const piers = z.kind === 'wing' ? Array.from({ length: count + 1 }, (_, k) => z.u0 + k * pitch) : [];
   return { windows, piers, doors: [], columns: [] };
 }
@@ -254,20 +255,25 @@ function buildEdge(ctx: Ctx, edge: Wall, i: number, zones: Zone[]): void {
     }
     // Wing pilasters where a forward neighbour has its own.
     const forwardAt = (u: number) => zones.some((o) => o !== z && o.out > 0 && (Math.abs(o.u0 - u) < 0.01 || Math.abs(o.u1 - u) < 0.01));
-    if (z.kind === 'wing') lay.piers = lay.piers.filter((u) => !forwardAt(u));
+    if (z.kind === 'wing') {
+      lay.piers = lay.piers
+        .filter((u) => !forwardAt(u))
+        .flatMap((u) => (u < 0.01 ? [u + 0.3] : u > edge.len - 0.01 ? [u - 0.3] : [u - 0.37, u + 0.37]));
+    }
 
-    // The ground floor: channelled stone, windows under flat arches, the portico's doors.
+    // The ground floor: channelled stone, tall windows under flat arches, the portico's doors.
     main.ground = Y0 - 0.4;
     const gf: Opening[] = [];
     for (const uc of lay.windows) {
       if (lay.doors.some((d) => Math.abs(d - uc) < 0.1)) continue;
       const sill = Math.max(Y0 + H.gfSill, ground(uc) + 0.45);
-      const op: Opening = { u0: uc - GF_W / 2, u1: uc + GF_W / 2, y0: sill, y1: Y0 + H.gfSpring, rise: H.gfRise, segment: true };
+      const op: Opening = { u0: uc - GF_W / 2, u1: uc + GF_W / 2, y0: sill, y1: Y0 + H.gfHead };
       gf.push(op);
       reveal(main, w, op, 0.34, TRIM);
       glass(main, w, op, 0.3, AK.glass, false, true);
-      // The flat arch's voussoirs: a keystone and two blocks either side, standing a little proud.
-      keystone(detail, w, uc, op.y1 + H.gfRise, 0.36, 0.62, 0.08);
+      // The flat arch: a band of voussoirs over the head, its keystone standing proud.
+      fbox(main, w, op.u0 - 0.22, op.u1 + 0.22, op.y1, op.y1 + 0.52, 0, 0.04, TRIM);
+      keystone(detail, w, uc, op.y1, 0.44, 0.68, 0.13);
       fbox(detail, w, op.u0 - 0.12, op.u1 + 0.12, op.y0 - 0.12, op.y0, 0, 0.1, TRIM);
     }
     for (const uc of lay.doors) {
@@ -318,7 +324,7 @@ function buildEdge(ctx: Ctx, edge: Wall, i: number, zones: Zone[]): void {
 
     if (front) {
       balustrade(ctx, w, z, lay);
-      for (const u of lay.piers) pilaster(ctx, w, u);
+      for (const u of lay.piers) pilaster(ctx, w, u, z.kind === 'portico' ? 0.36 : 0.22);
       for (const u of lay.columns) column(ctx, w, u);
     }
 
@@ -402,24 +408,33 @@ function archFrame(mb: MeshBuilder, w: Wall, op: Opening, bw: number, o: number)
   }
 }
 
-/** The balustrade on the string course: pedestals at the piers, balusters between, a handrail. */
+/** The balustrade on the string course: pedestals under the pilasters and columns, balusters between, a handrail. */
 function balustrade(ctx: Ctx, w: Wall, z: Zone, lay: Layout): void {
   const { main, detail, Y0 } = ctx;
   const y0 = Y0 + H.bal0;
   const y1 = Y0 + H.bal1;
-  const posts = [...lay.piers, ...lay.columns].sort((a, b) => a - b);
-  const stops = [z.u0, ...posts, z.u1];
+  // One pedestal under each pilaster or coupled pair, a deeper one under each column.
+  const peds: { u0: number; u1: number; o: number }[] = [];
+  for (const u of [...lay.piers].sort((p, q) => p - q)) {
+    const last = peds[peds.length - 1];
+    if (last && u - 0.34 - last.u1 < 0.3) last.u1 = u + 0.34;
+    else peds.push({ u0: u - 0.34, u1: u + 0.34, o: 0.34 });
+  }
+  for (const u of lay.columns) peds.push({ u0: u - 0.55, u1: u + 0.55, o: 0.95 });
+  peds.sort((p, q) => p.u0 - q.u0);
   // The rails run the zone's length; the pedestals stand over them.
   fbox(main, w, z.u0, z.u1, y0, y0 + 0.13, 0, 0.27, TRIM);
   fbox(main, w, z.u0, z.u1, y1 - 0.16, y1, 0, 0.3, TRIM);
-  for (const u of posts) {
-    const hw = lay.columns.includes(u) ? 0.55 : 0.48;
-    fbox(main, w, u - hw, u + hw, y0, y1 + 0.04, 0, lay.columns.includes(u) ? 0.95 : 0.34, TRIM);
-  }
+  for (const p of peds) fbox(main, w, p.u0, p.u1, y0, y1 + 0.04, 0, p.o, TRIM);
   // Balusters between the pedestals.
-  for (let k = 0; k + 1 < stops.length; k++) {
-    const a = stops[k] + (k === 0 ? 0.25 : 0.62);
-    const b = stops[k + 1] - (k + 1 === stops.length - 1 ? 0.25 : 0.62);
+  const gaps: V2[] = [];
+  let at = z.u0 + 0.25;
+  for (const p of peds) {
+    gaps.push([at, p.u0 - 0.12]);
+    at = p.u1 + 0.12;
+  }
+  gaps.push([at, z.u1 - 0.25]);
+  for (const [a, b] of gaps) {
     if (b - a < 0.3) continue;
     const count = Math.max(1, Math.round((b - a) / 0.27));
     const step = (b - a) / count;
@@ -457,17 +472,18 @@ function baluster(mb: MeshBuilder, w: Wall, u: number, y0: number, y1: number, o
 }
 
 /** A giant pilaster from the balustrade to the architrave: base, shaft, capital. */
-function pilaster(ctx: Ctx, w: Wall, u: number): void {
+function pilaster(ctx: Ctx, w: Wall, u: number, hw = 0.22): void {
   const { main, detail, Y0 } = ctx;
-  fbox(main, w, u - 0.36, u + 0.36, Y0 + H.bal1, Y0 + H.cap0, 0, 0.15, TRIM);
-  fbox(detail, w, u - 0.44, u + 0.44, Y0 + H.bal1, Y0 + H.bal1 + 0.28, 0, 0.21, TRIM);
+  fbox(main, w, u - hw, u + hw, Y0 + H.bal1, Y0 + H.cap0, 0, 0.17, TRIM);
+  fbox(detail, w, u - hw - 0.07, u + hw + 0.07, Y0 + H.bal1, Y0 + H.bal1 + 0.28, 0, 0.23, TRIM);
   // A simplified Corinthian capital: a carved bell under a square abacus.
-  wallPolygon(detail, w, [[u - 0.36, Y0 + H.cap0], [u + 0.36, Y0 + H.cap0], [u + 0.44, Y0 + H.arch0 - 0.12], [u - 0.44, Y0 + H.arch0 - 0.12]], T(AK.carve, PANEL.rosette, 0, LIT), 0.19, (uu, y) => {
+  const cw = hw + 0.07;
+  wallPolygon(detail, w, [[u - hw, Y0 + H.cap0], [u + hw, Y0 + H.cap0], [u + cw, Y0 + H.arch0 - 0.12], [u - cw, Y0 + H.arch0 - 0.12]], T(AK.carve, PANEL.rosette, 0, LIT), 0.21, (uu, y) => {
     const [pw] = panelSize(PANEL.rosette);
-    return [((uu - u + 0.44) / 0.88) * pw, ((y - Y0 - H.cap0) / 0.88) * pw];
+    return [((uu - u + cw) / (2 * cw)) * pw, ((y - Y0 - H.cap0) / (2 * cw)) * pw];
   });
-  fbox(main, w, u - 0.47, u + 0.47, Y0 + H.cap0, Y0 + H.arch0 - 0.12, 0, 0.18, TRIM);
-  fbox(main, w, u - 0.52, u + 0.52, Y0 + H.arch0 - 0.12, Y0 + H.arch0, 0, 0.24, TRIM);
+  fbox(main, w, u - cw - 0.03, u + cw + 0.03, Y0 + H.cap0, Y0 + H.arch0 - 0.12, 0, 0.2, TRIM);
+  fbox(main, w, u - cw - 0.08, u + cw + 0.08, Y0 + H.arch0 - 0.12, Y0 + H.arch0, 0, 0.26, TRIM);
 }
 
 /** An engaged column of the portico, from its pedestal on the balustrade to the architrave. */

@@ -797,7 +797,10 @@ export function academyMaterials(): AcademyMaterials {
 		vec2 q = vAcUv;
 		float W = vAcTag.z;
 		float H = vAcTag.w;
-		float id = vAcTag.y;
+		// The id snapped to its whole number (interpolation leaves it a hair off, which the hash would
+		// turn into speckle); a half id (BROWN_FRAMES) marks brown frames.
+		float id = floor( vAcTag.y + 0.25 );
+		bool brown = fract( vAcTag.y + 0.25 ) > 0.5;
 		float r = acHash( vec2( id * 1.37, 7.1 ) );
 		float fr = 0.065;
 		float frame = 1.0 - acBox( q, vec2( W, H ) * 0.5, vec2( W, H ) * 0.5 - fr, acFw );
@@ -822,8 +825,8 @@ export function academyMaterials(): AcademyMaterials {
 		vec3 room = vec3( 0.03, 0.033, 0.036 ) * ( 0.8 + 0.4 * fract( r * 3.3 ) );
 		vec3 blind = vec3( 0.34, 0.33, 0.3 ) * ( 0.7 + 0.3 * fract( r * 5.7 ) );
 		vec3 glassCol = mix( room, blind, blinds * 0.85 );
-		// Dark brown frames on half ids (BROWN_FRAMES, the school's), white uPVC otherwise.
-		vec3 frameCol = id < -0.5 ? vec3( 0.03, 0.03, 0.03 ) : abs( fract( id ) - 0.5 ) < 0.25 ? vec3( 0.085, 0.04, 0.02 ) : vec3( 0.78, 0.78, 0.76 );
+		// Brown wooden frames on half ids (BROWN_FRAMES, the school's), white uPVC otherwise.
+		vec3 frameCol = id < -0.5 ? vec3( 0.03, 0.03, 0.03 ) : brown ? vec3( 0.2, 0.068, 0.02 ) : vec3( 0.78, 0.78, 0.76 );
 		diffuseColor.rgb = mix( glassCol, frameCol, frame );
 		acRough = mix( 0.14, 0.45, frame );
 		acFlat = 1.0;
@@ -845,7 +848,7 @@ export function academyMaterials(): AcademyMaterials {
 			+ acBox( vec2( x, q.y ), vec2( lw * 0.5, H * 0.8 ), vec2( lw * 0.32, H * 0.13 ), acFw );
 		float edge = 1.0 - acBox( vec2( x, q.y ), vec2( lw * 0.5, H * 0.47 ), vec2( lw * 0.32 + 0.025, H * 0.15 + 0.025 ), acFw );
 		float gap = acLine( q.x, W * 0.5, 0.008, acFw.x );
-		vec3 paint = abs( fract( vAcTag.y ) - 0.5 ) < 0.25 ? vec3( 0.075, 0.035, 0.016 ) : vec3( 0.82, 0.82, 0.8 );
+		vec3 paint = fract( vAcTag.y + 0.25 ) > 0.5 ? vec3( 0.075, 0.035, 0.016 ) : vec3( 0.82, 0.82, 0.8 );
 		diffuseColor.rgb = paint * ( 1.0 - 0.18 * gap ) * ( 0.9 + 0.1 * panel ) * ( 1.0 - 0.12 * ( 1.0 - edge ) * ( 1.0 - panel ) * acNear );
 		// The handles.
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.55, 0.48, 0.3 ), acBox( q, vec2( W * 0.5, H * 0.45 ), vec2( 0.05, 0.12 ), acFw ) * ( 1.0 - acBox( q, vec2( W * 0.5, H * 0.45 ), vec2( 0.012, 0.12 ), acFw ) ) );

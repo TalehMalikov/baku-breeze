@@ -223,6 +223,7 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 	vec2 bbFw = max( fwidth( vBbUv ), vec2( 1e-4 ) );
 	float bbNear = 1.0 - smoothstep( 0.02, 0.08, max( bbFw.x, bbFw.y ) );
 	float bbRough = -1.0;
+	float bbRefl = 0.0;
 	float bbMetal = 0.0;
 	vec3 bbGlow = vec3( 0.0 );
 	vec3 bbDay = vec3( 0.0 );
@@ -309,17 +310,20 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 			float unit = step( 0.16, cx ) * step( cx, 0.84 ) * step( uv.y, shelfTop ) * step( 0.3, bbHash( vec2( ci, id ) ) );
 			float edge = step( 0.86, fract( uv.y / 0.6 ) ) * unit * bbNear;
 			float counter = step( uv.y, 1.0 ) * step( 0.62, bbHash( vec2( ci, id + 3.0 ) ) );
-			vec3 back = mix( vec3( 0.36, 0.3, 0.23 ), vec3( 0.32, 0.31, 0.29 ), r2 );
-			room = back * ( 0.5 + 0.5 * smoothstep( 0.0, h, uv.y ) );
-			room = mix( room, vec3( 0.07, 0.06, 0.05 ), unit );
-			room = mix( room, vec3( 0.2, 0.16, 0.12 ), edge * 0.8 );
-			room = mix( room, vec3( 0.05, 0.045, 0.04 ), counter );
-			room *= 0.42 + 0.2 * r1;
+			vec3 back = mix( vec3( 0.3, 0.27, 0.22 ), vec3( 0.27, 0.27, 0.26 ), r2 );
+			room = back * ( 0.45 + 0.55 * smoothstep( 0.0, h, uv.y ) );
+			room = mix( room, vec3( 0.06, 0.055, 0.05 ), unit );
+			room = mix( room, vec3( 0.18, 0.15, 0.11 ), edge * 0.8 );
+			room = mix( room, vec3( 0.045, 0.04, 0.035 ), counter );
+			// Warm light from the ceiling along the top of the glass.
+			room += vec3( 0.3, 0.2, 0.1 ) * smoothstep( h - 1.3, h - 0.2, uv.y ) * 0.5;
+			room *= 0.36 + 0.16 * r1;
 		}
 		diffuseColor.rgb = mix( room, frameCol, frame );
 		// Shop glass is darker and more reflective (the sky and the street in it) than the windows above.
 		float shopGlass = bbKind == ${BK.shop}.0 ? 1.0 : 0.0;
-		bbRough = mix( mix( 0.06, 0.035, shopGlass ), 0.45, frame );
+		bbRough = mix( mix( 0.06, 0.13, shopGlass ), 0.45, frame );
+		bbRefl = shopGlass * ( 1.0 - frame );
 		bbMetal = mix( mix( 0.25, 0.5, shopGlass ), 0.0, frame );
 		// After dark: about half the rooms lit, warm or cool; every shop bright.
 		if ( bbKind == ${BK.glass}.0 ) {
@@ -387,7 +391,12 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\tif ( bbRough >= 0.0 ) roughnessFactor = bbRough;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor = bbMetal;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += bbGlow * bbCity + bbDay;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += bbGlow * bbCity + bbDay;')
+      // The scene's sky is dimmed to serve as ambient light: shop glass reflects it at its real brightness (as patches.ts's addSkyReflection).
+      .replace(
+        '#include <lights_fragment_end>',
+        '#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )\n\tradiance *= mix( 1.0, clamp( 0.8 / max( envMapIntensity, 1e-3 ), 1.0, 2.5 ), bbRefl );\n#endif\n#include <lights_fragment_end>',
+      );
   });
   addLampLight(facade, { height: 'max( vGlow, 0.0 )' });
 

@@ -239,6 +239,10 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
       else if (bk === 'round') roundBalcony(b, w, uc, Math.min(1.9, (bay.u1 - bay.u0) / 2 - 0.15), y0 + 0.02, 0.85, win.style.trim, spec.railing ?? IRON.balusters);
       else if (bk === 'full') balcony(b, w, op.u0 - 0.45, op.u1 + 0.45, y0 + 0.02, 0.9, win.style.trim, spec.railing ?? IRON.lattice);
       else if (bk === 'wide') balcony(b, w, bay.u0 + 0.12, bay.u1 - 0.12, y0 + 0.02, 1.15, win.style.trim, spec.railing ?? IRON.lattice);
+      // Air conditioners on the pier beside some windows, as on every Baku front.
+      if (!st.pilasters && i + 1 < list.length && kinds[i + 1] === 'win' && bk !== 'wide' && st.balcony?.(i + 1, list.length, wi) !== 'wide' && hash3(w.a[0] + w.a[1], si, i) < 0.17) {
+        airCon(b, w, bay.u1, op.y0 + 0.9);
+      }
     });
     band(b, w, 0, w.len, y0, y1, holes, spal, st.course ?? spec.course);
     if (st.belt) course(b, w, 0, w.len, y0 - 0.02, st.belt, spal, m0, m1);
@@ -273,6 +277,21 @@ function frontWall(b: Builders, w: Wall, wi: number, spec: FrontSpec, floors: nu
 }
 
 const RUSTIC_ROW = 0.5;
+
+/** A steady pseudo-random number in [0, 1) from three numbers. */
+function hash3(a: number, b: number, c: number): number {
+  const x = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** An air conditioner on the wall, its top at yTop: an off-white box with a dark fan grille. */
+function airCon(b: Builders, w: Wall, uc: number, yTop: number): void {
+  const mb = b.stone;
+  fbox(mb, w, uc - 0.38, uc + 0.38, yTop - 0.52, yTop, 0, 0.27, [BK.metal, PAL.trimWhite, 0, 0]);
+  mb.tag = [BK.dark, 0, 0, 0];
+  const q = (u: number, y: number) => w.p3(u, y, 0.275);
+  mb.face([q(uc - 0.33, yTop - 0.47), q(uc + 0.05, yTop - 0.47), q(uc + 0.05, yTop - 0.07), q(uc - 0.33, yTop - 0.07)], w.n3, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+}
 
 /**
  * Rustication from y0 to y1: rows of stone strips 4.5 cm proud of the wall,

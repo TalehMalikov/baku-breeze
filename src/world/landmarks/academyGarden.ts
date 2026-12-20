@@ -22,6 +22,8 @@ const SLABS = T(AK.panels);
 /** Lermontov Street's centerline past the Academy (south to north) and its half width. */
 const LERMONTOV: [V2, V2] = [[-692.1, 72.3], [-664.0, -34.8]];
 const BOLLARD_OFFSET = 4.35;
+/** Street lamps on the Academy's side of Lermontov Street (from the props). */
+const LAMPS: V2[] = [[-673.4, 18.7]];
 
 const WALL_H = 1.0;
 const WALL_T = 0.4;
@@ -105,13 +107,14 @@ export function buildGardens(p: GardenParts, ring: V2[]): GardensBuilt {
   const south: V2[] = [inner(0), ring[12], ring[13], ring[14], back(o0 - 0.42), inner(o0 - 0.42)];
   const footprints: Footprint[] = [];
   main.tag = T(AK.soil);
-  for (const bed of [north, south]) {
-    let top = -Infinity;
-    for (const [x, z] of bed) top = Math.max(top, g(x, z));
-    main.cap(bed, top + WALL_H - 0.35, true);
+  main.floodlit = false;
+  for (const [bed, u0, u1] of [[north, o1, line.len], [south, 0, o0]] as const) {
+    // Level with the sidewalk outside, a little below the wall's top.
+    main.cap(bed, lowAlong(terrain, line, u0, u1) + WALL_H - 0.45, true);
     const ccw = ringSign(bed) > 0 ? bed : [...bed].reverse();
     footprints.push(footprintFromRing(ccw.map((q) => [...q] as [number, number])));
   }
+  main.floodlit = true;
 
   // Bollards along the curb, chains between those across the forecourt.
   if (!p.low) bollards(iron, terrain, line, o0, o1);
@@ -238,6 +241,8 @@ function bollards(iron: MeshBuilder, terrain: Terrain, line: Wall, o0: number, o
   const proj = (q: V2) => (q[0] - line.a[0]) * line.dir[0] + (q[1] - line.a[1]) * line.dir[1];
   for (let t = t0; t <= t1; t += 2.6) {
     const q = at(t);
+    // Not where a street lamp stands at the curb.
+    if (LAMPS.some(([x, z]) => Math.hypot(q[0] - x, q[1] - z) < 1.1)) continue;
     const y = terrain.heightAt(q[0], q[1]);
     bollard(iron, q, y);
     const u = proj(q);

@@ -4,7 +4,7 @@ import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
 import { AK, PANEL, academyMaterials, panelSize } from './academyMaterial';
-import { fbox, glass, moulding, pediment, reveal, Wall, wallFace, wallPolygon, type Opening, type Tag } from './academyKit';
+import { fbox, fullPediment, glass, moulding, pediment, reveal, Wall, wallFace, wallPolygon, type Opening, type Tag } from './academyKit';
 import { academyIron, IRON, ironPanel } from './academyIron';
 import { createAcademyFlags } from './academyFlags';
 import { buildGardens } from './academyGarden';
@@ -305,24 +305,28 @@ function window(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, program:
   reveal(main, w, op, REVEAL, TRIM);
   glass(main, w, op, REVEAL);
   // Sill.
-  fbox(main, w, uc - hw - 0.14, uc + hw + 0.14, sill - 0.1, sill, 0, 0.13, TRIM);
+  fbox(main, w, uc - hw - 0.16, uc + hw + 0.16, sill - 0.12, sill, 0, 0.17, TRIM);
   if (program === 'plain') return op;
   const t = detail;
   if (t) {
     // Architrave round the opening.
     const a = 0.13;
-    fbox(t, w, uc - hw - a, uc - hw, sill, sill + h, 0, 0.05, TRIM);
-    fbox(t, w, uc + hw, uc + hw + a, sill, sill + h, 0, 0.05, TRIM);
-    fbox(t, w, uc - hw - a, uc + hw + a, sill + h, sill + h + a, 0, 0.05, TRIM);
+    fbox(t, w, uc - hw - a, uc - hw, sill, sill + h, 0, 0.07, TRIM);
+    fbox(t, w, uc + hw, uc + hw + a, sill, sill + h, 0, 0.07, TRIM);
+    fbox(t, w, uc - hw - a, uc + hw + a, sill + h, sill + h + a, 0, 0.07, TRIM);
     // Corbels under the sill.
-    for (const cu of [uc - hw - 0.02, uc + hw + 0.02 - 0.16]) fbox(t, w, cu, cu + 0.16, sill - 0.32, sill - 0.1, 0, 0.11, TRIM);
+    for (const cu of [uc - hw - 0.02, uc + hw + 0.02 - 0.16]) fbox(t, w, cu, cu + 0.16, sill - 0.36, sill - 0.12, 0, 0.14, TRIM);
   }
   const top = sill + h + 0.13;
   if (program === 'ped') {
-    // A frieze, a cornice and the pediment over it (dentils painted by the light and shade).
-    fbox(main, w, uc - hw - 0.2, uc + hw + 0.2, top, top + 0.1, 0, 0.12, TRIM);
-    pediment(main, w, uc, hw + 0.3, top + 0.1, row === 2 ? 0.36 : 0.42, 0, 0.14, TRIM);
-    if (t) fbox(t, w, uc - hw - 0.12, uc + hw + 0.12, top - 0.06, top, 0, 0.08, TRIM);
+    // A frieze, then the pediment: a horizontal cornice, raking cornices and the tympanum.
+    if (t) {
+      fbox(t, w, uc - hw - 0.13, uc + hw + 0.13, top, top + 0.16, 0, 0.07, TRIM);
+      fullPediment(main, w, uc, hw + 0.3, top + 0.16, row === 2 ? 0.4 : 0.46, 0.08, 0.22, 0.1, TRIM);
+    } else {
+      fbox(main, w, uc - hw - 0.2, uc + hw + 0.2, top, top + 0.1, 0, 0.12, TRIM);
+      pediment(main, w, uc, hw + 0.3, top + 0.1, row === 2 ? 0.36 : 0.42, 0, 0.14, TRIM);
+    }
   } else {
     // A flat hood on two small consoles.
     fbox(main, w, uc - hw - 0.22, uc + hw + 0.22, top, top + 0.14, 0, 0.16, TRIM);
@@ -447,15 +451,20 @@ function pavWindow(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, row: 
   const op: Opening = { u0: uc - hw, u1: uc + hw, y0: sill, y1: sill + h };
   reveal(main, w, op, REVEAL + 0.04, TRIM);
   glass(main, w, op, REVEAL + 0.04);
-  fbox(main, w, uc - hw - 0.15, uc + hw + 0.15, sill - 0.11, sill, 0, 0.14, TRIM);
+  fbox(main, w, uc - hw - 0.16, uc + hw + 0.16, sill - 0.12, sill, 0, 0.18, TRIM);
   const top = sill + h + 0.14;
-  fbox(main, w, uc - hw - 0.2, uc + hw + 0.2, top, top + 0.12, 0, 0.13, TRIM);
-  pediment(main, w, uc, hw + 0.3, top + 0.12, row === 0 ? 0.42 : 0.48, 0, 0.15, TRIM);
+  if (detail) {
+    fbox(detail, w, uc - hw - 0.14, uc + hw + 0.14, top, top + 0.16, 0, 0.07, TRIM);
+    fullPediment(main, w, uc, hw + 0.3, top + 0.16, row === 0 ? 0.46 : 0.52, 0.08, 0.24, 0.11, TRIM);
+  } else {
+    fbox(main, w, uc - hw - 0.2, uc + hw + 0.2, top, top + 0.12, 0, 0.13, TRIM);
+    pediment(main, w, uc, hw + 0.3, top + 0.12, row === 0 ? 0.42 : 0.48, 0, 0.15, TRIM);
+  }
   if (detail) {
     const a = 0.14;
-    fbox(detail, w, uc - hw - a, uc - hw, sill, sill + h, 0, 0.05, TRIM);
-    fbox(detail, w, uc + hw, uc + hw + a, sill, sill + h, 0, 0.05, TRIM);
-    fbox(detail, w, uc - hw - a, uc + hw + a, sill + h, top, 0, 0.05, TRIM);
+    fbox(detail, w, uc - hw - a, uc - hw, sill, sill + h, 0, 0.07, TRIM);
+    fbox(detail, w, uc + hw, uc + hw + a, sill, sill + h, 0, 0.07, TRIM);
+    fbox(detail, w, uc - hw - a, uc + hw + a, sill + h, top, 0, 0.07, TRIM);
     for (const cu of [uc - hw - 0.05, uc + hw + 0.05 - 0.15]) fbox(detail, w, cu, cu + 0.15, sill - 0.36, sill - 0.11, 0, 0.12, TRIM);
   }
   return op;

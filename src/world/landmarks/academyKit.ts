@@ -123,7 +123,7 @@ export function reveal(mb: MeshBuilder, w: Wall, op: Opening, depth: number, tag
     const ny = -(ub - ua);
     const l = Math.hypot(nu, ny) || 1;
     const n: V3 = [d[0] * (nu / l), ny / l, d[2] * (nu / l)];
-    mb.face([q(mid + ua, op.y1 + ya, 0), q(mid + ub, op.y1 + yb, 0), q(mid + ub, op.y1 + yb, -depth), q(mid + ua, op.y1 + ya, -depth)], neg(n), [[0, 0], [1, 0], [1, depth], [0, depth]]);
+    mb.face([q(mid + ua, op.y1 + ya, 0), q(mid + ub, op.y1 + yb, 0), q(mid + ub, op.y1 + yb, -depth), q(mid + ua, op.y1 + ya, -depth)], n, [[0, 0], [1, 0], [1, depth], [0, depth]]);
   }
 }
 
@@ -181,6 +181,39 @@ export function pediment(mb: MeshBuilder, w: Wall, uc: number, hw: number, y: nu
   mb.face([q(L[0], L[1], o0), q(L[0], L[1], o1), q(T[0], T[1], o1), q(T[0], T[1], o0)], nl, [[0, 0], [dd, 0], [dd, slope], [0, slope]]);
   mb.face([q(R[0], R[1], o0), q(R[0], R[1], o1), q(T[0], T[1], o1), q(T[0], T[1], o0)], nr, [[0, 0], [dd, 0], [dd, slope], [0, slope]]);
   mb.face([q(L[0], L[1], o0), q(R[0], R[1], o0), q(R[0], R[1], o1), q(L[0], L[1], o1)], DOWN, [[0, 0], [2 * hw, 0], [2 * hw, dd], [0, dd]]);
+}
+
+/**
+ * A classical window pediment: a tympanum `o0` out, framed by raking cornices
+ * and a horizontal cornice standing `o1` out (base from uc - hw to uc + hw at y, apex h above).
+ */
+export function fullPediment(mb: MeshBuilder, w: Wall, uc: number, hw: number, y: number, h: number, o0: number, o1: number, bar: number, tag: Tag): void {
+  // The horizontal cornice under it.
+  fbox(mb, w, uc - hw, uc + hw, y, y + bar, 0, o1, tag);
+  const yb = y + bar;
+  // The tympanum, inside the raking cornices.
+  pediment(mb, w, uc, hw * (1 - bar / h), yb, h - bar, 0, o0, tag);
+  const k = Math.hypot(hw, h);
+  const q = (p: V2, o: number) => w.p3(p[0], p[1], o);
+  mb.tag = tag;
+  for (const side of [-1, 1]) {
+    // The raking cornice's front: outer base corner, apex, the apex less its thickness, inner base corner.
+    const t0: V2 = [uc + side * hw, yb];
+    const t1: V2 = [uc, yb + h];
+    const b1: V2 = [uc, yb + h - bar];
+    const b0: V2 = [uc + side * hw * (1 - bar / h), yb];
+    mb.face([q(t0, o1), q(t1, o1), q(b1, o1), q(b0, o1)], w.n3, [[w.s0 + t0[0], t0[1]], [w.s0 + t1[0], t1[1]], [w.s0 + b1[0], b1[1]], [w.s0 + b0[0], b0[1]]]);
+    // Its top, along the roof line, and its underside over the tympanum.
+    const tn = normalize2(side * h, hw);
+    mb.face([q(t0, 0), q(t1, 0), q(t1, o1), q(t0, o1)], [w.dir[0] * tn[0], tn[1], w.dir[1] * tn[0]], [[0, 0], [k, 0], [k, o1], [0, o1]]);
+    const bn = normalize2(-side * h, -hw);
+    mb.face([q(b0, o0), q(b1, o0), q(b1, o1), q(b0, o1)], [w.dir[0] * bn[0], bn[1], w.dir[1] * bn[0]], [[0, 0], [k, 0], [k, o1], [0, o1]]);
+  }
+}
+
+function normalize2(x: number, y: number): V2 {
+  const l = Math.hypot(x, y) || 1;
+  return [x / l, y / l];
 }
 
 /**

@@ -79,7 +79,7 @@ export function panelSize(p: number): [number, number] {
 }
 
 /** Albedo of the Academy's limestone (sRGB 0..1), from the reference photos. */
-export const ACADEMY_STONE: [number, number, number] = [0.8, 0.72, 0.585];
+export const ACADEMY_STONE: [number, number, number] = [0.8, 0.735, 0.625];
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -296,6 +296,39 @@ function khatam(g: Ctx, s: number, ox: number, oy: number): void {
   }
 }
 
+/**
+ * Adds the star-and-cross lattice (khatam) to the current path: eight-pointed stars of two
+ * squares centered on a grid of pitch P, their axis points touching, so the gaps between them
+ * are crosses; a small octagon inside each star. Covers -1..n cells so tiles wrap.
+ */
+function starCross(g: Ctx, P: number, ox: number, oy: number, nx: number, ny: number, inner = true): void {
+  const R = P / 2;
+  const r = R * Math.cos(Math.PI / 4) / Math.cos(Math.PI / 8);
+  for (let i = -1; i <= nx; i++) {
+    for (let j = -1; j <= ny; j++) {
+      const x0 = ox + i * P;
+      const y0 = oy + j * P;
+      for (let k = 0; k <= 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const rr = k % 2 === 0 ? R : r;
+        const px = x0 + Math.cos(a) * rr;
+        const py = y0 + Math.sin(a) * rr;
+        if (k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      if (inner) {
+        for (let k = 0; k <= 8; k++) {
+          const a = Math.PI / 8 + (k * Math.PI) / 4;
+          const px = x0 + Math.cos(a) * r * 0.55;
+          const py = y0 + Math.sin(a) * r * 0.55;
+          if (k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+      }
+    }
+  }
+}
+
 function carvingAtlas(): { atlas: Texture } {
   const canvas = document.createElement('canvas');
   canvas.width = ATLAS_W;
@@ -353,42 +386,48 @@ function carvingAtlas(): { atlas: Texture } {
     g.fillRect(w - 0.05 * ppm, 0, 0.05 * ppm, h);
   });
 
-  // The girih field: the khatam lattice of stars and crosses, tiling both ways.
+  // The girih field: the star-and-cross lattice, two stars across the tile, tiling both ways.
   inPanel(g, PANEL.field, (g, w, h, ppm) => {
-    g.fillStyle = 'rgb(85,85,85)';
+    g.fillStyle = 'rgb(70,70,70)';
     g.fillRect(0, 0, w, h);
-    strap(g, () => khatam(g, w / 2, 0, 0), 0.024 * ppm);
-    strap(g, () => khatam(g, w / 2, w / 2, w / 2), 0.024 * ppm);
-  });
-
-  // The kiosk's pierced screen: the same lattice with round holes cut through its stars.
-  inPanel(g, PANEL.lattice, (g, w, h, ppm) => {
-    g.fillStyle = 'rgb(150,150,150)';
-    g.fillRect(0, 0, w, h);
-    const s = w / 2;
-    for (let cx = 0; cx < 2; cx++) {
-      for (let cy = 0; cy < 2; cy++) {
-        const x0 = cx * s + s / 2;
-        const y0 = cy * s + s / 2;
-        for (let k = 0; k < 8; k++) {
-          const a = (k * Math.PI) / 4;
-          g.fillStyle = 'rgb(0,0,0)';
-          g.beginPath();
-          g.arc(x0 + Math.cos(a) * s * 0.33, y0 + Math.sin(a) * s * 0.33, s * 0.075, 0, Math.PI * 2);
-          g.fill();
-        }
+    const P = w / 2;
+    // The crosses' middles carry a small raised boss.
+    g.fillStyle = 'rgb(170,170,170)';
+    for (let i = 0; i <= 2; i++) {
+      for (let j = 0; j <= 2; j++) {
         g.beginPath();
-        g.arc(x0, y0, s * 0.11, 0, Math.PI * 2);
-        g.fill();
-        // The holes at the tile's corners (shared by four cells).
-        g.beginPath();
-        g.arc(cx * s, cy * s, s * 0.1, 0, Math.PI * 2);
-        g.arc((cx + 1) * s, cy * s, s * 0.1, 0, Math.PI * 2);
+        g.arc((i + 0.5) * P - P, (j + 0.5) * P - P, P * 0.07, 0, Math.PI * 2);
+        g.arc((i + 0.5) * P, (j + 0.5) * P, P * 0.07, 0, Math.PI * 2);
         g.fill();
       }
     }
-    strap(g, () => khatam(g, s, 0, 0), 0.03 * ppm);
-    strap(g, () => khatam(g, s, s / 2, s / 2), 0.02 * ppm);
+    strap(g, () => starCross(g, P, 0, 0, 2, 2), 0.026 * ppm);
+  });
+
+  // The kiosk's pierced screen: the same lattice, holes through the stars' middles and the crosses.
+  inPanel(g, PANEL.lattice, (g, w, h, ppm) => {
+    g.fillStyle = 'rgb(150,150,150)';
+    g.fillRect(0, 0, w, h);
+    const P = w / 2;
+    g.fillStyle = 'rgb(0,0,0)';
+    for (let i = -1; i <= 2; i++) {
+      for (let j = -1; j <= 2; j++) {
+        g.beginPath();
+        g.arc(i * P, j * P, P * 0.17, 0, Math.PI * 2);
+        g.fill();
+        g.beginPath();
+        g.arc((i + 0.5) * P, (j + 0.5) * P, P * 0.2, 0, Math.PI * 2);
+        g.fill();
+        // The star's points between its middle and its outline: small piercings.
+        for (let k = 0; k < 8; k++) {
+          const a = Math.PI / 8 + (k * Math.PI) / 4;
+          g.beginPath();
+          g.arc(i * P + Math.cos(a) * P * 0.3, j * P + Math.sin(a) * P * 0.3, P * 0.05, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+    }
+    strap(g, () => starCross(g, P, 0, 0, 2, 2, false), 0.03 * ppm);
   });
 
   // Flutes: five round channels down a pilaster.
@@ -430,29 +469,68 @@ function carvingAtlas(): { atlas: Texture } {
     g.fill();
   });
 
-  // The plinth's relief panel: a moulded frame round scrolling leaves.
+  // The plinth's relief panel: a moulded frame round an arabesque, a rosette in the middle and
+  // scrolling stems with leaves either side, mirrored.
   inPanel(g, PANEL.relief, (g, w, h, ppm) => {
     g.fillStyle = 'rgb(230,230,230)';
     g.fillRect(0, 0, w, h);
-    g.fillStyle = 'rgb(120,120,120)';
+    g.fillStyle = 'rgb(110,110,110)';
     g.fillRect(0.09 * ppm, 0.09 * ppm, w - 0.18 * ppm, h - 0.18 * ppm);
     strap(g, () => g.rect(0.09 * ppm, 0.09 * ppm, w - 0.18 * ppm, h - 0.18 * ppm), 0.035 * ppm);
+    const cx = w / 2;
     const cy = h / 2;
-    strap(g, () => {
-      for (let x = 0.2 * ppm; x <= w - 0.2 * ppm; x += 2) {
-        const y = cy + Math.sin(((x - 0.2 * ppm) / (w - 0.4 * ppm)) * Math.PI * 4) * h * 0.18;
-        if (x === 0.2 * ppm) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      }
-    }, 0.04 * ppm);
-    for (let k = 0; k < 8; k++) {
-      const x = 0.2 * ppm + ((k + 0.5) / 8) * (w - 0.4 * ppm);
-      const up = k % 2 === 0 ? -1 : 1;
+    const half = cx - 0.16 * ppm;
+    for (const side of [-1, 1]) {
+      g.save();
+      g.translate(cx, cy);
+      g.scale(side, 1);
+      // A stem in two waves from the rosette to the end, a spiral at each crest, leaves along it.
       strap(g, () => {
-        g.moveTo(x, cy + up * h * 0.05);
-        g.arc(x + 0.05 * ppm, cy + up * h * 0.2, 0.06 * ppm, Math.PI, Math.PI * 2.6);
-      }, 0.03 * ppm);
+        for (let x = 0.12 * ppm; x <= half; x += 2) {
+          const y = Math.sin(((x - 0.12 * ppm) / (half - 0.12 * ppm)) * Math.PI * 2) * h * 0.2;
+          if (x === 0.12 * ppm) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        }
+      }, 0.035 * ppm);
+      for (const [t, up] of [[0.25, -1], [0.75, 1]] as const) {
+        const x = 0.12 * ppm + t * (half - 0.12 * ppm);
+        const y = up * h * 0.2;
+        strap(g, () => {
+          for (let k = 0; k <= 40; k++) {
+            const a = (k / 40) * Math.PI * 1.7;
+            const rr = 0.075 * ppm * (1 - k / 55);
+            const px = x + Math.sin(a) * rr;
+            const py = y - up * (0.075 * ppm - Math.cos(a) * rr);
+            if (k === 0) g.moveTo(px, py);
+            else g.lineTo(px, py);
+          }
+        }, 0.022 * ppm);
+        // Two leaves off the stem.
+        g.fillStyle = 'rgb(200,200,200)';
+        for (const dx of [-0.09, 0.09]) {
+          g.beginPath();
+          g.ellipse(x + dx * ppm, -up * h * 0.06, 0.05 * ppm, 0.018 * ppm, dx * up * 4, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      g.restore();
     }
+    // The rosette.
+    g.fillStyle = 'rgb(140,140,140)';
+    g.beginPath();
+    g.arc(cx, cy, 0.11 * ppm, 0, Math.PI * 2);
+    g.fill();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      g.fillStyle = 'rgb(215,215,215)';
+      g.beginPath();
+      g.ellipse(cx + Math.cos(a) * 0.06 * ppm, cy + Math.sin(a) * 0.06 * ppm, 0.045 * ppm, 0.018 * ppm, a, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = 'rgb(250,250,250)';
+    g.beginPath();
+    g.arc(cx, cy, 0.022 * ppm, 0, Math.PI * 2);
+    g.fill();
   });
 
   // Move the gray height into alpha; the painted panels below are drawn afterwards over opaque alpha.
@@ -554,6 +632,8 @@ function carvingAtlas(): { atlas: Texture } {
   atlas.anisotropy = 8;
   // Alpha is height, not coverage: keep it out of premultiplication.
   atlas.premultiplyAlpha = false;
+  // Rows as drawn: v runs down the canvas (acPanelUv counts from the top).
+  atlas.flipY = false;
   return { atlas };
 }
 
@@ -618,6 +698,7 @@ export function academyMaterials(): AcademyMaterials {
   const { atlas } = carvingAtlas();
   const stone = new MeshStandardMaterial({ map, normalMap, roughness: 0.86, metalness: 0 });
   stone.name = 'academy-stone';
+  stone.userData.atlas = atlas;
   // Lit from below at night, the way Baku floodlights its stone (amber, fading up the wall).
   addFloodlight(stone, 0.3, 8);
   patchMaterial(stone, 'academy-facade', (shader) => {
@@ -756,8 +837,10 @@ export function academyMaterials(): AcademyMaterials {
 		acRough = 0.95;
 		acFlat = 1.0;
 	} else if ( acKind == ${AK.soil}.0 ) {
+		// Dark soil under low ground cover: patches of muted green.
 		float n = acNoise( vAcW * 4.0 ) * 0.6 + acNoise( vAcW * 13.0 ) * 0.4;
-		diffuseColor.rgb = mix( vec3( 0.055, 0.04, 0.028 ), vec3( 0.09, 0.075, 0.05 ), n );
+		float leaf = smoothstep( 0.35, 0.7, acNoise( vAcW * 1.7 + 5.0 ) * 0.7 + n * 0.3 );
+		diffuseColor.rgb = mix( mix( vec3( 0.05, 0.037, 0.026 ), vec3( 0.085, 0.068, 0.045 ), n ), vec3( 0.05, 0.075, 0.03 ) * ( 0.8 + 0.4 * n ), leaf );
 		acRough = 1.0;
 		acFlat = 1.0;
 	} else {

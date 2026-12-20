@@ -79,32 +79,40 @@ function atlas(): CanvasTexture {
   // 1: cresting. A spear on a bar, a pair of scrolls between, a rail at the foot.
   {
     const ox = S;
-    g.lineWidth = 8;
+    // A rail along the coping.
+    g.lineWidth = 16;
     g.beginPath();
     g.moveTo(ox, S - 8);
     g.lineTo(ox + S, S - 8);
     g.stroke();
-    g.lineWidth = 7;
-    for (const x of [S * 0.25, S * 0.75]) {
+    // In the middle a spear standing on a pair of C-scrolls; half scrolls at the edges meet the next tile's.
+    const cx = ox + S / 2;
+    g.lineWidth = 13;
+    g.beginPath();
+    g.moveTo(cx, S);
+    g.lineTo(cx, S * 0.3);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(cx, S * 0.04);
+    g.lineTo(cx + S * 0.08, S * 0.26);
+    g.lineTo(cx, S * 0.34);
+    g.lineTo(cx - S * 0.08, S * 0.26);
+    g.closePath();
+    g.fill();
+    g.lineWidth = 12;
+    for (const s of [-1, 1]) {
+      // A big scroll from the spear's foot curling up and outward, its end rolled inward.
       g.beginPath();
-      g.moveTo(ox + x, S);
-      g.lineTo(ox + x, S * 0.32);
+      g.moveTo(cx, S * 0.92);
+      g.bezierCurveTo(cx + s * S * 0.05, S * 0.5, cx + s * S * 0.3, S * 0.36, cx + s * S * 0.36, S * 0.56);
       g.stroke();
       g.beginPath();
-      g.moveTo(ox + x, S * 0.06);
-      g.lineTo(ox + x + S * 0.07, S * 0.3);
-      g.lineTo(ox + x, S * 0.36);
-      g.lineTo(ox + x - S * 0.07, S * 0.3);
-      g.closePath();
-      g.fill();
-    }
-    g.lineWidth = 6;
-    for (const x of [0, S * 0.5, S]) {
-      for (const s of [-1, 1]) {
-        g.beginPath();
-        g.arc(ox + x + s * S * 0.11, S * 0.7, S * 0.1, Math.PI * 0.5 - s * Math.PI * 0.5, Math.PI * 0.5 - s * Math.PI * 0.5 + s * Math.PI * 1.6, s < 0);
-        g.stroke();
-      }
+      g.arc(cx + s * S * 0.29, S * 0.6, S * 0.07, 0, Math.PI * 2);
+      g.stroke();
+      // A small scroll down at the tile's edge.
+      g.beginPath();
+      g.arc(ox + (s < 0 ? 0 : S), S * 0.72, S * 0.14, Math.PI, Math.PI * 2);
+      g.stroke();
     }
   }
   // 2: street railing. Bars, a band of rings a third of the way up, top and bottom rails.
@@ -181,8 +189,9 @@ export function academyIron(): MeshStandardMaterial {
 	if ( abs( vIronTag.x - 1.0 ) < 0.5 ) {
 		vec2 t = vIronUv / vIronTag.zw;
 		vec2 at = vec2( ( vIronTag.y + fract( t.x ) ) * 0.25, clamp( t.y, 0.002, 0.998 ) );
-		vec2 dx = dFdx( t ) * vec2( 0.25, 1.0 );
-		vec2 dy = dFdy( t ) * vec2( 0.25, 1.0 );
+		// A finer mip than the screen asks for, so thin bars don't fade out with distance.
+		vec2 dx = dFdx( t ) * vec2( 0.25, 1.0 ) * 0.45;
+		vec2 dy = dFdy( t ) * vec2( 0.25, 1.0 ) * 0.45;
 		if ( textureGrad( ironAtlas, at, dx, dy ).r < 0.5 ) discard;
 	}`,
       )

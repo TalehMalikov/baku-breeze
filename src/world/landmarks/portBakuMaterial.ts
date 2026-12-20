@@ -19,7 +19,7 @@ export const PB = {
   side: 2,
   /** Bronze fins over dark glass (the mall's upper floors). */
   fins: 3,
-  /** Glossy black boutique cladding crossed by lines of light. */
+  /** Glossy black boutique cladding in vertical flutes, with thin lines of light. */
   black: 4,
   /** Shop windows (a: their height, b: their foot): bright displays, lit after dark. */
   shop: 5,
@@ -43,6 +43,8 @@ export const PB = {
   soffit: 14,
   /** Green roof terraces and planters. */
   planting: 15,
+  /** A lamp's diffuser: pale by day, bright warm white after dark. */
+  lamp: 16,
 } as const;
 
 let shared: MeshStandardMaterial | null = null;
@@ -163,16 +165,18 @@ const COLOR = /* glsl */ `
 		float lit = step( 0.35, pbHash( vec2( floor( x / 4.0 ), floor( ( vPbW.y - vPbTag.y ) / 4.5 ) ) ) );
 		pbEmit = vec3( 1.0, 0.82, 0.6 ) * ( 1.0 - f ) * lit * 0.22;
 	} else if ( pbKind < 4.5 ) {
-		// Black glass boxes; light lines run on the diagonal in long dashes.
-		vec2 d = vec2( vPbUv.x + vPbUv.y, vPbUv.x - vPbUv.y ) / 3.4;
-		float fwd = max( pbFw.x, pbFw.y ) / 3.4 * 1.5;
-		float l1 = pbLine( d.x, 0.012, fwd ) * step( 0.35, pbHash( vec2( floor( d.x + 0.5 ), floor( d.y ) ) ) );
-		float l2 = pbLine( d.y, 0.012, fwd ) * step( 0.35, pbHash( vec2( floor( d.y + 0.5 ), floor( d.x ) + 7.0 ) ) );
-		float line = max( l1, l2 );
-		pbCol = mix( vec3( 0.025 ), vec3( 0.5, 0.5, 0.52 ), line );
-		pbRough = 0.12;
-		pbMetal = 0.4;
-		pbEmit = vec3( 0.85, 0.9, 1.0 ) * line * 2.2;
+		// Glossy black boutique cladding in narrow vertical flutes, a thin line of light in every fourth joint.
+		float x = vPbUv.x / 0.45;
+		float fwx = pbFw.x / 0.45 * 1.5;
+		float far = smoothstep( 0.3, 0.9, fwx );
+		float flute = abs( fract( x ) - 0.5 ) * 2.0;
+		float joint = pbLine( x, 0.04, fwx ) * ( 1.0 - far );
+		float lit = pbLine( x / 4.0, 0.012, fwx / 4.0 ) * ( 1.0 - far * 0.7 );
+		pbCol = vec3( 0.02 + 0.025 * flute * ( 1.0 - far ) ) * ( 1.0 - 0.5 * joint ) + vec3( 0.35 ) * lit;
+		pbRough = 0.1 + 0.15 * joint;
+		pbMetal = 0.3;
+		pbEmit = vec3( 0.95, 0.95, 1.0 ) * lit * 1.6;
+		pbDay = vec3( 0.9 ) * lit * 0.25;
 	} else if ( pbKind < 5.5 ) {
 		// Shop windows: a black frame every 3 m, a transom, displays behind dark glass (some bright, some dim).
 		float sh = vPbTag.y;
@@ -180,22 +184,27 @@ const COLOR = /* glsl */ `
 		float bay = vPbUv.x / 3.0;
 		float frame = max( pbLine( bay, 0.012, pbFw.x / 3.0 * 1.5 ), pbLine( v - 0.8, 0.012, fwidth( v ) * 1.5 ) );
 		float h = pbHash( vec2( floor( bay ), floor( vPbTag.z ) ) );
-		vec2 cell = vec2( floor( vPbUv.x / 1.2 ), floor( v * 4.0 ) );
-		float display = step( 0.45, pbHash( cell + h * 17.0 ) ) * step( v, 0.78 );
-		vec3 warmIn = mix( vec3( 1.0, 0.92, 0.8 ), vec3( 0.92, 0.95, 1.0 ), step( 0.6, h ) );
-		vec3 inside = warmIn * mix( 0.22, 0.95, display ) * ( 0.75 + 0.3 * h );
-		pbCol = mix( vec3( 0.025, 0.028, 0.03 ) + inside * 0.06, vec3( 0.05 ), frame );
-		pbRough = mix( 0.05, 0.5, frame );
+		// Each shop lit its own way: a bright band of ceiling light near the top, displays low down
+		// (racks and mannequins as soft vertical shapes), the back of the shop dimmer between.
+		float far = smoothstep( 0.15, 0.6, pbFw.x / 0.5 );
+		float ceilingLight = pbBand( v, 0.66, 0.74, fwidth( v ) * 1.5 );
+		float rack = pbBand( fract( vPbUv.x / 0.9 + h * 3.0 ), 0.15, 0.55, pbFw.x / 0.9 * 1.5 ) * pbBand( v, 0.05, 0.5, fwidth( v ) * 1.5 ) * step( 0.35, pbHash( vec2( floor( vPbUv.x / 0.9 + h * 3.0 ), h ) ) );
+		vec3 warmIn = mix( vec3( 1.0, 0.9, 0.76 ), vec3( 0.9, 0.94, 1.0 ), step( 0.6, h ) );
+		float lightness = ( 0.35 + 0.35 * h ) * ( 1.0 + mix( ceilingLight * 1.2 + rack * 0.6, 0.35, far ) );
+		vec3 goods = mix( warmIn, vec3( 0.85, 0.6, 0.5 ) * warmIn, rack * step( 0.5, fract( h * 5.3 ) ) );
+		vec3 inside = goods * lightness * step( v, 0.8 );
+		pbCol = mix( vec3( 0.02, 0.024, 0.026 ) + inside * 0.04, vec3( 0.05 ), frame );
+		pbRough = mix( 0.04, 0.5, frame );
 		pbMetal = mix( 0.0, 0.5, frame );
-		pbEmit = inside * ( 1.0 - frame ) * mix( 1.3, 0.45, step( 0.8, v ) );
-		pbDay = inside * ( 1.0 - frame ) * 0.32;
+		pbEmit = inside * ( 1.0 - frame ) * 1.3 + vec3( 1.0, 0.9, 0.75 ) * step( 0.8, v ) * ( 1.0 - frame ) * 0.25;
+		pbDay = inside * ( 1.0 - frame ) * 0.16;
 	} else if ( pbKind < 6.5 ) {
 		pbCol = vec3( 0.86, 0.86, 0.84 );
 		pbRough = 0.45;
 	} else if ( pbKind < 7.5 ) {
-		pbCol = vec3( 0.15, 0.16, 0.17 );
-		pbRough = 0.45;
-		pbMetal = 0.5;
+		pbCol = vec3( 0.1, 0.105, 0.11 );
+		pbRough = 0.6;
+		pbMetal = 0.25;
 	} else if ( pbKind < 8.5 ) {
 		// Dark glass with vertical bars of LEDs, some pink and some white, in broken lengths.
 		float x = vPbUv.x / 0.7;
@@ -251,10 +260,14 @@ const COLOR = /* glsl */ `
 		pbCol = mix( vec3( 0.82, 0.82, 0.8 ), vec3( 0.95 ), dl );
 		pbRough = 0.6;
 		pbEmit = vec3( 1.0, 0.9, 0.75 ) * dl * 3.0 + vec3( 1.0, 0.92, 0.8 ) * 0.08;
-	} else {
+	} else if ( pbKind < 15.5 ) {
 		float n = pbHash( floor( vPbUv * 1.5 ) );
 		pbCol = mix( vec3( 0.14, 0.2, 0.09 ), vec3( 0.22, 0.27, 0.12 ), n );
 		pbRough = 0.95;
+	} else {
+		pbCol = vec3( 0.85, 0.85, 0.82 );
+		pbRough = 0.3;
+		pbEmit = vec3( 1.0, 0.9, 0.74 ) * 4.0;
 	}
 	diffuseColor.rgb = pbCol;
 `;

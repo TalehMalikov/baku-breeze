@@ -7,6 +7,7 @@ import type { Terrain } from '../terrain';
 import { plantTrees } from '../trees';
 import { MeshBuilder } from './meshBuilder';
 import { buildPortBakuGallery } from './portBakuGallery';
+import { buildPortBakuGround } from './portBakuGround';
 import { buildPortBakuMall, MALL_ROOF_TREES } from './portBakuMall';
 import { LedLines, ledLineMaterial, portBakuMaterial } from './portBakuMaterial';
 import { buildPortBakuResidence } from './portBakuResidence';
@@ -37,6 +38,8 @@ export function createPortBaku(data: LandmarkData, terrain: Terrain): { group: G
   footprints.push(...buildPortBakuMall(b, terrain));
   footprints.push(...buildPortBakuResidence(b, terrain));
   footprints.push(...buildPortBakuWalk(b, terrain));
+  // Fashion Avenue's and the park's trees, lamps, benches and fountains (phones keep the city's own).
+  if (!QUALITY.low) footprints.push(...buildPortBakuGround(b, terrain, group));
   const mesh = new Mesh(b.build(), material);
   mesh.name = 'port-baku-buildings';
   mesh.castShadow = true;

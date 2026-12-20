@@ -5,6 +5,7 @@ import type { PropsData } from '../data/propsData';
 import { promenadeFurniture, promenadeGround } from './boulevard';
 import type { CollisionWorld } from './collision';
 import type { JunctionLayout } from './junctions';
+import { crescentBenches } from './landmarks/crescentPlaza';
 import { buildNetwork, sampleLane, type Lane } from './network';
 import { POSE } from './peopleBody';
 import { tarqovuBenches } from './tarqovu/furniture';
@@ -54,6 +55,7 @@ const HOTSPOTS: [number, number, number, number, number][] = [
   [280, -610, 90, 2, 1.5], // Molokan garden
   [-375, 207, 100, 1.5, 0.8], // Philharmonic garden
   [1940, -950, 220, 2, 2], // Port Baku and Crescent Mall
+  [1925, -790, 90, 1.5, 2], // the Crescent plaza and its fountain, lit after dark
   [1089, -524, 130, 1.5, 1.5], // Park Bulvar
   [-644, 1167, 160, 1.5, 0.6], // Highland Park and the Eternal Flame
   [1310, -820, 150, 1.2, 0.8], // Government House and Azadliq Square
@@ -771,6 +773,7 @@ function buildSpots(terrain: Terrain, walkways: Walkways, obstacles: Obstacles, 
     }
   }
   for (const b of tarqovuBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'classic');
+  for (const b of crescentBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'modern');
   for (const item of promenadeFurniture()) {
     const y = item.y ?? terrain.heightAt(item.x, item.z);
     if (item.kind === 'bench' || item.kind === 'benchModern') {

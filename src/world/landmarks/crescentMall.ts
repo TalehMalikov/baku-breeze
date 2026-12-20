@@ -5,6 +5,7 @@ import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
+import { plantTrees, type TreeSpot } from '../trees';
 import { nightGlow } from './crescentKit';
 import { MeshBuilder, offsetRing, ringArea, toV2, type V2, type V3 } from './meshBuilder';
 import { nearOnly } from './nearOnly';
@@ -350,6 +351,42 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
     trim.box(q.p[0] + q.n[0] * 0.17, q.p[1] + q.n[1] * 0.17, base + y - h / 2 - 0.15, base + y + h / 2 + 0.15, w + 0.3, 0.3, Math.atan2(r[1], r[0]), true);
   }
 
+  // On the pavement out front: a low hedge along the north-east block, and orange bollards on the
+  // drop-off lane's curb by the north entrance (the lane: OSM way 1312270600, two lanes one way).
+  {
+    const hedge: TreeSpot[] = [];
+    for (let d = 1.2; d < 23.5; d += 1.05) {
+      const q = at(nl, nl.L - d);
+      const x = q.p[0] + q.n[0] * 1.25;
+      const z = q.p[1] + q.n[1] * 1.25;
+      hedge.push({ species: 'shrub', x, z, y: terrain.heightAt(x, z) + 0.3, scale: 0.3 + 0.06 * Math.sin(d * 7.3), bed: 'ground' });
+    }
+    plantTrees(hedge);
+    const q0 = at(nl, nl.L - 0.6);
+    const q1 = at(nl, nl.L - 23.8);
+    const mid: V2 = [(q0.p[0] + q1.p[0]) / 2 + q0.n[0] * 1.25, (q0.p[1] + q1.p[1]) / 2 + q0.n[1] * 1.25];
+    trim.tag = [5, 0, 0, 0];
+    const hy = terrain.heightAt(mid[0], mid[1]);
+    trim.box(mid[0], mid[1], hy - 0.3, hy + 0.32, Math.hypot(q1.p[0] - q0.p[0], q1.p[1] - q0.p[1]), 1.5, Math.atan2(q0.dir[1], q0.dir[0]));
+    const [la, lb]: [V2, V2] = [[1884, -914], [2013, -940]];
+    trim.tag = [4, 0, 0, 0];
+    for (let d = 52; d <= 68; d += 1.6) {
+      const q = at(nl, nl.L - d);
+      // Where the normal from the facade meets the lane's south edge (3.6 m from its middle line).
+      const ex = lb[0] - la[0];
+      const ez = lb[1] - la[1];
+      const el = Math.hypot(ex, ez);
+      const cross = (u: V2, v: V2) => u[0] * v[1] - u[1] * v[0];
+      const t = cross([la[0] - q.p[0], la[1] - q.p[1]], [ex / el, ez / el]) / cross(q.n, [ex / el, ez / el]);
+      const out = t - 3.6 / Math.abs(cross(q.n, [ex / el, ez / el])) - 0.35;
+      if (!(out > 2 && out < 16)) continue;
+      const x = q.p[0] + q.n[0] * out;
+      const z = q.p[1] + q.n[1] * out;
+      const y = terrain.heightAt(x, z);
+      trim.box(x, z, y - 0.1, y + 0.8, 0.16, 0.16, 0);
+    }
+  }
+
   // The roof: a parapet round the edge, the flat roof behind it.
   const roof = new MeshBuilder();
   roof.floodlit = false;
@@ -420,10 +457,10 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-	diffuseColor.rgb = vTrim < 0.5 ? vec3( 0.78, 0.77, 0.74 ) : vTrim < 1.5 ? vec3( 0.42, 0.25, 0.15 ) : vTrim < 2.5 ? vec3( 0.12, 0.125, 0.13 ) : vec3( 0.45, 0.55, 0.53 );`,
+	diffuseColor.rgb = vTrim < 0.5 ? vec3( 0.78, 0.77, 0.74 ) : vTrim < 1.5 ? vec3( 0.42, 0.25, 0.15 ) : vTrim < 2.5 ? vec3( 0.12, 0.125, 0.13 ) : vTrim < 3.5 ? vec3( 0.45, 0.55, 0.53 ) : vTrim < 4.5 ? vec3( 0.8, 0.24, 0.08 ) : vec3( 0.24, 0.24, 0.25 );`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = vTrim > 2.5 ? 0.12 : vTrim > 1.5 ? 0.35 : 0.6;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor = vTrim > 1.5 ? 0.6 : 0.0;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n\troughnessFactor = vTrim > 3.5 ? 0.55 : vTrim > 2.5 ? 0.12 : vTrim > 1.5 ? 0.35 : 0.6;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor = vTrim > 1.5 && vTrim < 3.5 ? 0.6 : 0.0;');
   });
   const art = mallArt();
   const letterMat = nightGlow(new MeshStandardMaterial({ map: art.letters, alphaTest: 0.5, roughness: 0.45, metalness: 0.2 }), 'mall-letters', [1.0, 0.93, 0.8], 1.4);
@@ -587,7 +624,7 @@ float mLine( float d, float w, float f ) { return 1.0 - smoothstep( w, w + f, d 
 			float jy = abs( fract( p.y / 1.2 + 0.5 ) - 0.5 ) * 1.2;
 			c *= 1.0 - 0.3 * mLine( jy, 0.004, fw.y ) * fine * ( 1.0 - strip );
 			mBump.x += ( mLine( abs( sx - 0.72 ), 0.01, fw.x / 1.5 ) - mLine( abs( sx - 0.97 ), 0.01, fw.x / 1.5 ) ) * 0.6 * fine;
-			mGlow = strip * exp( - max( y - 1.4, 0.0 ) * 0.45 ) * 0.9;
+			mGlow = strip * exp( - max( y - 1.4, 0.0 ) * 0.6 ) * 0.45;
 			mRough = 0.45;
 		} else if ( zone > 3.5 ) {
 			// Dark vertical slats, framed.
@@ -605,7 +642,7 @@ float mLine( float d, float w, float f ) { return 1.0 - smoothstep( w, w + f, d 
 			float g = abs( fract( p.x / 0.11 + 0.5 ) - 0.5 ) * 0.11;
 			c *= 1.0 - 0.28 * mLine( g, 0.007, fw.x ) * fine;
 			mRough = 0.5;
-			mGlow = exp( - max( y - ${GF.toFixed(1)}, 0.0 ) * 0.16 ) * 0.22;
+			mGlow = exp( - max( y - ${GF.toFixed(1)}, 0.0 ) * 0.22 ) * 0.07;
 		} else if ( zone > 1.5 ) {
 			// Dark horizontal louvres in two framed columns.
 			c = vec3( 0.19, 0.2, 0.215 );

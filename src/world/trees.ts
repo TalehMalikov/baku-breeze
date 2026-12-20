@@ -150,11 +150,11 @@ function farGeometry(): BufferGeometry {
  * at its rim.
  */
 function farPalmGeometry(): BufferGeometry {
-  const trunk = new CylinderGeometry(0.1, 0.15, 1.05, 4, 1, true).translate(0, 0.475, 0);
+  // As few triangles as main's far palm (28): the trunk fades up into the straw of the skirt or boots under the head.
+  const trunk = new CylinderGeometry(0.13, 0.15, 1.05, 4, 1, true).translate(0, 0.475, 0);
   const bark = new Color('#8a7f70');
-  const collar = new CylinderGeometry(0.26, 0.15, 0.26, 5, 1, true).translate(0, 0.86, 0);
   const straw = new Color('#6f5b3f');
-  const head = new IcosahedronGeometry(1, 1);
+  const head = new IcosahedronGeometry(1, 0);
   const leaf = new Color('#4d6331');
   const pos = head.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
@@ -165,8 +165,7 @@ function farPalmGeometry(): BufferGeometry {
   }
   head.computeVertexNormals();
   const merged = mergeGeometries([
-    colored(trunk.toNonIndexed(), (p) => bark.clone().multiplyScalar(0.75 + 0.3 * Math.min(Math.max(p.y, 0), 1))),
-    colored(collar.toNonIndexed(), (p) => straw.clone().multiplyScalar(0.7 + 0.5 * Math.min(Math.max((p.y - 0.73) / 0.26, 0), 1))),
+    colored(trunk.toNonIndexed(), (p) => (p.y > 0.5 ? straw.clone() : bark.clone().multiplyScalar(0.75))),
     colored(head, (p) => leaf.clone().multiplyScalar(0.62 + 0.38 * Math.min(Math.max((p.y - 0.85) / 0.35, 0), 1))),
   ]);
   if (!merged) throw new Error('Could not merge the far palm');

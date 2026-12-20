@@ -5,8 +5,10 @@ import { clearFurniture } from '../streetFurniture';
 import type { Terrain } from '../terrain';
 import { clearTrees } from '../trees';
 import { createSahilFountains, levelPlaza } from './sahilFountain';
+import { createSahilFurniture } from './sahilFurniture';
 import { createSahilGround, cutCityGround } from './sahilGround';
 import { inside, OUTLINE } from './sahilLayout';
+import { plantSahilGarden } from './sahilPlanting';
 
 /**
  * Sahil garden (Sahil bağı, the old 26 Commissars garden) between Bülbül
@@ -30,6 +32,8 @@ export function createSahilGarden(terrain: Terrain): { group: Group; footprints:
   group.add(fountains.group);
   setDrapeHole(hole);
   cutCityGround();
+  group.add(createSahilFurniture(terrain));
+  group.add(plantSahilGarden(terrain));
   // Nor does its relief (his pavements' height over the road): people walk on our lawns and paving.
   const below = terrain.overlay;
   terrain.overlay = (x, z, h) => {

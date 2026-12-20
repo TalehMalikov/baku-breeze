@@ -587,8 +587,8 @@ if ( cityLights > 0.0 && fRoof < 0.5 ) {
 			// about a pixel's width far off, as a bright strip still reads from across the city. Only
 			// walls three bays wide or more trace their corners, so curved towers keep to the top line.
 			float lineY = fStyle > 3.5 ? vFacade2.z - 0.1 : vFacade2.w - 0.15;
-			float hu = max( 0.06, 0.6 * wu );
-			float hv = max( 0.06, 0.6 * wv );
+			float hu = clamp( 0.6 * wu, 0.06, 0.25 );
+			float hv = clamp( 0.6 * wv, 0.06, 0.25 );
 			float led = max( clamp( ( hu - edge ) / wu + 0.5, 0.0, 1.0 ) * step( vFacade2.x, vFacade.y ) * step( 2.5, fBays ), clamp( ( hv - abs( vFacade.y - lineY ) ) / wv + 0.5, 0.0, 1.0 ) );
 			float pick = fract( fBld * 13.7 );
 			vec3 ledColor = pick < 0.4 ? vec3( 0.85, 0.92, 1.0 ) : pick < 0.65 ? vec3( 0.3, 0.55, 1.0 ) : pick < 0.85 ? vec3( 0.65, 0.35, 1.0 ) : vec3( 1.0, 0.68, 0.3 );

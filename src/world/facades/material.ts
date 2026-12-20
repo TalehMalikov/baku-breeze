@@ -65,9 +65,11 @@ const recesses = FACADE_STYLES.map((s) => STYLE_SPECS[s].recess.toFixed(2)).join
 /**
  * The facade material. Each wall vertex carries:
  *   facade  = (u in bays from the wall run's right end, meters above the ground
- *              (negative on roofs), seed of the wall run, style + 8 * iron + 16 * bays,
- *              where iron marks limestone buildings with wrought-iron balconies and
- *              style 6 is the iron railing itself, standing out of the wall)
+ *              (negative on roofs), seed of the wall run, style + 8 * iron + 16 * bays
+ *              (up to 255) + 4096 * scheme, where iron marks limestone buildings with
+ *              wrought-iron balconies, style 6 is the iron railing itself, standing out
+ *              of the wall, and scheme is a modern or glass building's look, the same on
+ *              all its walls: buildings.ts towerScheme)
  *   facade2 = (ground-floor height, storey height, where the top band starts, wall top)
  *   tint    = the building's wall (or roof) color, linear
  * The fragment shader works out which tile (ground floor, storey, top band) and

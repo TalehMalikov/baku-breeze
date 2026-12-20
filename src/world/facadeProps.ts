@@ -355,8 +355,19 @@ export class FacadeProps {
         }
       }
     } else if (style === 'modern') {
-      if (ground === 0) sign(0, 4.25 * f.kg, 2.2 * f.sx, 0.48 * f.kg, 0.02, 0.55);
-      for (let fl = 0; fl < floors; fl++) if (upper(fl) === 0) ac(fl, 0.9, 0.62, 0.12, 0);
+      // The podium's shops: a sign on the dark fascia over most shopfronts.
+      if (ground === 0) sign(0, 3.66 * f.kg, 2.3 * f.sx, 0.58 * f.kg, 0.02, 0.75);
+      for (let fl = 0; fl < floors; fl++) {
+        const kind = upper(fl);
+        // Nearly every new-build flat has its air conditioner: under or beside a window, or on
+        // the front of its glazed balcony (1) or bay window (3) under the glass.
+        if (kind === 0) ac(fl, 0.85, 0.75, 0.3, 0.55);
+        else if ((kind === 1 || kind === 3) && random() < 0.22) {
+          const s = 0.85 + random() * 0.25;
+          const color = AC_COLORS[Math.floor(random() * AC_COLORS.length)];
+          this.put(key, f, KIND.box, (random() - 0.5) * 1.5 * f.sx, g + fl * storey + 0.18 * f.ky, kind === 1 ? 0.92 : 0.72, 0.8 * s, 0.55 * s, 0.28 * s, color, AC_RECT);
+        }
+      }
     } else if (style === 'oldcity') {
       if (ground === 1) sign(0, 2.47 * f.kg, 1.3 * f.sx, 0.3 * f.kg, 0.02, 0.35);
       for (let fl = 0; fl < floors; fl++) if (upper(fl) === 0) ac(fl, 1.0, 0.62, 0.14);

@@ -41,7 +41,7 @@ export type SurfKind = (typeof SURF)[keyof typeof SURF];
 
 const tmp = new Color();
 /** Sets what the vertices that follow are made of (color as sRGB hex). */
-export function paint(mb: MeshBuilder, hex: number | string, kind: SurfKind, floodlit = kind <= SURF.chrome || kind === SURF.tile): void {
+export function paint(mb: MeshBuilder, hex: number | string, kind: SurfKind, floodlit = kind <= SURF.chrome || kind === SURF.tile || kind === SURF.mosaic): void {
   tmp.set(hex);
   mb.tag = [tmp.r, tmp.g, tmp.b, kind];
   mb.floodlit = floodlit;

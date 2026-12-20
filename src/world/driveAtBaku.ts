@@ -1,7 +1,6 @@
 import {
   BufferAttribute,
   Group,
-  type BufferGeometry,
   Matrix3,
   Mesh,
   MeshStandardMaterial,
@@ -48,53 +47,6 @@ export const DAB_SMALL = QUALITY.low || params.get('dab') === 'gh';
 export const DAB_THEIR_GOVERNMENT_HOUSE = params.get('dab-gh') === '1';
 /** Whose trees stand in the district: ours (default) or theirs (`?dab-trees=theirs`). */
 export const DAB_TREES: 'ours' | 'theirs' = params.get('dab-trees') === 'theirs' ? 'theirs' : 'ours';
-
-/**
- * Where a landmark of ours stands at the district's edge (flat world x/z rings,
- * the Nizami Museum): his buildings' faces, balconies and awnings there are left
- * out when the district loads (his ground stays). Filled in while the city is built.
- */
-export const dabCuts: number[][] = [];
-
-function insideFlat(ring: readonly number[], x: number, z: number): boolean {
-  let hit = false;
-  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-    if (ring[i + 1] > z !== ring[j + 1] > z && x < ((ring[j] - ring[i]) * (z - ring[i + 1])) / (ring[j + 1] - ring[i + 1]) + ring[i]) hit = !hit;
-  }
-  return hit;
-}
-
-/** Drops the triangles whose middle lies in a cut (positions already in world space). */
-function cutOut(g: BufferGeometry, pos: Float32Array): void {
-  const box = g.boundingBox;
-  if (!box) return;
-  const cuts = dabCuts.filter((r) => {
-    let x0 = Infinity;
-    let x1 = -Infinity;
-    let z0 = Infinity;
-    let z1 = -Infinity;
-    for (let i = 0; i < r.length; i += 2) {
-      x0 = Math.min(x0, r[i]);
-      x1 = Math.max(x1, r[i]);
-      z0 = Math.min(z0, r[i + 1]);
-      z1 = Math.max(z1, r[i + 1]);
-    }
-    return box.max.x > x0 && box.min.x < x1 && box.max.z > z0 && box.min.z < z1;
-  });
-  if (!cuts.length) return;
-  const idx = g.index ? g.index.array : null;
-  const n = idx ? idx.length : pos.length / 3;
-  const keep: number[] = [];
-  for (let t = 0; t + 2 < n; t += 3) {
-    const a = idx ? idx[t] : t;
-    const b = idx ? idx[t + 1] : t + 1;
-    const c = idx ? idx[t + 2] : t + 2;
-    const x = (pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3;
-    const z = (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3;
-    if (!cuts.some((r) => insideFlat(r, x, z))) keep.push(a, b, c);
-  }
-  if (keep.length < n) g.setIndex(keep);
-}
 
 let area: DabArea | null = null;
 /** The district's outline, cut into indexed triangles on first use. Azadliq Square, ours, is a hole in it. */
@@ -443,7 +395,6 @@ export class DriveAtBaku {
       if (kind === 'building' || kind === 'gh') g.setAttribute('dabAbove', new BufferAttribute(above, 1));
       g.computeBoundingSphere();
       g.computeBoundingBox();
-      if (dabCuts.length && kind !== 'ground' && kind !== 'decal') cutOut(g, out);
       mesh.position.set(0, 0, 0);
       mesh.quaternion.identity();
       mesh.scale.set(1, 1, 1);

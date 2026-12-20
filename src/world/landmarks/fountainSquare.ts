@@ -6,7 +6,6 @@ import type { DrapeBuilder } from '../drape';
 import { GROUND_KIND } from '../groundDetail';
 import { clearProps } from '../propClearings';
 import { roadOverlays } from '../roads';
-import { dabCuts } from '../driveAtBaku';
 import type { Terrain } from '../terrain';
 import { plantTrees, type TreeSpot } from '../trees';
 import { buildFountains } from './fountains';
@@ -226,13 +225,13 @@ function lamp(mb: MeshBuilder, x: number, z: number, g: number, heading: number,
   mb.lathe(lx, lz, prof(g, [[0.2, 3.93], [0.17, 3.7], [0.08, 3.62], [0, 3.6]]), seg + 2);
 }
 
-/** Lamps along the paths, about every 16 m and to alternate sides, and round the main fountain. */
+/** Lamps along the paths, about every 13 m and to alternate sides, and round the main fountain. */
 function layLamps(): void {
   const placed: V2[] = [];
   const tryAt = (x: number, z: number) => {
     if (poolDist(x, z) < 1.2 || insideRing(MUSEUM, x, z)) return;
     if (!insideRing(SQUARE, x, z) && !insideRing(WEST_PASSAGE, x, z) && !insideRing(EAST_PASSAGE, x, z) && !insideRing(FORECOURT, x, z)) return;
-    if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 7)) return;
+    if (placed.some(([px, pz]) => Math.hypot(px - x, pz - z) < 6)) return;
     placed.push([x, z]);
   };
   PATHS.forEach((p, n) => {
@@ -250,7 +249,7 @@ function layLamps(): void {
         const z = az + (dz / len) * s - (dx / len) * 2.1 * side;
         tryAt(x, z);
         side = -side;
-        s += 16;
+        s += 13;
       }
       carry = s - len;
     }
@@ -448,8 +447,6 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
   for (const ring of [SQUARE, WEST_PASSAGE, EAST_PASSAGE, BACK_GARDEN, FORECOURT]) clearProps(ring, { trees: true, lamps: true });
   // Paving and lawns ride in the roads' mesh, drawn over the paths OSM maps here.
   roadOverlays.push({ draw: pave, patch: (m: MeshStandardMaterial) => addFountainPaving(m) });
-  // DriveAtBaku's district reaches the museum's front: its version of the building gives way to ours.
-  dabCuts.push(offsetRing(ccw(toV2(MUSEUM)), 4).flat());
 
   const solid = new MeshBuilder();
   const detail = new MeshBuilder();
@@ -479,7 +476,8 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
     }
     lamp(solid, x, z, terrain.heightAt(x, z), heading, low);
   }
-  addLandmarkLamps(LAMP_SPOTS.map(([x, z]) => ({ x, z, kind: 0, heading: 0 })));
+  // Their light is baked like the Boulevard's taller lamps': the square is bright after dark.
+  addLandmarkLamps(LAMP_SPOTS.map(([x, z]) => ({ x, z, kind: 3, heading: 0 })));
   const beds = layBeds(terrain, trees(tops, []));
   for (const bed of beds) raisedBed(solid, terrain, bed);
   plantTrees(trees(tops, beds));

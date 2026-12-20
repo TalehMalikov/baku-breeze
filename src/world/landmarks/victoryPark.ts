@@ -417,7 +417,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   // The white ring: parapet, top, and the ribbed fascia, which reaches the ground where the roof is low.
   const band = new MeshBuilder();
   band.ground = g0;
-  const ribs = QUALITY.low ? 96 : 240;
+  const ribs = QUALITY.low ? 84 : 240;
   const rIn = outerR;
   const rOut = outerR + RING;
   const bottomAt = (u: number, v: number) => Math.max(groundAt(u, v) - 0.3, roofAt(u) - FASCIA);
@@ -466,7 +466,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     const START = (50 * Math.PI) / 180; // from the east
     const END = (154 * Math.PI) / 180; // stops short of the arch and the entrance ramp
     const deckAt = (t: number) => OUTER_TOP * Math.pow((Math.abs(t) - START) / (END - START), 1.3);
-    const segs = QUALITY.low ? 24 : 56;
+    const segs = QUALITY.low ? 16 : 56;
     band.floodlit = true;
     for (const side of [1, -1]) {
       for (let k = 0; k < segs; k++) {

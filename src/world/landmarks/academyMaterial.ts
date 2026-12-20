@@ -45,6 +45,7 @@ export const AK = {
   fanlight: 10, // (id, width, height): glass in an arched head
   zinc: 11, // a light grey metal dome laid in diamond-shaped scales (uv meters)
   tin: 12, // pale blue-grey painted sheet metal with standing seams (a mansard roof; uv meters, u across the seams)
+  granite: 13, // (tone): polished granite, speckled; tone 0 the underpasses' red, 1 gray (stair treads)
 } as const;
 
 /** The tag's z on walls and trim: how far the stone leans to the yellower cream of the St. Nina school (0..1). */
@@ -878,6 +879,14 @@ export function academyMaterials(): AcademyMaterials {
 		float n = acNoise( vAcW * 0.9 );
 		diffuseColor.rgb = vec3( 0.37, 0.44, 0.49 ) * ( 0.93 + 0.1 * sheet + 0.06 * n ) * ( 1.0 + 0.18 * seam - 0.15 * joint );
 		acRough = 0.42;
+		acFlat = 1.0;
+	} else if ( acKind == ${AK.granite}.0 ) {
+		// Polished granite: a fine mottle of feldspar and dark mica flecks, glossy.
+		float n = acNoise( vAcW * 19.0 ) * 0.5 + acNoise( vAcW * 53.0 ) * 0.5;
+		float fleck = smoothstep( 0.66, 0.74, acNoise( vAcW * 91.0 + 3.1 ) );
+		vec3 base = mix( vec3( 0.43, 0.23, 0.19 ), vec3( 0.36, 0.355, 0.345 ), clamp( vAcTag.y, 0.0, 1.0 ) );
+		diffuseColor.rgb = base * ( 0.8 + 0.36 * n ) * ( 1.0 - 0.5 * fleck );
+		acRough = mix( 0.24, 0.6, clamp( vAcTag.y, 0.0, 1.0 ) );
 		acFlat = 1.0;
 	} else if ( acKind == ${AK.soil}.0 ) {
 		// Dark soil under low ground cover: patches of muted green.

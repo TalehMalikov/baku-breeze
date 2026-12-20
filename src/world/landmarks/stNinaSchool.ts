@@ -9,6 +9,7 @@ import { AK, CREAM, PANEL, academyMaterials, panelSize } from './academyMaterial
 import { MeshBuilder, offsetRing, pointedArch, ringArea, type V2, type V3 } from './meshBuilder';
 import { nearOnly } from './nearOnly';
 import { buildShamilFive } from './shamil5';
+import { buildUnderpass, UNDERPASS_ON } from './underpass';
 
 /**
  * Schools 132 and 134 (İstiqlaliyyət 33a), the former St. Nina girls'
@@ -145,6 +146,7 @@ export function createStNinaSchool(terrain: Terrain): { group: Group; footprints
   roofs(ctx, ring);
   fences(ctx);
   const houseFootprints = buildShamilFive(main, detail, iron, terrain);
+  const pitFootprints = buildUnderpass(main, iron, terrain);
 
   const mainMesh = new Mesh(main.build(), stone);
   mainMesh.name = 'st-nina-school';
@@ -162,7 +164,7 @@ export function createStNinaSchool(terrain: Terrain): { group: Group; footprints
     m.castShadow = true;
     group.add(nearOnly(m, 200, 0));
   }
-  return { group, footprints: [footprintFromRing(ring), ...yardWallFootprints(), ...houseFootprints] };
+  return { group, footprints: [footprintFromRing(ring), ...yardWallFootprints(), ...houseFootprints, ...pitFootprints] };
 }
 
 /** The zones along edge i: pavilions at its street corners, the portico, wings or plain wall between. */
@@ -760,7 +762,7 @@ function gable(ctx: Ctx, w: Wall, u: number): void {
  * of rings), with the yard wall and gate across the gap west of the school.
  */
 const FENCES: { edge: number; o: number; u0: number; u1: number }[] = [
-  { edge: 9, o: 5.15, u0: 3.0, u1: 94.6 },
+  { edge: 9, o: 5.15, u0: 3.0, u1: UNDERPASS_ON ? 83.8 : 94.6 },
   { edge: 10, o: 5.9, u0: 4.2, u1: 46.9 },
 ];
 /** The yard: between the school's south-west corner and the next house's south-east corner. */

@@ -18,6 +18,7 @@ import type { CityData } from '../data/cityData';
 import type { PropsData } from '../data/propsData';
 import { addFarShadow, type FarShadow } from '../render/farShadow';
 import { addLampLight } from '../render/lampLight';
+import { addUnderpassHoles } from './landmarks/underpass';
 import { addBounce, addHaze, cityLightUniforms, patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import { compileFor } from '../render/warmUp';
@@ -486,6 +487,7 @@ export class DriveAtBaku {
       addLampLight(m, { height: 'vDabAbove' });
     } else if (kind === 'ground' || kind === 'decal') {
       addLampLight(m);
+      if (kind === 'ground') addUnderpassHoles(m);
     } else {
       addLampLight(m, { perVertex: true });
     }

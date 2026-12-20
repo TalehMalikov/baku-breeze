@@ -69,7 +69,7 @@ function ground(L: PlazaLayout, pool: XZ[], terrain: Terrain): Group {
 	vec2 qw = max( fwidth( q ), vec2( 1e-4 ) );
 	float y = mod( q.y, 8.8 );
 	vec3 salmon = vec3( 0.46, 0.31, 0.27 );
-	vec3 dark = vec3( 0.15, 0.155, 0.165 );
+	vec3 dark = vec3( 0.165, 0.162, 0.158 );
 	vec3 mid = vec3( 0.29, 0.29, 0.285 );
 	vec3 pale = vec3( 0.55, 0.54, 0.51 );
 	// Which band, softened across a pixel so distant stripes don't shimmer.
@@ -281,17 +281,17 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
     concrete.prism(inner.slice().reverse(), top - SOIL - 0.05, top);
     planting.cap(inner, top - SOIL);
     footprints.push(footprintFromRing(q));
-    // Trees: one per ~45 m², at least one; shrubs scattered between them.
+    // Young trees: one per ~70 m², at least one; grasses and shrubs scattered between them.
     const area = Math.abs(ringArea(q));
     const xs = q.map((p) => p[0]);
     const zs = q.map((p) => p[1]);
-    const nTrees = Math.max(1, Math.round(area / 45));
+    const nTrees = Math.max(1, Math.round(area / 70));
     let placedTrees = 0;
     for (let k = 0; k < 60 && placedTrees < nTrees; k++) {
       const p: XZ = [Math.min(...xs) + rand() * (Math.max(...xs) - Math.min(...xs)), Math.min(...zs) + rand() * (Math.max(...zs) - Math.min(...zs))];
       if (!inside(p, offsetRing(q, -1.4))) continue;
       const roll = rand();
-      trees.push({ species: roll < 0.2 ? 'cypress' : roll < 0.6 ? 'acacia' : 'mulberry', x: p[0], z: p[1], y: top - SOIL, scale: roll < 0.2 ? 0.45 + 0.15 * rand() : 0.5 + 0.2 * rand(), bed: 'ground' });
+      trees.push({ species: roll < 0.2 ? 'cypress' : roll < 0.6 ? 'acacia' : 'mulberry', x: p[0], z: p[1], y: top - SOIL, scale: roll < 0.2 ? 0.36 + 0.1 * rand() : 0.38 + 0.12 * rand(), bed: 'ground' });
       placedTrees++;
     }
     const nShrubs = Math.round(area / (QUALITY.low ? 14 : 6));
@@ -313,7 +313,7 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
     concrete.lathe(x, z, [{ r: R, y: top }, { r: R - 0.18, y: top }], 20);
     concrete.lathe(x, z, [{ r: R - 0.18, y: top }, { r: R - 0.18, y: top - SOIL }], 20);
     planting.lathe(x, z, [{ r: R - 0.18, y: top - SOIL }, { r: 0.001, y: top - SOIL }], 20);
-    trees.push({ species: rand() < 0.5 ? 'acacia' : 'mulberry', x, z, y: top - SOIL, scale: 0.55 + 0.15 * rand(), bed: 'ground' });
+    trees.push({ species: rand() < 0.5 ? 'acacia' : 'mulberry', x, z, y: top - SOIL, scale: 0.42 + 0.1 * rand(), bed: 'ground' });
     footprints.push(footprintFromRing(Array.from({ length: 8 }, (_, k) => [x + Math.cos((k / 8) * Math.PI * 2) * R, z + Math.sin((k / 8) * Math.PI * 2) * R] as XZ)));
   }
   plantTrees(trees);

@@ -11,6 +11,7 @@ import { createLandmarks } from './landmarks';
 import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
 import { ACADEMY_REPLACED } from './landmarks/academy';
 import { HIGHLAND_REPLACED } from './landmarks/highlandSite';
+import { PORT_BAKU_REPLACED } from './landmarks/portBakuSite';
 import { SAHIL_BUILDING, sahilParts } from './landmarks/sahilMetro';
 import { createMosques } from './mosques';
 import { createPiers } from './piers';
@@ -38,7 +39,7 @@ export function createCity(
   // Except the block over Sahil metro, which its map paves over: drawn here, in parts (see sahilMetro.ts).
   const sahil = landmarks ? sahilParts(data) : [];
   if (sahil.length) district.delete(SAHIL_BUILDING);
-  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...ACADEMY_REPLACED] : []), ...district]);
+  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...ACADEMY_REPLACED, ...PORT_BAKU_REPLACED] : []), ...district]);
   const drawn = sahil.length ? { ...data, buildings: [...data.buildings.filter((b) => b[0] !== SAHIL_BUILDING), ...sahil] } : data;
   const { group: buildings, footprints } = createBuildings(drawn, terrain, skip);
   // Their buildings stand on OSM's outlines (within a meter or two): those still block walking.

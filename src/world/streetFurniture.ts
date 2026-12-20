@@ -201,6 +201,16 @@ if ( vLit < -0.5 ) {
  */
 export const landmarkFountains: [number, number][][] = [];
 
+/**
+ * Where a landmark built before the furniture stands (its walls, pools or a
+ * fountain's basin): the processed props' lamps and benches there are left out.
+ */
+const clearedFurniture: ((x: number, z: number) => boolean)[] = [];
+export function clearFurniture(test: (x: number, z: number) => boolean): void {
+  clearedFurniture.push(test);
+}
+const furnitureCleared = (x: number, z: number) => clearedFurniture.some((test) => test(x, z));
+
 function insideRing(x: number, z: number, ring: [number, number][]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -415,14 +425,14 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     const x = L[i] * s;
     const z = L[i + 1] * s;
     // A landmark with lamps of its own (Fountain Square) clears these.
-    if (promenadeGround.contains(x, z) || propCleared(x, z, 'lamps')) continue;
+    if (promenadeGround.contains(x, z) || furnitureCleared(x, z) || propCleared(x, z, 'lamps')) continue;
     bucket(x, z).lamps[L[i + 2]].push({ x, z, heading: L[i + 3], kind: L[i + 2] });
   }
   const B = props.benches;
   for (let i = 0; i < B.length; i += 3) {
     const x = B[i] * s;
     const z = B[i + 1] * s;
-    if (promenadeGround.contains(x, z)) continue;
+    if (promenadeGround.contains(x, z) || furnitureCleared(x, z)) continue;
     addOther('bench', { x, z, heading: B[i + 2], kind: 0 });
   }
   for (const item of promenadeFurniture()) {

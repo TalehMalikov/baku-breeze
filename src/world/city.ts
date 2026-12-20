@@ -11,6 +11,7 @@ import { createLandmarks } from './landmarks';
 import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
 import { FOUNTAIN_SQUARE_REPLACED } from './landmarks/nizamiMuseum';
 import { HIGHLAND_REPLACED } from './landmarks/highlandSite';
+import { SAHIL_BUILDING, sahilParts } from './landmarks/sahilMetro';
 import { createMosques } from './mosques';
 import { createPiers } from './piers';
 import type { DrapeBuilder } from './drape';
@@ -31,8 +32,12 @@ export function createCity(
   const s = 1 / data.precision;
   // The Government House district is drawn from DriveAtBaku's map instead (see driveAtBaku.ts).
   const district = dabBuildings(data);
+  // Except the block over Sahil metro, which its map paves over: drawn here, in parts (see sahilMetro.ts).
+  const sahil = landmarks ? sahilParts(data) : [];
+  if (sahil.length) district.delete(SAHIL_BUILDING);
   const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...FOUNTAIN_SQUARE_REPLACED] : []), ...district]);
-  const { group: buildings, footprints } = createBuildings(data, terrain, skip);
+  const drawn = sahil.length ? { ...data, buildings: [...data.buildings.filter((b) => b[0] !== SAHIL_BUILDING), ...sahil] } : data;
+  const { group: buildings, footprints } = createBuildings(drawn, terrain, skip);
   // Their buildings stand on OSM's outlines (within a meter or two): those still block walking.
   for (const [id, , mh, , polygon] of data.buildings) if (district.has(id) && mh * s < 2) footprints.push(footprintFromPolygon(polygon, s));
   const built = landmarks ? createLandmarks(landmarks, terrain) : null;

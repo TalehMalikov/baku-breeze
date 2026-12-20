@@ -219,6 +219,16 @@ const cellKey = (ix: number, iz: number) => (ix + 32768) * 65536 + (iz + 32768);
 
 let planted: { group: Group; terrain: Terrain; spots: TreeSpot[] } | null = null;
 const waiting: TreeSpot[] = [];
+const cleared: ((x: number, z: number) => boolean)[] = [];
+
+/**
+ * Keeps the processed props' trees out of where a landmark built before them
+ * stands (its walls, paving or pools): those for which `test` is true aren't
+ * planted. Trees it plants itself (plantTrees) still are.
+ */
+export function clearTrees(test: (x: number, z: number) => boolean): void {
+  cleared.push(test);
+}
 
 /**
  * Plants extra trees (a landmark's garden, say) with the same models and
@@ -263,7 +273,7 @@ function propsSpots(props: PropsData): TreeSpot[] {
 export function createTrees(props: PropsData, terrain: Terrain): Group {
   const group = new Group();
   group.name = 'trees';
-  const spots = [...propsSpots(props), ...waiting];
+  const spots = [...propsSpots(props).filter((t) => !cleared.some((test) => test(t.x, t.z))), ...waiting];
   waiting.length = 0;
   build(spots, group, terrain);
   planted = { group, terrain, spots };

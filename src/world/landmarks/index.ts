@@ -17,6 +17,8 @@ import { createHighlandSite, standOn } from './highlandSite';
 import { createMaidenTower } from './maidenTower';
 import { createMarriott } from './marriott';
 import { createMetroPyramid } from './metroPyramid';
+import { createSahilGarden } from './sahilGarden';
+import { createSahilMetro } from './sahilMetro';
 import { createShirvanshahsPalace } from './shirvanshahs';
 import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
@@ -63,6 +65,8 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createMarriott(data.marriott, terrain),
     createMetroPyramid(terrain, limestone),
     createFountainSquare(terrain),
+    createSahilMetro(terrain),
+    createSahilGarden(terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
     ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),
   ]) {

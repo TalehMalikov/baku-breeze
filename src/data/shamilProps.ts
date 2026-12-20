@@ -1,4 +1,3 @@
-import { QUALITY } from '../render/quality';
 import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies } from './propsData';
 
 /**
@@ -25,9 +24,19 @@ const STREET_TREES: [number, number][] = [
 const GARDEN: [[number, number], [number, number]] = [[-679.2, 54.1], [-659.4, -16.9]];
 const FORECOURT: [number, number] = [32.4, 43.0];
 
+/**
+ * Phones: the same test as QUALITY.low in render/quality.ts, which this file can't import,
+ * since the data scripts type-check it without the DOM.
+ */
+function phone(): boolean {
+  const g = globalThis as { location?: { search: string }; matchMedia?: (query: string) => { matches: boolean } };
+  const param = g.location ? new URLSearchParams(g.location.search).get('quality') : null;
+  return param === 'low' || (param !== 'high' && !!g.matchMedia?.('(pointer: coarse)').matches);
+}
+
 export function withShamilProps(props: PropsData): PropsData {
   // Phones keep the trees they had: the extra species and pits would cost draw calls there.
-  if (QUALITY.low) return props;
+  if (phone()) return props;
   const P = props.precision;
   const trees = [...props.trees];
   const count = trees.length / 4;

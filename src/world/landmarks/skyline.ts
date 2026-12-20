@@ -5,6 +5,7 @@ import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
 import { mirrorSurroundings } from './crescentGlass';
 import { createCrescentHotel } from './crescentHotel';
+import { indexForPhones } from './crescentKit';
 import { createCrescentPlace } from './crescentPlace';
 import { createCrescentSite } from './crescentSite';
 import { toV2 } from './meshBuilder';
@@ -77,12 +78,14 @@ export function createSkyline(data: LandmarkData, terrain: Terrain): { group: Gr
   }
 
   const hotel = createCrescentHotel(data.crescentHotel, terrain);
+  indexForPhones(hotel.group);
   group.add(hotel.group);
   footprints.push(...hotel.footprints);
   if (data.crescent) {
     const place = createCrescentPlace(data.crescent, terrain);
-    group.add(place.group, createCrescentSite(data.crescent, hotel.podium, hotel.deckY, terrain).group);
-    footprints.push(...place.footprints);
+    const site = createCrescentSite(data.crescent, hotel.podium, hotel.deckY, terrain);
+    group.add(place.group, site.group);
+    footprints.push(...place.footprints, ...site.footprints);
   }
   return { group, footprints };
 }

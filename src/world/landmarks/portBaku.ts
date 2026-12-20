@@ -47,7 +47,8 @@ export function createPortBaku(data: LandmarkData, terrain: Terrain): { group: G
   group.add(mesh);
   // The pines and olives on the mall's roof (phones leave them out).
   if (!QUALITY.low) plantTrees(MALL_ROOF_TREES);
-  if (!lines.empty) {
+  // Phones leave out the LED outlines (one more draw call after dark).
+  if (!lines.empty && !QUALITY.low) {
     leds = new Mesh(lines.build(), ledLineMaterial());
     leds.name = 'port-baku-leds';
     leds.frustumCulled = false;

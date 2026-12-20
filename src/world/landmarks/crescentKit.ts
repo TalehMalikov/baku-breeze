@@ -1,7 +1,8 @@
-import { Color, Float32BufferAttribute, Mesh, MeshStandardMaterial, type BufferGeometry, type Group } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BufferAttribute, Color, Mesh, MeshStandardMaterial, type BufferGeometry, type Group, type InstancedMesh } from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { addLampLight } from '../../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
+import { QUALITY } from '../../render/quality';
 
 /** Seconds since the page loaded, for the fountains, the pool's ripples and the banners. */
 export const siteUniforms = { siteTime: { value: 0 } };
@@ -71,9 +72,7 @@ export function mergeColored(parts: { mesh: Mesh; color?: number }[], name: stri
     const g = m.geometry.clone();
     const c = hex === undefined ? (m.material as MeshStandardMaterial).color : new Color(hex);
     const n = g.getAttribute('position').count;
-    const color = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) color.set([c.r, c.g, c.b], i * 3);
-    g.setAttribute('color', new Float32BufferAttribute(color, 3));
+    g.setAttribute('color', byteColors(n, () => c));
     // Only what every part has and the merged material reads.
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k);
     return g;
@@ -84,4 +83,47 @@ export function mergeColored(parts: { mesh: Mesh; color?: number }[], name: stri
   mesh.name = name;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/** A vertex color attribute in bytes (a quarter of the memory of floats): `colorAt(i)` gives vertex i's color. */
+export function byteColors(n: number, colorAt: (i: number) => Color): BufferAttribute {
+  const color = new Uint8Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const c = colorAt(i);
+    color[i * 3] = Math.round(c.r * 255);
+    color[i * 3 + 1] = Math.round(c.g * 255);
+    color[i * 3 + 2] = Math.round(c.b * 255);
+  }
+  return new BufferAttribute(color, 3, true);
+}
+
+/**
+ * Phones: each mesh's loose triangles indexed, so a vertex its neighbours share
+ * is stored once, and its normals in bytes (the same triangles in less GPU
+ * memory, which pays for the mall's artwork).
+ */
+export function indexForPhones(group: Group): void {
+  if (!QUALITY.low) return;
+  const done = new Map<BufferGeometry, BufferGeometry>();
+  group.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh || (m as InstancedMesh).isInstancedMesh || m.geometry.index) return;
+    let g = done.get(m.geometry);
+    if (!g) {
+      g = mergeVertices(m.geometry);
+      const normal = g.getAttribute('normal');
+      if (normal && !normal.normalized) {
+        const bytes = new Int8Array(normal.count * 3);
+        for (let i = 0; i < normal.count; i++) {
+          bytes[i * 3] = Math.round(normal.getX(i) * 127);
+          bytes[i * 3 + 1] = Math.round(normal.getY(i) * 127);
+          bytes[i * 3 + 2] = Math.round(normal.getZ(i) * 127);
+        }
+        g.setAttribute('normal', new BufferAttribute(bytes, 3, true));
+      }
+      done.set(m.geometry, g);
+      m.geometry.dispose();
+    }
+    m.geometry = g;
+  });
 }

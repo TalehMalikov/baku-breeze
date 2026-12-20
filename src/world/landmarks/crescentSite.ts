@@ -8,7 +8,7 @@ import { GROUND_KIND } from '../groundDetail';
 import { landmarkFountains } from '../streetFurniture';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from '../surfaces';
 import type { Terrain } from '../terrain';
-import { PHASH } from './crescentKit';
+import { indexForPhones, PHASH } from './crescentKit';
 import { plazaLayout, resampleLine, smoothLine, type XZ } from './crescentLayout';
 import { createCrescentPlaza } from './crescentPlaza';
 import { createCrescentPool } from './crescentPool';
@@ -56,6 +56,7 @@ export function createCrescentSite(site: CrescentData, podium: V2[], deckY: numb
   group.add(createCrescentPool(pool, terrain));
   landmarkFountains.push(pool);
   group.add(createBridge(samples, half, deckY, terrain));
+  indexForPhones(group);
   return { group, footprints: plaza.footprints };
 }
 

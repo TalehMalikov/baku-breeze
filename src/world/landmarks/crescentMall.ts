@@ -7,7 +7,7 @@ import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
 import { plantTrees, type TreeSpot } from '../trees';
-import { nightGlow } from './crescentKit';
+import { byteColors, nightGlow } from './crescentKit';
 import { MeshBuilder, offsetRing, ringArea, toV2, type V2, type V3 } from './meshBuilder';
 import { nearOnly } from './nearOnly';
 import { glassMaterial } from './towerKit';
@@ -504,9 +504,7 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
     parts.forEach((g, k) => {
       const tag = g.getAttribute('tag');
       const n = g.getAttribute('position').count;
-      const color = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) (k === 0 ? roofMat.color : trimColors[Math.min(Math.round(tag.getX(i)), 5)]).toArray(color, i * 3);
-      g.setAttribute('color', new Float32BufferAttribute(color, 3));
+      g.setAttribute('color', byteColors(n, (i) => (k === 0 ? roofMat.color : trimColors[Math.min(Math.round(tag.getX(i)), 5)])));
       for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal' && a !== 'color') g.deleteAttribute(a);
     });
     const merged = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
@@ -739,7 +737,8 @@ const ART = {
  * colored tiles.
  */
 function mallArt(): CanvasTexture {
-  const S = 1024;
+  // (Phones: half the size, a quarter of the memory; it's drawn in box units, so only sharpness changes.)
+  const S = QUALITY.low ? 512 : 1024;
   const cv = document.createElement('canvas');
   cv.width = S;
   cv.height = S;

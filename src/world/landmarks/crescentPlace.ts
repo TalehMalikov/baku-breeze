@@ -4,6 +4,7 @@ import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
 import { mirrorSurroundings } from './crescentGlass';
+import { indexForPhones } from './crescentKit';
 import { createCrescentMall } from './crescentMall';
 import { toV2, type V2 } from './meshBuilder';
 import { chaikin, glassMaterial, orientedBox, sculptedTower } from './towerKit';
@@ -51,5 +52,6 @@ export function createCrescentPlace(site: CrescentData, terrain: Terrain): { gro
   tower.receiveShadow = true;
   group.add(tower);
   footprints.push(footprintFromRing(towerRing));
+  indexForPhones(group);
   return { group, footprints };
 }

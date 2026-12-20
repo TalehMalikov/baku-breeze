@@ -4,6 +4,7 @@ import type { LandmarkData } from '../data/landmarkData';
 import type { PropsData } from '../data/propsData';
 import { promenadeFurniture, promenadeGround } from './boulevard';
 import type { CollisionWorld } from './collision';
+import type { JunctionLayout } from './junctions';
 import { buildNetwork, sampleLane, type Lane } from './network';
 import { POSE } from './peopleBody';
 import type { Terrain } from './terrain';
@@ -707,6 +708,8 @@ export interface PeopleSources {
   collision?: CollisionWorld | null;
   /** Carriageway our roads don't draw (the DriveAtBaku district's): nobody walks along it or stands on it. */
   carriageway?: ((x: number, z: number) => boolean) | null;
+  /** The junctions' crossings and their lights' clock (crossroads.ts): walkers cross on the stripes and obey the lights. */
+  crossroads?: { readonly layout: JunctionLayout; readonly time: number } | null;
 }
 
 const facing = (fx: number, fz: number) => Math.atan2(-fx, -fz);

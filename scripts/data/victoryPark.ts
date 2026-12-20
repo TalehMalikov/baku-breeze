@@ -25,10 +25,19 @@ const IDS = {
   lawns: [1415264436, 1415264437], // the two halves of the round roof lawn
   pools: [1415283146, 1415283147], // mapped as grass; water in every photo
   flagLawn: 1415264385, // the round lawn at the far end of the axis
+  /** The memorial garden's lawns either side of the flag, mapped with the stepped ends of its rows of stone blocks. */
+  garden: [1415264391, 1415264392, 1415264395, 1415264396],
   /** The terraces' grass strips, in two fans either side of the axis. */
   terraceFirst: 1415054688,
   terraceLast: 1415054709,
 };
+
+/**
+ * The empty lot east of the park, inside the Victory Park strip: unmapped in OSM, bare
+ * earth and a building site in the photos (2024-2025). From the park's east edge to the
+ * strip's east edge, between the seafront road and 8 November Avenue. World x/z meters.
+ */
+const LOT = { x0: 2953, x1: 3142, z0: -1248, z1: -1074 };
 
 type XZ = [number, number];
 const round = (v: number) => Math.round(v * 100) / 100;
@@ -142,7 +151,21 @@ export function processVictoryPark(features: OverpassResult): VictoryParkData {
     plazas,
     terraces,
     flag: [round(flag[0]), round(flag[1])],
+    lot: [LOT.x0, LOT.z0, LOT.x1, LOT.z0, LOT.x1, LOT.z1, LOT.x0, LOT.z1],
+    garden: IDS.garden.map((id) => way(features, id)).filter((pts): pts is XZ[] => pts !== null).map((pts) => flat(ring(pts))),
   };
+}
+
+/**
+ * Whether a flat world [x0, z0, ...] line lies in the building site east of the park (or
+ * runs on east of it, past the strip): the footpaths mapped across it are left out, so
+ * nobody walks there.
+ */
+export function inVictoryLot(pts: number[]): boolean {
+  for (let i = 0; i < pts.length; i += 2) {
+    if (pts[i] < LOT.x0 - 2 || pts[i + 1] < LOT.z0 - 8 || pts[i + 1] > LOT.z1 - 1) return false;
+  }
+  return true;
 }
 
 /** The museum's round roof reaches this far past the lawn's edge (the walkway and the white ring). */
@@ -247,4 +270,22 @@ export function thinVictoryTrees(features: OverpassResult, extra: OsmElement[], 
   props.trees = keepTrees;
   if (beds !== undefined) props.treeBeds = keepBeds;
   return removed;
+}
+
+/** A copy of the props without the trees, lamps and benches standing in the building site east of the park. */
+export function clearVictoryLot(props: PropsData): PropsData {
+  const p = props.precision;
+  const inLot = (x: number, z: number) => x / p > LOT.x0 && x / p < LOT.x1 && z / p > LOT.z0 && z / p < LOT.z1;
+  const keep = (flat: number[], stride: number) => {
+    const out: number[] = [];
+    for (let i = 0; i < flat.length; i += stride) if (!inLot(flat[i], flat[i + 1])) out.push(...flat.slice(i, i + stride));
+    return out;
+  };
+  let beds = props.treeBeds;
+  if (beds !== undefined) {
+    let kept = '';
+    for (let i = 0; i < props.trees.length; i += 4) if (!inLot(props.trees[i], props.trees[i + 1])) kept += beds[i / 4];
+    beds = kept;
+  }
+  return { ...props, trees: keep(props.trees, 4), ...(beds !== undefined ? { treeBeds: beds } : {}), lamps: keep(props.lamps, 4), benches: keep(props.benches, 3) };
 }

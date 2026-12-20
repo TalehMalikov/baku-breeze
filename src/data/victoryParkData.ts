@@ -28,6 +28,10 @@ export interface VictoryParkData {
   terraces: number[][];
   /** The flagpole at the park's far end. */
   flag: [number, number];
+  /** The empty lot east of the park (unmapped; a fenced building site), as a ring. */
+  lot?: number[];
+  /** The memorial garden's lawns either side of the flag (rows of stone blocks run north-south across them). */
+  garden?: number[][];
 }
 
 export async function loadVictoryParkData(url: string): Promise<VictoryParkData> {

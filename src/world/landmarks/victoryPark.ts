@@ -9,6 +9,7 @@ import type { Terrain } from '../terrain';
 import { createGovernmentFlag } from './governmentFlag';
 import { MeshBuilder, offsetRing, ringArea, toV2, type V2, type V3 } from './meshBuilder';
 import { ARCH_PASSAGE, createVictoryArch, Frame, lampMaterial } from './victoryArch';
+import { buildingSite, paintEarth } from './victoryLot';
 
 /**
  * Victory Park (Zəfər Parkı, opened 8 November 2024; Simmetrico), on the
@@ -212,6 +213,19 @@ function roofTexture(data: VictoryParkData, f: Frame, half: number, size: number
   };
   g.fillStyle = '#d6d1c6';
   g.fillRect(0, 0, size, size);
+  // Earth in the top-right corner outside the round roof (for the building site east of the
+  // park), filling the whole corner so mipmaps don't bleed paving into it.
+  g.save();
+  g.beginPath();
+  g.rect(size / 2, 0, size / 2, size / 2);
+  g.clip();
+  g.fillStyle = '#968670';
+  g.beginPath();
+  g.rect(size / 2, 0, size / 2, size / 2);
+  g.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+  g.fill('evenodd');
+  g.restore();
+  paintEarth(g, size, r);
   const R = data.museum.radius;
   // The lawn, mottled.
   g.fillStyle = '#5b7f37';
@@ -380,9 +394,6 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
       roof.face([p(ua, ha, j / 4), p(ub, hb, j / 4), p(ub, hb, (j + 1) / 4), p(ua, ha, (j + 1) / 4)], [0, 1, 0], [PAVING, PAVING, PAVING, PAVING]);
     }
   }
-  const roofMesh = new Mesh(roof.build(), lawnMat);
-  roofMesh.name = 'victory-museum-roof';
-  roofMesh.receiveShadow = true;
 
   // The white ring: parapet, top, and the ribbed fascia, which reaches the ground where the roof is low.
   const band = new MeshBuilder();
@@ -550,6 +561,11 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
   stone.prism(plinth, flagY - 0.3, flagY + 1.2);
   stone.cap(plinth, flagY + 1.2, true);
   const ribbon = monument(f, roofAt(0), chrome, stone);
+  // The building site in the empty lot east of the park: its earth on the roof's material, the rest in stone.
+  if (data.lot) buildingSite(data.lot, terrain, roof, stone, QUALITY.low);
+  const roofMesh = new Mesh(roof.build(), lawnMat);
+  roofMesh.name = 'victory-museum-roof';
+  roofMesh.receiveShadow = true;
   const stoneMesh = new Mesh(stone.build(), white);
   stoneMesh.name = 'victory-park-stone';
   stoneMesh.castShadow = true;

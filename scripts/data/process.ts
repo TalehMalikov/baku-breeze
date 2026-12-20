@@ -26,7 +26,7 @@ import { processBusStops } from './busStops.ts';
 import { processCrescent } from './crescent.ts';
 import { processDenizMall } from './denizMall.ts';
 import { writeJunctions } from './junctions.ts';
-import { processVictoryPark, thinVictoryTrees, underMuseum, victoryKeepOut } from './victoryPark.ts';
+import { clearVictoryLot, inVictoryLot, processVictoryPark, thinVictoryTrees, underMuseum, victoryKeepOut } from './victoryPark.ts';
 import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
 
@@ -274,6 +274,7 @@ export async function processAll(): Promise<void> {
     roads.splice(0, roads.length, ...roads.filter(([, , line]) => !onRoof(line)));
     areas.splice(0, areas.length, ...areas.filter(([, poly]) => !onRoof(poly[0])));
     console.log(`  Victory Park: ${before[0] - roads.length} paths and ${before[1] - areas.length} areas under the museum's roof left out`);
+
   }
 
   // Fill the Old City's unmapped gaps with houses (see infill.ts).
@@ -315,6 +316,11 @@ export async function processAll(): Promise<void> {
     return stored ? [stored] : [];
   });
 
+  // The footpaths mapped across the building site east of Victory Park are left out of the
+  // city (nobody walks there); the trees, furniture and bus stops are placed as before.
+  const lotPaths = new Set(['footway', 'path', 'pedestrian']);
+  const cityRoads = victory ? roads.filter(([cls, , line]) => !(lotPaths.has(roadClasses[cls]) && inVictoryLot(line.map((v) => v / PRECISION)))) : roads;
+  if (victory) console.log(`  Victory Park: ${roads.length - cityRoads.length} footpaths across the building site east of it left out`);
   const data: CityData = {
     version: 3,
     precision: PRECISION,
@@ -325,7 +331,7 @@ export async function processAll(): Promise<void> {
     kinds,
     buildings,
     roadClasses,
-    roads,
+    roads: cityRoads,
     areas,
     land: landStored,
   };
@@ -337,7 +343,7 @@ export async function processAll(): Promise<void> {
     `neighborhood estimate ${stats.neighbors}, type estimate ${stats.type}; ${stats.hiddenOutlines} outlines replaced by parts; ` +
     `${infillCount} Old City infill houses)`);
   console.log(`  facade styles: ${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}${oldCity ? '' : ' (no Old City outline: run data:fetch)'}`);
-  console.log(`  roads: ${roads.length}, areas: ${areas.length}, land polygons: ${landStored.length}`);
+  console.log(`  roads: ${cityRoads.length}, areas: ${areas.length}, land polygons: ${landStored.length}`);
   console.log(`- wrote ${file} (${(json.length / 1024).toFixed(0)} KB)`);
 
   const propsRaw = join(RAW_DIR, 'props-a.json');
@@ -347,7 +353,7 @@ export async function processAll(): Promise<void> {
     const props = processProps(features.elements, extraProps, raw, land, oldCity, roads, roadClasses, keepOut);
     if (victory) console.log(`  Victory Park: ${thinVictoryTrees(features, extraProps, props)} generic trees left out of the young park`);
     const propsFile = join(OUT_DIR, 'props-a.json');
-    const propsJson = JSON.stringify(props);
+    const propsJson = JSON.stringify(victory ? clearVictoryLot(props) : props);
     await writeFile(propsFile, propsJson);
     console.log(`- wrote ${propsFile} (${(propsJson.length / 1024).toFixed(0)} KB)`);
 

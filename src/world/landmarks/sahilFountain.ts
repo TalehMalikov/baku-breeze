@@ -366,12 +366,19 @@ function waterMaterial(inner: number): MeshStandardMaterial {
 	g += vec2( cos( wp.x * 7.3 - wp.y * 4.1 - siteTime * 3.3 ), cos( wp.y * 6.1 + wp.x * 3.7 + siteTime * 2.9 ) ) * 0.025;
 	normal = normalize( normal + ( viewMatrix * vec4( g.x, 0.0, g.y, 0.0 ) ).xyz * near );
 }`,
-    // After dark: lamps under the water at each arching jet's foot and round the cups' plinth.
+    // After dark: lamps under the water at each arching jet's foot and round the cups' plinth, and at the pools' jets.
     emissive: /* glsl */ `{
 	vec2 rel = vGardenWorld.xz - ${c};
 	float rho = length( rel );
-	float glow = 0.3;
-	if ( rho < ${r(inner + 0.1)} ) {
+	float glow = 0.0;
+	if ( rho > ${r(inner + 0.1)} ) {
+		// In the pools, a lamp at each jet's foot: pools of light down the dark water.
+		vec2 q = gardenLocal( vGardenWorld.xz );
+		float a0 = q.x < 0.0 ? ${r(POOLS[0].a0 + 2.2)} : ${r(POOLS[1].a0 + 2.2)};
+		float st = q.x < 0.0 ? ${((POOLS[0].a1 - POOLS[0].a0 - 4.4) / 12).toFixed(4)} : ${((POOLS[1].a1 - POOLS[1].a0 - 4.4) / 12).toFixed(4)};
+		float da = q.x - ( a0 + clamp( floor( ( q.x - a0 ) / st + 0.5 ), 0.0, 12.0 ) * st );
+		glow = 1.4 * exp( - ( da * da + q.y * q.y ) * 2.5 ) + 0.03;
+	} else {
 		float ang = atan( rel.y, rel.x ) * ${(RING_JETS / (2 * Math.PI)).toFixed(4)};
 		float spot = exp( - pow( rho - ${r(inner - 0.3)}, 2.0 ) * 6.0 ) * pow( max( cos( fract( ang ) * 6.2832 ), 0.0 ), 12.0 );
 		glow = 0.25 + 2.5 * spot + exp( - abs( rho - 1.4 ) * 1.2 ) * 1.2 + exp( - abs( rho - ${r(inner - 3.55)} ) * 1.5 ) * 0.5;

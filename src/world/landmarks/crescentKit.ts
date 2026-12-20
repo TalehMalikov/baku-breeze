@@ -1,0 +1,60 @@
+import { Mesh, MeshStandardMaterial, type BufferGeometry, type Group } from 'three';
+import { cityLightUniforms, patchMaterial } from '../../render/patches';
+
+/** Seconds since the page loaded, for the fountains, the pool's ripples and the banners. */
+export const siteUniforms = { siteTime: { value: 0 } };
+
+export const PHASH = /* glsl */ `
+float sHash( vec2 p ) {
+	vec3 q = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) );
+	q += dot( q, q.yzx + 33.33 );
+	return fract( ( q.x + q.y ) * q.z );
+}
+float sNoise( vec2 p ) {
+	vec2 i = floor( p );
+	vec2 f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( sHash( i ), sHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( sHash( i + vec2( 0.0, 1.0 ) ), sHash( i + 1.0 ), f.x ), f.y );
+}`;
+
+/**
+ * Patches a standard material to draw in world space: `color` runs after the
+ * base color (vSiteWorld is the fragment's world position), `emissive` only
+ * after dark (cityLights > 0), the rest where their names say.
+ */
+export function withWorld(material: MeshStandardMaterial, key: string, color: string, extra: { emissive?: string; roughness?: string; normal?: string; uniforms?: string; vertex?: string } = {}): void {
+  patchMaterial(material, `crescent-site-${key}`, (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.uniforms.siteTime = siteUniforms.siteTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vSiteWorld;\n${extra.vertex ?? ''}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSiteWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nuniform float cityLights;\nuniform float siteTime;\nvarying vec3 vSiteWorld;\n${extra.uniforms ?? ''}\n${PHASH}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${color}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${extra.roughness ?? ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${extra.normal ?? ''}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif ( cityLights > 0.0 ) {\n${extra.emissive ?? ''}\n}`);
+  });
+}
+
+/** A material whose emissive glows after dark (lanterns, lamp heads, lit glass): color times cityLights. */
+export function nightGlow(material: MeshStandardMaterial, key: string, glow: [number, number, number], strength: number): MeshStandardMaterial {
+  patchMaterial(material, `crescent-glow-${key}`, (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3( ${glow.map((v) => v.toFixed(3)).join(', ')} ) * ${strength.toFixed(3)} * cityLights;`);
+  });
+  return material;
+}
+
+/** Adds a mesh to a group with a name and shadow flags. */
+export function addMesh(group: Group, geometry: BufferGeometry, material: MeshStandardMaterial, name: string, cast = true, receive = true): Mesh {
+  const mesh = new Mesh(geometry, material);
+  mesh.name = name;
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
+  group.add(mesh);
+  return mesh;
+}

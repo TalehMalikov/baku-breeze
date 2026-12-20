@@ -16,100 +16,41 @@ import {
 import type { CrescentData } from '../../data/crescentData';
 import { addLampLight } from '../../render/lampLight';
 import { addSkyReflection, cityLightUniforms, patchMaterial } from '../../render/patches';
+import type { Footprint } from '../buildings';
 import { DrapeBuilder } from '../drape';
-import { addGroundDetail, GROUND_KIND } from '../groundDetail';
+import { GROUND_KIND } from '../groundDetail';
 import { landmarkFountains } from '../streetFurniture';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from '../surfaces';
 import type { Terrain } from '../terrain';
+import { PHASH, siteUniforms, withWorld } from './crescentKit';
+import { plazaLayout, resampleLine, smoothLine, type XZ } from './crescentLayout';
+import { createCrescentPlaza } from './crescentPlaza';
 import { MeshBuilder, normalize, offsetRing, ringArea, toV2, type V2, type V3 } from './meshBuilder';
+
+export { siteUniforms } from './crescentKit';
 
 /**
  * The plaza of the Crescent Development, between the Crescent Mall and the
- * Crescent Hotel: granite paving laid in long diagonal stripes, planted beds
- * between the zigzag paths, the turquoise fountain pool with its ring and row
+ * Crescent Hotel (see crescentLayout.ts and crescentPlaza.ts for its paving,
+ * planters and furniture), the turquoise fountain pool with its rings and rows
  * of jets (they dance, and glow violet and blue after dark), and the bridge
  * that carries the hotel's drive from the street up to its podium on round
- * piers, with glass balustrades and a row of lamps along its outer edge.
+ * piers, with railings and a row of lamps along its outer edge.
  * Shapes follow the OSM outlines in crescent.json.
  */
-
-/** Seconds since the page loaded, for the fountains and the pool's ripples. */
-export const siteUniforms = { siteTime: { value: 0 } };
 
 const RAMP = 110; // meters over which the bridge climbs from the street to the podium's terrace
 const DECK_DEPTH = 1.5; // the deck's edge beams, top of the parapet curb to the soffit
 const WALK = 1.8; // the walkways either side of the roadway
 const PIER_SPACING = 27;
 const LAMP_SPACING = 22;
-const LAMP_GRID = 16; // meters between the plaza's garden lamps
-const GARDEN_LAMP = 4.2; // their height
 const POOL_RIM = 0.55; // the pool's coping: width...
 const POOL_TOP = 0.32; // ...and height above the paving
 const POOL_WATER = 0.14; // the water's surface above the paving
 
-type XZ = V2;
-
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
-}
-
-/** Andrew's monotone chain: the convex hull, counterclockwise in x/z (positive {@link ringArea}). */
-function hull(points: XZ[]): XZ[] {
-  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const cross = (o: XZ, a: XZ, b: XZ) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower: XZ[] = [];
-  for (const q of p) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
-    lower.push(q);
-  }
-  const upper: XZ[] = [];
-  for (const q of p.reverse()) {
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
-    upper.push(q);
-  }
-  const h = lower.slice(0, -1).concat(upper.slice(0, -1));
-  return ringArea(h) < 0 ? h.reverse() : h;
-}
-
-/** Chaikin corner cutting on an open polyline (ends kept). */
-function smoothLine(line: XZ[], iterations: number): XZ[] {
-  let pts = line;
-  for (let k = 0; k < iterations; k++) {
-    const out: XZ[] = [pts[0]];
-    for (let i = 0; i + 1 < pts.length; i++) {
-      const [a, b] = [pts[i], pts[i + 1]];
-      out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
-    }
-    out.push(pts[pts.length - 1]);
-    pts = out;
-  }
-  return pts;
-}
-
-/** Evenly spaced samples along an open polyline: point, unit tangent, distance along. */
-function resampleLine(line: XZ[], step: number): { p: XZ; t: XZ; s: number }[] {
-  const seg: number[] = [0];
-  for (let i = 1; i < line.length; i++) seg.push(seg[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  const total = seg[seg.length - 1];
-  const n = Math.max(2, Math.ceil(total / step));
-  const out: { p: XZ; t: XZ; s: number }[] = [];
-  let k = 0;
-  for (let i = 0; i <= n; i++) {
-    const s = (total * i) / n;
-    while (k < line.length - 2 && seg[k + 1] < s) k++;
-    const f = (s - seg[k]) / Math.max(seg[k + 1] - seg[k], 1e-9);
-    const [a, b] = [line[k], line[k + 1]];
-    const l = Math.max(seg[k + 1] - seg[k], 1e-9);
-    out.push({ p: [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], t: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], s });
-  }
-  // Smooth the tangents so the deck's cross-sections turn gradually.
-  return out.map((o, i) => {
-    const a = out[Math.max(i - 1, 0)].p;
-    const b = out[Math.min(i + 1, out.length - 1)].p;
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return { ...o, t: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] as XZ };
-  });
 }
 
 /** Where a vertical line x = const crosses a ring: the smallest and largest z (or null). */
@@ -126,187 +67,26 @@ function spanAt(ring: XZ[], x: number): [number, number] | null {
   return lo < hi ? [lo, hi] : null;
 }
 
-const PHASH = /* glsl */ `
-float sHash( vec2 p ) {
-	vec3 q = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) );
-	q += dot( q, q.yzx + 33.33 );
-	return fract( ( q.x + q.y ) * q.z );
-}`;
-
-/** World x/z (and height) of each fragment, for materials that draw in world space. */
-function withWorld(material: MeshStandardMaterial, key: string, color: string, extra: { emissive?: string; roughness?: string; normal?: string; uniforms?: string } = {}): void {
-  patchMaterial(material, `crescent-site-${key}`, (shader) => {
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.uniforms.siteTime = siteUniforms.siteTime;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSiteWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSiteWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float cityLights;\nuniform float siteTime;\nvarying vec3 vSiteWorld;\n${extra.uniforms ?? ''}\n${PHASH}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${color}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${extra.roughness ?? ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${extra.normal ?? ''}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\nif ( cityLights > 0.0 ) {\n${extra.emissive ?? ''}\n}`);
-  });
-}
-
 /**
  * `podium` is the hotel podium's outline and `deckY` the height of its first
  * terrace, where the bridge arrives.
  */
-export function createCrescentSite(site: CrescentData, podium: V2[], deckY: number, terrain: Terrain): { group: Group } {
+export function createCrescentSite(site: CrescentData, podium: V2[], deckY: number, terrain: Terrain): { group: Group; footprints: Footprint[] } {
   const group = new Group();
   group.name = 'crescent-site';
-
-  const mall = toV2(site.mall.ring);
+  void podium;
   const pool = toV2(site.pool);
   const bridgeLine = smoothLine(toV2(site.bridge.line), 3);
   const half = site.bridge.width / 2;
   const samples = resampleLine(bridgeLine, 2);
 
-  // The paved plaza: everything between the mall, the bridge and the hotel's podium.
-  // (The podium and the mall stand on it; the paths, beds and cycleway draw over it.)
-  const plazaPts: XZ[] = [...mall, ...offsetRing(podium, 3)];
-  for (const o of samples) plazaPts.push([o.p[0] - o.t[1] * (half + 1), o.p[1] + o.t[0] * (half + 1)], [o.p[0] + o.t[1] * (half + 1), o.p[1] - o.t[0] * (half + 1)]);
-  const plaza = hull(plazaPts);
-  const edges = site.bedEdges.map(toV2);
-  const beds = [...edges[0], ...edges[1].slice().reverse()];
-
-  // The mall's long south front sets the plaza's grid: the stripes run at an angle to it,
-  // and the garden lamps stand in rows along it.
-  let ax = 0;
-  let az = 0;
-  for (let i = 0; i < mall.length; i++) {
-    const [a, b] = [mall[i], mall[(i + 1) % mall.length]];
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) > Math.hypot(ax, az)) [ax, az] = [b[0] - a[0], b[1] - a[1]];
-  }
-  const al = Math.hypot(ax, az);
-  const grid: Grid = { o: mall[0], a: [ax / al, az / al] };
-  const lamps: XZ[] = [];
-  const poolOut = offsetRing(ringArea(pool) < 0 ? pool.slice().reverse() : pool, 3);
-  const mallOut = offsetRing(ringArea(mall) < 0 ? mall.slice().reverse() : mall, 3);
-  const podiumOut = offsetRing(podium, 2);
-  const nearBridge = (p: XZ) => samples.some((o) => Math.hypot(p[0] - o.p[0], p[1] - o.p[1]) < half + 2);
-  for (let i = -40; i <= 40; i++) {
-    for (let j = -40; j <= 40; j++) {
-      const p: XZ = [grid.o[0] + (grid.a[0] * i - grid.a[1] * j) * LAMP_GRID, grid.o[1] + (grid.a[1] * i + grid.a[0] * j) * LAMP_GRID];
-      if (!inside(p, plaza) || inside(p, poolOut) || inside(p, beds) || inside(p, mallOut) || inside(p, podiumOut) || nearBridge(p)) continue;
-      lamps.push(p);
-    }
-  }
-  group.add(plazaMesh(plaza, grid, terrain));
-  group.add(bedsMesh(beds, terrain));
-  group.add(gardenLamps(lamps, terrain));
-
+  const layout = plazaLayout(site, samples, half);
+  const plaza = createCrescentPlaza(layout, pool, terrain);
+  group.add(plaza.group);
   group.add(createPool(pool, terrain));
   landmarkFountains.push(pool);
   group.add(createBridge(samples, half, deckY, terrain));
-  return { group };
-}
-
-interface Grid {
-  o: XZ;
-  a: XZ;
-}
-
-function inside(p: XZ, ring: XZ[]): boolean {
-  let r = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, zi] = ring[i];
-    const [xj, zj] = ring[j];
-    if (zi > p[1] !== zj > p[1] && p[0] < ((xj - xi) * (p[1] - zi)) / (zj - zi) + xi) r = !r;
-  }
-  return r;
-}
-
-/** Slim garden lamps on the plaza's grid, each with a lantern that glows after dark. */
-function gardenLamps(lamps: XZ[], terrain: Terrain): Group {
-  const group = new Group();
-  const posts = new MeshBuilder();
-  posts.floodlit = false;
-  const heads = new MeshBuilder();
-  heads.floodlit = false;
-  for (const [x, z] of lamps) {
-    const g = terrain.heightAt(x, z);
-    posts.box(x, z, g - 0.2, g + GARDEN_LAMP - 0.5, 0.11, 0.11, 0.6);
-    posts.box(x, z, g - 0.2, g + 0.5, 0.3, 0.3, 0.6);
-    heads.lathe(x, z, [
-      { r: 0.001, y: g + GARDEN_LAMP - 0.5 },
-      { r: 0.2, y: g + GARDEN_LAMP - 0.45 },
-      { r: 0.2, y: g + GARDEN_LAMP - 0.05 },
-      { r: 0.001, y: g + GARDEN_LAMP },
-    ], 8);
-  }
-  const postMesh = new Mesh(posts.build(), new MeshStandardMaterial({ color: 0x3d4143, metalness: 0.6, roughness: 0.45 }));
-  postMesh.castShadow = true;
-  const headMat = new MeshStandardMaterial({ color: 0xf2efe8, roughness: 0.35 });
-  patchMaterial(headMat, 'crescent-garden-lamp', (shader) => {
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float cityLights;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3( 1.0, 0.8, 0.58 ) * 1.4 * cityLights;');
-  });
-  const headMesh = new Mesh(heads.build(), headMat);
-  postMesh.name = 'crescent-garden-lamps';
-  headMesh.name = 'crescent-garden-lanterns';
-  group.add(postMesh, headMesh);
-  return group;
-}
-
-/** The plaza's granite: long diagonal stripes in three grays, cut into slabs; pools of light round the garden lamps. */
-function plazaMesh(ring: XZ[], grid: Grid, terrain: Terrain): Mesh {
-  const ang = Math.atan2(grid.a[1], grid.a[0]) + 0.55;
-  const builder = new DrapeBuilder(terrain, DRAPE_LIFT, false);
-  builder.setSurface(GROUND_KIND.plaza);
-  const contour = ring.map(([x, z]) => new Vector2(x, z));
-  for (const [a, b, c] of ShapeUtils.triangulateShape(contour, [])) builder.triangle(contour[a].x, contour[a].y, contour[b].x, contour[b].y, contour[c].x, contour[c].y);
-  const material = surfaceMaterial({ vertexColors: false, roughness: 0.7 });
-  withWorld(
-    material,
-    'plaza',
-    /* glsl */ `{
-	vec2 sd = vec2( ${Math.cos(ang).toFixed(4)}, ${Math.sin(ang).toFixed(4)} );
-	vec2 q = vec2( dot( vSiteWorld.xz, sd ), dot( vSiteWorld.xz, vec2( -sd.y, sd.x ) ) );
-	vec2 qw = max( fwidth( q ), vec2( 1e-4 ) );
-	// Stripes 1.6 m wide, each one of three granites; slabs 1.2 m long, staggered stripe by stripe.
-	float sid = floor( q.y / 1.6 );
-	float h = sHash( vec2( sid, 3.7 ) );
-	float tone = h < 0.42 ? 0.6 : ( h < 0.78 ? 0.47 : 0.33 );
-	float far = smoothstep( 0.25, 0.9, qw.y / 1.6 );
-	tone = mix( tone, 0.49, far );
-	float slab = sHash( vec2( floor( q.x / 1.2 + h * 7.0 ), sid ) );
-	vec3 stone = vec3( tone ) * vec3( 1.0, 0.985, 0.95 ) * ( 0.94 + 0.1 * slab * ( 1.0 - far ) );
-	float jx = abs( fract( q.x / 1.2 + h * 7.0 + 0.5 ) - 0.5 ) * 1.2;
-	float jy = abs( fract( q.y / 1.6 + 0.5 ) - 0.5 ) * 1.6;
-	float joint = max( 1.0 - smoothstep( 0.006, 0.006 + qw.x, jx ), 1.0 - smoothstep( 0.006, 0.006 + qw.y, jy ) ) * ( 1.0 - far );
-	diffuseColor.rgb = stone * ( 1.0 - 0.35 * joint );
-}`,
-    {
-      emissive: /* glsl */ `{
-	vec2 rel = vSiteWorld.xz - vec2( ${grid.o[0].toFixed(2)}, ${grid.o[1].toFixed(2)} );
-	vec2 g = vec2( dot( rel, vec2( ${grid.a[0].toFixed(4)}, ${grid.a[1].toFixed(4)} ) ), dot( rel, vec2( ${(-grid.a[1]).toFixed(4)}, ${grid.a[0].toFixed(4)} ) ) ) / ${LAMP_GRID.toFixed(1)};
-	vec2 d = ( g - floor( g + 0.5 ) ) * ${LAMP_GRID.toFixed(1)};
-	float pool = exp( - dot( d, d ) / 8.0 );
-	totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.78, 0.55 ) * pool * 0.22 * cityLights;
-}`,
-    },
-  );
-  addLampLight(material);
-  const mesh = surfaceMesh(builder.build(), material, LAYER.areas + 0.5, 'crescent-plaza');
-  return mesh;
-}
-
-/** The planted beds between the zigzag paths (the paths and the cycleway draw over them). */
-function bedsMesh(beds: XZ[], terrain: Terrain): Mesh {
-  const ring = ringArea(beds) < 0 ? beds.slice().reverse() : beds;
-  const builder = new DrapeBuilder(terrain, DRAPE_LIFT, false);
-  builder.setSurface(GROUND_KIND.grass);
-  const contour = ring.map(([x, z]) => new Vector2(x, z));
-  for (const [a, b, c] of ShapeUtils.triangulateShape(contour, [])) builder.triangle(contour[a].x, contour[a].y, contour[b].x, contour[b].y, contour[c].x, contour[c].y);
-  const material = surfaceMaterial({ vertexColors: false });
-  addGroundDetail(material);
-  addLampLight(material);
-  return surfaceMesh(builder.build(), material, LAYER.areas + 0.6, 'crescent-beds');
+  return { group, footprints: plaza.footprints };
 }
 
 /**

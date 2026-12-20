@@ -26,6 +26,8 @@ const IDS = {
   pool: 1310829482,
   /** The zigzag paths either side of the plaza's cycleway, with planted beds between their bends. */
   bedEdges: [1426332768, 1334471686],
+  /** The two-way cycleway across the plaza, between the mall and the fountain pool. */
+  cycleway: 1447551319,
 };
 
 /** Meters per storey of the mall: tall shop floors under a deep roof. */
@@ -76,6 +78,7 @@ export function processCrescent(features: OverpassResult, props: OverpassResult)
     bridge: { line: flat(points(get(IDS.bridge), 'The Crescent Hotel bridge')), width: BRIDGE_WIDTH },
     pool: flat(ring(get(IDS.pool), 'The Crescent plaza fountain')),
     bedEdges: IDS.bedEdges.map((id) => flat(points(get(id), 'A Crescent plaza path'))),
+    cycleway: flat(points(get(IDS.cycleway), 'The Crescent plaza cycleway')),
   };
 }
 

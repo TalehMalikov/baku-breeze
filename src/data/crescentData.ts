@@ -22,6 +22,8 @@ export interface CrescentData {
    * the mall's side first): the beds between them are planted, the paths and cycleway paved.
    */
   bedEdges: number[][];
+  /** The two-way cycleway across the plaza (an open polyline, west to east, then south under the bridge). */
+  cycleway?: number[];
 }
 
 export async function loadCrescentData(url: string): Promise<CrescentData> {

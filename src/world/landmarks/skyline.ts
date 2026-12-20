@@ -80,8 +80,9 @@ export function createSkyline(data: LandmarkData, terrain: Terrain): { group: Gr
   footprints.push(...hotel.footprints);
   if (data.crescent) {
     const place = createCrescentPlace(data.crescent, terrain);
-    group.add(place.group, createCrescentSite(data.crescent, hotel.podium, hotel.deckY, terrain).group);
-    footprints.push(...place.footprints);
+    const site = createCrescentSite(data.crescent, hotel.podium, hotel.deckY, terrain);
+    group.add(place.group, site.group);
+    footprints.push(...place.footprints, ...site.footprints);
   }
   return { group, footprints };
 }

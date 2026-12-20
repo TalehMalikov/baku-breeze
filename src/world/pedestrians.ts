@@ -517,6 +517,12 @@ export class Pedestrians {
       p.across = Math.min(p.across, room);
     } else if (from < 0) p.across = (this.random() * 2 - 1) * room;
     else p.across = Math.min(Math.max(p.across, -room), room);
+    // Furniture down the middle (Tarqovu's benches and lamps): walk either side of it.
+    const clear = this.ways.median[lane] + width * p.squeeze;
+    if (clear > 0 && room > clear && Math.abs(p.across) < clear) {
+      const side = p.across === 0 ? (this.random() < 0.5 ? -1 : 1) : Math.sign(p.across);
+      p.across = side * (clear + this.random() * (room - clear));
+    }
   }
 
   /** At the end of a lane: on to one of the next, the busier ones more often. */

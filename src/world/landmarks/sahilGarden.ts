@@ -1,5 +1,6 @@
 import { Group } from 'three';
 import type { Footprint } from '../buildings';
+import { drapeHole, setDrapeHole } from '../drape';
 import { clearFurniture } from '../streetFurniture';
 import type { Terrain } from '../terrain';
 import { clearTrees } from '../trees';
@@ -21,9 +22,19 @@ export function createSahilGarden(terrain: Terrain): { group: Group; footprints:
   clearTrees(inGarden);
   clearFurniture(inGarden);
   const level = levelPlaza(terrain);
+  // The district's hole (its ground covers the strip along Xaqani Street) doesn't hold for ours.
+  const hole = drapeHole();
+  setDrapeHole(null);
   group.add(createSahilGround(terrain));
   const fountains = createSahilFountains(terrain, level);
   group.add(fountains.group);
+  setDrapeHole(hole);
   cutCityGround();
+  // Nor does its relief (his pavements' height over the road): people walk on our lawns and paving.
+  const below = terrain.overlay;
+  terrain.overlay = (x, z, h) => {
+    const g = terrain.relief && x > 600 && x < 853 && z > -868 && z < -693 && inGarden(x, z) ? h - terrain.relief(x, z) : h;
+    return below ? below(x, z, g) : g;
+  };
   return { group, footprints: fountains.footprints };
 }

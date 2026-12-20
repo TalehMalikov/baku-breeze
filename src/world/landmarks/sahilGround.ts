@@ -1,6 +1,7 @@
 import { Color, Group, Mesh, MeshStandardMaterial } from 'three';
 import { addLampLight } from '../../render/lampLight';
 import { addDrapeCut, DrapeBuilder } from '../drape';
+import { dabKeepOut } from '../driveAtBaku';
 import { addGroundDetail, GROUND_KIND } from '../groundDetail';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from '../surfaces';
 import type { Terrain } from '../terrain';
@@ -91,9 +92,15 @@ export function createSahilGround(terrain: Terrain): Group {
   return group;
 }
 
-/** From here on, the city's drapes (land, park, footpaths, OSM's pools) leave the garden to us: call once the garden's own are built. */
+/**
+ * From here on, the city's drapes (land, park, footpaths, OSM's pools) leave
+ * the garden to us, and so does the DriveAtBaku district's ground where it
+ * reaches in from Xaqani Street and Bülbül Avenue: call once the garden's own are built.
+ */
 export function cutCityGround(): void {
-  addDrapeCut(offsetRing(ccw(OUTLINE), -CUT_INSET).flat());
+  const ring = offsetRing(ccw(OUTLINE), -CUT_INSET).flat();
+  addDrapeCut(ring);
+  dabKeepOut(ring);
 }
 
 /** A path's paving: a quad per segment and a disc at each joint. */
@@ -185,8 +192,9 @@ float bandAA( float d, float halfW, float fw ) {
 	float h = gHash( vec2( slab, course ) );
 	// Granite: fine dark and light grains, each slab a little different.
 	float grain = gNoise( vGardenWorld.xz * 23.0 ) * 0.6 + gNoise( vGardenWorld.xz * 61.0 + 4.0 ) * 0.4;
-	float tone = plaza ? 0.43 + 0.05 * ( h - 0.5 ) : 0.6 + 0.06 * ( h - 0.5 );
-	vec3 col = vec3( tone ) * vec3( 0.985, 0.99, 1.0 );
+	// The plaza in dark gray granite, the paths in pale, faintly warm granite.
+	float tone = plaza ? 0.2 + 0.035 * ( h - 0.5 ) : 0.42 + 0.05 * ( h - 0.5 );
+	vec3 col = vec3( tone ) * ( plaza ? vec3( 0.97, 0.99, 1.0 ) : vec3( 1.0, 0.98, 0.94 ) );
 	col *= mix( 1.0, 0.86 + 0.28 * grain, 1.0 - far );
 	if ( plaza ) {
 		// Cream marble bands.
@@ -203,7 +211,7 @@ float bandAA( float d, float halfW, float fw ) {
 		float sq1b = bandAA( sq1 - star, 0.22, fw ) * step( star + 0.2, sq2 );
 		float sq2b = bandAA( sq2 - star, 0.22, fw ) * step( star + 0.2, sq1 );
 		band = max( band, max( sq1b, sq2b ) * step( rho, ${r(PLAZA_R - 0.6)} ) );
-		vec3 marble = vec3( 0.7, 0.65, 0.55 ) * ( 0.95 + 0.1 * gNoise( vGardenWorld.xz * 3.0 ) );
+		vec3 marble = vec3( 0.62, 0.57, 0.47 ) * ( 0.95 + 0.1 * gNoise( vGardenWorld.xz * 3.0 ) );
 		col = mix( col, marble, band );
 		// The paving round the basin stays damp from the spray.
 		col *= 1.0 - 0.22 * ( 1.0 - smoothstep( ${r(BASIN_R)}, ${r(BASIN_R + 2.2)}, rho ) );

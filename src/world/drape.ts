@@ -16,6 +16,11 @@ export function setDrapeHole(h: DrapeHole | null): void {
   hole = h;
 }
 
+/** The hole drapes leave now, so a landmark laying its own ground inside it can lift it and put it back. */
+export function drapeHole(): DrapeHole | null {
+  return hole;
+}
+
 /**
  * Ground a landmark digs into (a cutting below the terrain, such as the
  * funicular's): drapes leave these convex polygons bare, and the landmark

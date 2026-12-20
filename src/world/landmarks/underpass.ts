@@ -84,8 +84,12 @@ const SLABS = T(AK.panels, 0, 0.3, 0);
 const RED = T(AK.granite, 0);
 const GRAY = T(AK.granite, 1);
 const DARK = T(AK.dark);
-const TUNNEL = T(AK.granite, 1, 1);
+/** Lit granite (tag.z, see academyMaterial): the passage's surfaces (1, tone in tag.w), a wall lamp (2), a passage lamp (3). */
+const PASSAGE_WALL = T(AK.granite, 1, 1, 0);
+const PASSAGE_FLOOR = T(AK.granite, 1, 1, 0.5);
+const PASSAGE_CEILING = T(AK.granite, 1, 1, 1);
 const LAMP = T(AK.granite, 1, 2);
+const PASSAGE_LAMP = T(AK.granite, 1, 3);
 
 /** Builds the stairwells into the given meshes (stone, iron); returns footprints that keep walkers out of them. */
 export function buildUnderpass(main: MeshBuilder, iron: MeshBuilder, terrain: Terrain): Footprint[] {
@@ -168,29 +172,41 @@ function lining(mb: MeshBuilder, w: Wall, u0: number, u1: number, y0: number, y1
   fbox(mb, w, u0, u1, y1 + PARAPET.h - 0.08, y1 + PARAPET.h, 0, 0.03, STONE);
 }
 
-/** The dark mouth of the tunnel in a wall: a recess of black with granite jambs and a lintel. */
+/** How far the tunnel runs in from its mouth before it is lost in the dark. */
+const PASSAGE = 6.5;
+
+/**
+ * The tunnel's mouth in a wall and the first meters of its passage: slab
+ * walls, a granite floor and a dark ceiling that fade into the dark going in
+ * (the shader reads the depth from uv.x), two dim lamps in the ceiling, black
+ * where it ends; framed in red granite.
+ */
 function tunnelMouth(mb: MeshBuilder, w: Wall, uc: number, width: number, floor: number, h: number): void {
   const u0 = uc - width / 2;
   const u1 = uc + width / 2;
-  wallPolygon(mb, w, [[u0, floor - 0.1], [u1, floor - 0.1], [u1, floor + h], [u0, floor + h]], TUNNEL, -1.6);
-  // The recess's sides and ceiling, in granite going dark.
-  const jambL = new Wall(w.at(u0, 0), w.at(u0, -1.6));
-  const jambR = new Wall(w.at(u1, -1.6), w.at(u1, 0));
-  wallFace(mb, jambL, 0, jambL.len, floor - 0.1, floor + h, [], GRAY);
-  wallFace(mb, jambR, 0, jambR.len, floor - 0.1, floor + h, [], GRAY);
-  mb.tag = DARK;
-  const a = w.p3(u0, floor + h, 0);
-  const b = w.p3(u1, floor + h, 0);
-  const c = w.p3(u1, floor + h, -1.6);
-  const d = w.p3(u0, floor + h, -1.6);
-  mb.face([a, b, c, d], [0, -1, 0], [[0, 0], [width, 0], [width, 1.6], [0, 1.6]]);
-  // The floor running in.
-  mb.tag = GRAY;
-  mb.face([w.p3(u0, floor, -1.6), w.p3(u1, floor, -1.6), w.p3(u1, floor, 0), w.p3(u0, floor, 0)], [0, 1, 0], [[0, 0], [width, 0], [width, 1.6], [0, 1.6]]);
+  const D = PASSAGE;
+  const top = floor + h;
+  const q = (u: number, y: number, depth: number) => w.p3(u, y, -depth);
+  // Far below the street lamps' reach (their light would wash it evenly): its own lamps light it.
+  const sunk = mb.sunk;
+  mb.sunk = floor + 20;
+  // The walls, floor and ceiling, uv.x the depth in.
+  mb.tag = PASSAGE_WALL;
+  mb.face([q(u0, floor, 0), q(u0, floor, D), q(u0, top, D), q(u0, top, 0)], w.d3, [[0, floor], [D, floor], [D, top], [0, top]]);
+  mb.face([q(u1, floor, 0), q(u1, floor, D), q(u1, top, D), q(u1, top, 0)], [-w.d3[0], 0, -w.d3[2]], [[0, floor], [D, floor], [D, top], [0, top]]);
+  mb.tag = PASSAGE_FLOOR;
+  mb.face([q(u0, floor, 0), q(u1, floor, 0), q(u1, floor, D), q(u0, floor, D)], [0, 1, 0], [[0, u0], [0, u1], [D, u1], [D, u0]]);
+  mb.tag = PASSAGE_CEILING;
+  mb.face([q(u0, top, 0), q(u1, top, 0), q(u1, top, D), q(u0, top, D)], [0, -1, 0], [[0, u0], [0, u1], [D, u1], [D, u0]]);
+  // Where it is lost in the dark.
+  wallPolygon(mb, w, [[u0, floor], [u1, floor], [u1, top], [u0, top]], DARK, -D);
+  // Two dim lamps in the ceiling.
+  for (const depth of [1.5, 4.3]) fbox(mb, w, uc - 0.32, uc + 0.32, top - 0.05, top, -depth - 0.12, -depth + 0.12, PASSAGE_LAMP);
+  mb.sunk = sunk;
   // A granite lintel band over it.
-  fbox(mb, w, u0 - 0.2, u1 + 0.2, floor + h, floor + h + 0.35, 0, 0.06, RED);
-  fbox(mb, w, u0 - 0.2, u0, floor - 0.02, floor + h, 0, 0.06, RED);
-  fbox(mb, w, u1, u1 + 0.2, floor - 0.02, floor + h, 0, 0.06, RED);
+  fbox(mb, w, u0 - 0.2, u1 + 0.2, top, top + 0.35, 0, 0.06, RED);
+  fbox(mb, w, u0 - 0.2, u0, floor - 0.02, top, 0, 0.06, RED);
+  fbox(mb, w, u1, u1 + 0.2, floor - 0.02, top, 0, 0.06, RED);
 }
 
 /** Parapets along both sides and across the closed ends: outer faces, a coping over them. */

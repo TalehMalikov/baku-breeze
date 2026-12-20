@@ -740,6 +740,7 @@ export function academyMaterials(): AcademyMaterials {
 	vec3 acCarveN = vec3( 0.0, 0.0, 1.0 );
 	float acCarved = 0.0;
 	vec3 acGlow = vec3( 0.0 ); // emitted at night
+	float acShade = 1.0; // the share of the sun and sky that reaches it (the underpass passage's dark)
 	float acGlass = 0.0;
 	float acBoost = 0.0;
 	vec3 acStone = vec3( ${ACADEMY_STONE.map((c) => (c ** 2.2).toFixed(4)).join(', ')} );
@@ -888,13 +889,23 @@ export function academyMaterials(): AcademyMaterials {
 		diffuseColor.rgb = base * ( 0.8 + 0.36 * n ) * ( 1.0 - 0.5 * fleck );
 		acRough = mix( 0.24, 0.6, clamp( vAcTag.y, 0.0, 1.0 ) );
 		acFlat = 1.0;
-		// Lit (tag.z): the tunnel's lit inside seen through its mouth (1), a wall lamp's diffuser (2).
-		if ( vAcTag.z > 1.5 ) {
+		// Lit (tag.z): the underpass passage's surfaces (1), a wall lamp's diffuser (2), a passage lamp (3).
+		if ( vAcTag.z > 2.5 ) {
+			diffuseColor.rgb = vec3( 0.62, 0.58, 0.5 );
+			acGlow = vec3( 1.0, 0.8, 0.56 ) * 0.5;
+		} else if ( vAcTag.z > 1.5 ) {
 			diffuseColor.rgb = vec3( 0.75, 0.74, 0.7 );
 			acGlow = vec3( 1.0, 0.96, 0.88 ) * 1.6;
 		} else if ( vAcTag.z > 0.5 ) {
-			diffuseColor.rgb = vec3( 0.1, 0.1, 0.095 );
-			acGlow = vec3( 0.95, 0.93, 0.86 ) * 0.075;
+			// Fading into the dark going in (uv.x: meters from the mouth): slab walls (tag.w 0), granite floor
+			// (0.5), a dark ceiling (1); after dark a dim warm light that falls off with depth.
+			float fall = exp( - max( vAcUv.x, 0.0 ) / 1.8 );
+			vec3 tone = vAcTag.w < 0.25 ? vec3( 0.46, 0.4, 0.31 ) : vAcTag.w < 0.75 ? vec3( 0.3, 0.3, 0.29 ) * ( 0.8 + 0.36 * n ) : vec3( 0.16, 0.155, 0.15 );
+			diffuseColor.rgb = tone;
+			// Daylight (and the sky's sheen at a glance) reaches only the first meters.
+			acShade = 0.03 + 0.97 * fall * fall;
+			acGlow = tone * vec3( 1.0, 0.76, 0.5 ) * 0.11 * ( 0.06 + 0.94 * fall );
+			acRough = 0.8;
 		}
 	} else if ( acKind == ${AK.soil}.0 ) {
 		// Dark soil under low ground cover: patches of muted green.
@@ -912,6 +923,10 @@ export function academyMaterials(): AcademyMaterials {
       .replace(
         '#include <roughnessmap_fragment>',
         '#include <roughnessmap_fragment>\n\tif ( acRough >= 0.0 ) roughnessFactor = acRough;',
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= acShade;\n\treflectedLight.directSpecular *= acShade;\n\treflectedLight.indirectDiffuse *= acShade;\n\treflectedLight.indirectSpecular *= acShade;',
       )
       .replace(
         'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;',

@@ -144,20 +144,31 @@ function farGeometry(): BufferGeometry {
   return mergeVertices(merged);
 }
 
-/** The far palm: a bare trunk under a flat, spiky head (built at scale 1, 7 m trunk, 2.7 m fronds). */
+/**
+ * The far palm, in units of its form's fit (the heart's height up, the crown's reach across): a
+ * thin trunk, the straw skirt (or pineapple) under the crown, and a flat head of fans hanging
+ * at its rim.
+ */
 function farPalmGeometry(): BufferGeometry {
-  const h = 7;
-  const trunk = new CylinderGeometry(0.27, 0.34, h + 0.3, 4, 1, true).translate(0, (h + 0.3) / 2 - 0.3, 0);
-  const bark = new Color('#776b5c');
-  const head = new IcosahedronGeometry(1, 0);
+  const trunk = new CylinderGeometry(0.1, 0.15, 1.05, 4, 1, true).translate(0, 0.475, 0);
+  const bark = new Color('#8a7f70');
+  const collar = new CylinderGeometry(0.26, 0.15, 0.26, 5, 1, true).translate(0, 0.86, 0);
+  const straw = new Color('#6f5b3f');
+  const head = new IcosahedronGeometry(1, 1);
   const leaf = new Color('#4d6331');
   const pos = head.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    pos.setXYZ(i, pos.getX(i) * 2.7, h + 0.2 + y * 0.9 - (1 - Math.abs(y)) * 0.5, pos.getZ(i) * 2.7);
+    const rim = Math.hypot(pos.getX(i), pos.getZ(i));
+    // A flattened head whose rim droops: the old fans hang lower than the young ones stand.
+    pos.setXYZ(i, pos.getX(i) * 0.95, 1.02 + (y > 0 ? y * 0.2 : y * 0.13) - rim * rim * 0.12, pos.getZ(i) * 0.95);
   }
   head.computeVertexNormals();
-  const merged = mergeGeometries([colored(trunk.toNonIndexed(), () => bark), colored(head, (p) => leaf.clone().multiplyScalar(0.7 + 0.3 * Math.min(Math.max(p.y - h, 0), 1)))]);
+  const merged = mergeGeometries([
+    colored(trunk.toNonIndexed(), (p) => bark.clone().multiplyScalar(0.75 + 0.3 * Math.min(Math.max(p.y, 0), 1))),
+    colored(collar.toNonIndexed(), (p) => straw.clone().multiplyScalar(0.7 + 0.5 * Math.min(Math.max((p.y - 0.73) / 0.26, 0), 1))),
+    colored(head, (p) => leaf.clone().multiplyScalar(0.62 + 0.38 * Math.min(Math.max((p.y - 0.85) / 0.35, 0), 1))),
+  ]);
   if (!merged) throw new Error('Could not merge the far palm');
   return merged;
 }
@@ -425,7 +436,7 @@ function build(all: readonly TreeSpot[], group: Group, terrain: Terrain): void {
       these.forEach((t, j) => {
         const [bottom, height, radius] = formList[t.form].model.fit;
         const [sx, sy, sz] = t.s;
-        if (palms) m.fromArray(t.m);
+        if (palms) m.fromArray(t.m).multiply(shear.makeScale(radius, bottom, radius));
         else {
           // The far crown spans 0.5..1.5 in its own units: fit it to the form's crown.
           const h = height * sy;
@@ -582,7 +593,7 @@ export function treeForms(): { name: string; species: TreeSpecies; count: number
 
 /**
  * Development: every form standing in a row at (x, z) facing +z, near level in front, mid
- * 30 m behind and the far crown 60 m behind, for a sheet of the models. (Set
+ * 120 m behind and the far crown 240 m behind, for a sheet of the models. (Set
  * treeUniforms.treeLod.w to 0 to keep the far row from being cut out near the camera.)
  */
 function lineup(x: number, z: number, y: number, spacing = 14): Group {
@@ -594,7 +605,7 @@ function lineup(x: number, z: number, y: number, spacing = 14): Group {
   g.name = 'tree-lineup';
   const m = new Matrix4();
   models.forEach((model, i) => {
-    for (const [geo, dz] of [[model.near, 0], [model.mid, -30]] as const) {
+    for (const [geo, dz] of [[model.near, 0], [model.mid, -120]] as const) {
       const im = new InstancedMesh(geo, mats.trees, 1);
       im.setMatrixAt(0, m.makeTranslation(x + i * spacing, y, z + dz));
       im.setColorAt(0, new Color(1, 1, 1));
@@ -607,8 +618,8 @@ function lineup(x: number, z: number, y: number, spacing = 14): Group {
     const palm = model.species === 'palm';
     const im = new InstancedMesh(palm ? farPalmGeo : farGeo, mats.far, 1);
     const [bottom, height, radius] = model.fit;
-    if (palm) m.makeTranslation(x + i * spacing, y, z - 60);
-    else m.compose(new Vector3(x + i * spacing, y + bottom - 0.5 * height, z - 60), new Quaternion(), new Vector3(radius * 2, height, radius * 2));
+    if (palm) m.makeTranslation(x + i * spacing, y, z - 240).multiply(new Matrix4().makeScale(radius, bottom, radius));
+    else m.compose(new Vector3(x + i * spacing, y + bottom - 0.5 * height, z - 240), new Quaternion(), new Vector3(radius * 2, height, radius * 2));
     im.setMatrixAt(0, m);
     const c = model.leaf;
     im.setColorAt(0, new Color(c.r / FAR_LEAF.r, c.g / FAR_LEAF.g, c.b / FAR_LEAF.b).multiplyScalar(palm ? 0.9 : 0.78));

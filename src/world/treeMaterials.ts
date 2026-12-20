@@ -139,10 +139,10 @@ export function treeMaterials(): NonNullable<typeof kit> {
 function addBark(material: MeshStandardMaterial): void {
   patchMaterial(material, 'bark', (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aBark;\nvarying float vBark;\nvarying vec3 vBarkPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = aBark;\nvBarkPos = position;');
+      .replace('#include <common>', '#include <common>\nattribute float aBark;\nvarying float vBark;\nvarying vec3 vBarkPos;\nvarying vec3 vBarkN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = aBark;\nvBarkPos = position;\nvBarkN = objectNormal;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vBark;\nvarying vec3 vBarkPos;\nfloat treeWood = 0.0;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying float vBark;\nvarying vec3 vBarkPos;\nvarying vec3 vBarkN;\nfloat treeWood = 0.0;\n${NOISE}`)
       .replace(
         '#include <clipping_planes_fragment>',
         /* glsl */ `#include <clipping_planes_fragment>
@@ -156,7 +156,38 @@ if ( treeWood > 0.5 ) {
 	diffuseColor.a = 1.0;
 	float barkK = abs( vBark );
 	float fur = treeNoise( vBarkPos * vec3( 7.0, 1.2, 7.0 ) ) * 0.65 + treeNoise( vBarkPos * vec3( 17.0, 3.0, 17.0 ) + 5.0 ) * 0.35;
-	if ( vBark > 1.5 ) {
+	if ( vBark > 2.5 ) {
+		// Palms (codes in treePalms): patterns round the trunk, from its outward normal.
+		vec2 around = vBarkN.xz;
+		around = dot( around, around ) > 1e-8 ? normalize( around ) : vec2( 1.0, 0.0 );
+		float y = vBarkPos.y;
+		if ( vBark > 5.5 ) {
+			// Fibre: a shaggy wrap of coarse brown hair, hanging in loose sheets.
+			float hair = treeNoise( vec3( around * 9.0, y * 1.1 ) ) * 0.55 + treeNoise( vec3( around * 26.0, y * 2.6 ) + 4.0 ) * 0.45;
+			float sheet = smoothstep( 0.3, 0.7, treeNoise( vec3( around * 3.0, y * 3.2 ) + 9.0 ) );
+			diffuseColor.rgb *= mix( 0.5, 1.2, hair ) * mix( 0.85, 1.12, sheet );
+		} else if ( vBark > 4.5 ) {
+			// Thatch: dead leaves folded down, in vertical strands with dark gaps.
+			float strand = treeNoise( vec3( around * 16.0, y * 0.7 ) ) * 0.6 + treeNoise( vec3( around * 45.0, y * 1.6 ) + 7.0 ) * 0.4;
+			diffuseColor.rgb *= mix( 0.45, 1.25, smoothstep( 0.28, 0.72, strand ) ) * mix( 0.92, 1.06, treeNoise( vec3( around * 4.0, y * 5.0 ) ) );
+		} else if ( vBark > 3.5 ) {
+			// Boots: the cut leaf bases in crossing spirals, each a diamond with its cut face up and a dark crevice below.
+			float ang = atan( around.y, around.x ) * 1.5915494; // turns x 10 round the trunk
+			vec2 cell = vec2( ang + y * 2.2, ang - y * 2.2 );
+			vec2 f = fract( cell ) - 0.5;
+			float edge = abs( f.x ) + abs( f.y ); // 0 in the middle, 0.5 at the diamond's corners' edges
+			float up = f.y - f.x; // up the trunk: + toward the diamond's top corner
+			// Each boot stands out: lit on its upper half, its cut face pale, a deep shadow under its lower edges.
+			float face = smoothstep( 0.05, 0.3, up ) * ( 1.0 - smoothstep( 0.3, 0.46, edge ) );
+			float shadow = smoothstep( 0.32, 0.5, edge ) * ( 0.6 + 0.4 * smoothstep( 0.0, -0.4, up ) );
+			diffuseColor.rgb *= mix( 0.72, 1.12, smoothstep( -0.4, 0.4, up ) ) * ( 1.0 + 0.3 * face ) * ( 1.0 - 0.7 * shadow ) * mix( 0.88, 1.1, fur );
+		} else {
+			// Ringed: the scars of old leaves in close rings, and fine vertical cracks.
+			float ring = smoothstep( 0.72, 1.0, abs( sin( y * 38.0 + treeNoise( vec3( around * 2.5, y * 1.7 ) ) * 3.0 ) ) );
+			float crack = smoothstep( 0.25, 0.62, treeNoise( vec3( around * 20.0, y * 1.3 ) + 2.0 ) );
+			diffuseColor.rgb *= ( 1.0 - 0.24 * ring ) * mix( 0.78, 1.08, crack );
+		}
+	} else if ( vBark > 1.5 ) {
 		// A crown's core: mottled like leaves in shade, so it never reads as a smooth egg.
 		float clump = treeNoise( vBarkPos * 2.2 ) * 0.6 + treeNoise( vBarkPos * 5.5 + 3.0 ) * 0.4;
 		diffuseColor.rgb *= mix( 0.55, 1.2, clump );

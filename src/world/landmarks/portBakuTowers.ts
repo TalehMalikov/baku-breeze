@@ -1,6 +1,7 @@
 import { BufferGeometry, Group, Mesh } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { LandmarkData } from '../../data/landmarkData';
+import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import type { Terrain } from '../terrain';
@@ -42,7 +43,8 @@ export function createPortBakuTowers(data: LandmarkData, terrain: Terrain, roof:
     const scale = (t: number) => 1 + flare * Math.pow(t, 1.6);
     const anchor: V2 = [plan.reduce((a, p) => a + p[0], 0) / plan.length, plan.reduce((a, p) => a + p[1], 0) / plan.length];
     const height = s.height;
-    parts.push(sculptedTower(plan, base, height, { scale, anchor, rows: 40, column: 1.35 }));
+    // Phones get fewer rows and points round the plan (the flare is gentle).
+    parts.push(sculptedTower(plan, base, height, { scale, anchor, rows: QUALITY.low ? 20 : 40, samples: QUALITY.low ? 96 : 128, column: 1.35 }));
 
     // The roof behind its parapet: a plant room and the cradle's track.
     const s1 = scale(1);

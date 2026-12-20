@@ -240,7 +240,7 @@ export class BoatPeople {
     }
     // The trip that left last is number `cycle`; the next is cycle + 1. Dress them when they change.
     if (cycle !== this.trip) {
-      if (cycle === this.trip + 1) this.dressTrip(cycle + 1);
+      if (this.trip >= 0 && cycle === this.trip + 1) this.dressTrip(cycle + 1);
       else {
         this.dressTrip(cycle);
         this.dressTrip(cycle + 1);

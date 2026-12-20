@@ -183,11 +183,12 @@ export class Player {
     this.flySpeed = MathUtils.clamp(this.flySpeed * factor, FLY.minSpeed, FLY.maxSpeed);
   }
 
-  /** Gets on a ride: out of any vehicle, then carried by it until it lets go or the mode changes. */
+  /** Gets on a ride on foot (out of any vehicle), carried by it until it lets go or the mode changes. */
   board(ride: Ride): void {
-    this.setMode('fly');
+    this.setMode('walk');
     this.travel = null;
     this.velocity.set(0, 0, 0);
+    this.bobAmount = 0;
     this.ride = ride;
   }
 

@@ -84,7 +84,7 @@ export class BoatRide implements Ride {
     this.place();
   }
 
-  /** Off the boat: ashore at the pier, or (mid-trip) up into the air above her. */
+  /** Off the boat: ashore at the pier, or (mid-trip) flying, up above her. */
   private leave(ashore: boolean): void {
     this.state = 'none';
     this.tour.speedup = 1;
@@ -92,8 +92,8 @@ export class BoatRide implements Ride {
       const y = this.terrain.heightAt(ASHORE.x, ASHORE.z) + 1.7;
       this.player.restore('walk', ASHORE.x, y, ASHORE.z, ASHORE.yaw, 0);
     } else {
-      this.player.ride = null;
-      this.player.position.y += 6;
+      this.player.setMode('fly');
+      this.player.position.y += 4;
     }
   }
 

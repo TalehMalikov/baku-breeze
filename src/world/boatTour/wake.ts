@@ -37,16 +37,16 @@ export class Wake {
 
   constructor(phone: boolean) {
     this.position = new Float32Array(NODES * ACROSS * 3);
-    this.attrib = new Float32Array(NODES * ACROSS * 3);
+    this.attrib = new Float32Array(NODES * ACROSS * 4);
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(this.position, 3));
-    geometry.setAttribute('aWake', new BufferAttribute(this.attrib, 3));
+    geometry.setAttribute('aWake', new BufferAttribute(this.attrib, 4));
     const index: number[] = [];
     for (let i = 0; i + 1 < NODES; i++) {
       for (let k = 0; k + 1 < ACROSS; k++) {
         const a = i * ACROSS + k;
         const b = a + ACROSS;
-        index.push(a, a + 1, b, a + 1, b + 1, b);
+        index.push(a, b, a + 1, a + 1, b, b + 1); // facing up
       }
     }
     geometry.setIndex(index);
@@ -148,17 +148,19 @@ export class Wake {
         P[o] = cx + ax * u * half;
         P[o + 1] = y;
         P[o + 2] = cz + az * u * half;
-        A[o] = u;
-        A[o + 1] = age;
-        A[o + 2] = s;
+        const a = (n * ACROSS + k) * 4;
+        A[a] = u;
+        A[a + 1] = age;
+        A[a + 2] = s;
+        A[a + 3] = half;
       }
       n++;
     };
-    // Along the hull: the bow wave peels off and runs along her sides.
+    // Along the hull: the bow wave peels off and runs along her sides (only the edges show: no wash yet).
     for (const d of HULL) {
       const off = d - SHIP.length / 2;
       const half = halfBreadth(Math.min(d, 47.4), 0.05) + 0.45 + (d > 44 ? 0.6 : 0);
-      put(x + fx * off, z + fz * off, rx, rz, half, 0, strength * (d > 44 ? 0.55 : 0.75));
+      put(x + fx * off, z + fz * off, rx, rz, half, d > 1 ? 0.7 : 0, strength * (d > 44 ? 0.6 : 0.8));
     }
     // The trail, newest first: spreading at the Kelvin angle and fading.
     const T = this.trail;
@@ -186,14 +188,14 @@ function createWakeMaterial(): MeshStandardMaterial {
   patchMaterial(material, 'ship-wake', (shader) => {
     shader.uniforms.wakeTime = wakeUniforms.wakeTime;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aWake;\nvarying vec3 vWake;\nvarying vec2 vWakeAt;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aWake;\nvarying vec4 vWake;\nvarying vec2 vWakeAt;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWake = aWake;\nvWakeAt = position.xz;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
 uniform float wakeTime;
-varying vec3 vWake;
+varying vec4 vWake;
 varying vec2 vWakeAt;
 float wakeHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float wakeNoise( vec2 p ) {
@@ -209,12 +211,15 @@ float wakeNoise( vec2 p ) {
 {
 	float u = abs( vWake.x );
 	float age = vWake.y;
-	// The arms of the V at the ribbon's edges, the churned wash down its middle (fresh astern).
-	float arms = smoothstep( 0.5, 0.9, u ) * ( 1.0 - smoothstep( 0.9, 1.0, u ) );
-	float wash = ( 1.0 - smoothstep( 0.0, 0.55, u ) ) * ( 1.0 - smoothstep( 0.0, 0.45, age ) );
+	// The arms of the V at the ribbon's edges; down its middle the churned wash from the propellers,
+	// about her width astern and spreading slowly, white when fresh.
+	float arms = smoothstep( 0.8, 0.93, u ) * ( 1.0 - smoothstep( 0.95, 1.0, u ) );
+	float across = u * vWake.w / ( 4.2 + age * 9.0 );
+	float wash = ( 1.0 - smoothstep( 0.4, 1.0, across ) ) * ( 1.0 - smoothstep( 0.0, 0.55, age ) );
 	float n = wakeNoise( vWakeAt * 0.55 + vec2( wakeTime * 0.21, -wakeTime * 0.13 ) ) * 0.6 + wakeNoise( vWakeAt * 1.9 - vec2( wakeTime * 0.37 ) ) * 0.4;
-	float foam = ( arms * 0.8 + wash ) * smoothstep( 0.3, 0.8, n + 0.3 * ( 1.0 - age ) );
-	diffuseColor.a *= clamp( foam * vWake.z, 0.0, 0.95 );
+	float streaks = wakeNoise( vec2( vWake.x * 7.0, vWakeAt.x * 0.08 + vWakeAt.y * 0.08 ) );
+	float foam = arms * 0.5 * smoothstep( 0.36, 0.76, n ) + wash * ( 0.2 + 0.65 * smoothstep( 0.3, 0.75, n * 0.7 + streaks * 0.3 ) ) * ( 1.0 - 0.6 * age );
+	diffuseColor.a *= clamp( foam * vWake.z, 0.0, 0.92 );
 }`,
       );
   });
@@ -248,8 +253,8 @@ void main() {
 	float along = smoothstep( 0.0, 0.75, vUv.y ) * smoothstep( 1.0, 0.86, vUv.y );
 	float streak = n( vec2( vUv.x * 46.0, vUv.y * 5.0 - wakeTime * 0.6 ) );
 	streak = streak * streak * ( 0.6 + 0.8 * n( vec2( vUv.x * 9.0 + wakeTime * 0.1, vUv.y * 22.0 + wakeTime * 0.9 ) ) );
-	vec3 warm = vec3( 1.0, 0.62, 0.3 );
-	gl_FragColor = vec4( warm * streak * across * along * glow * 0.55, 1.0 );
+	vec3 warm = vec3( 1.0, 0.7, 0.3 );
+	gl_FragColor = vec4( warm * streak * across * along * glow * 0.42, 1.0 );
 }`,
     transparent: true,
     blending: AdditiveBlending,

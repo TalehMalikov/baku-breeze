@@ -39,6 +39,11 @@ const D2 = SHIP.deck2;
 const D3 = SHIP.deck3;
 const Z = (d: number): number => HALF - d;
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
+/** A steady pseudo-random 0..1 for a position along the boat. */
+const hash = (v: number) => {
+  const h = Math.sin(v * 12.9898 + 4.1) * 43758.5453;
+  return h - Math.floor(h);
+};
 const smooth = (e0: number, e1: number, x: number) => {
   const t = clamp01((x - e0) / (e1 - e0));
   return t * t * (3 - 2 * t);
@@ -53,10 +58,12 @@ const SHADE: Finish = { color: 0xd9d5cd, rough: 0.55 };
 const BLUE: Finish = { color: 0x0f4f97, rough: 0.35 };
 const DECK: Finish = { color: 0x8e8b85, rough: 0.88 };
 const DECK_TEAK: Finish = { color: 0x7a5a3e, rough: 0.8 };
-const GLASS: Finish = { color: 0x26343c, rough: 0.07, metal: 0.25, emit: 0xffc480, night: 1.5 };
+const GLASS: Finish = { color: 0x26343c, rough: 0.07, metal: 0.25, emit: 0xffc870, night: 0.95 };
+/** Glass with someone or something between it and the lights inside. */
+const GLASS_DIM: Finish = { color: 0x26343c, rough: 0.07, metal: 0.25, emit: 0xffb45a, night: 0.42 };
 const FRAME: Finish = { color: 0x2c3034, rough: 0.45, metal: 0.3 };
-const GLASS_UP: Finish = { color: 0x24323a, rough: 0.07, metal: 0.25, emit: 0xffcf96, night: 1.2 };
-const GLASS_PURPLE: Finish = { color: 0x2a2a36, rough: 0.07, metal: 0.25, emit: 0xc46cff, night: 1.4 };
+const GLASS_UP: Finish = { color: 0x24323a, rough: 0.07, metal: 0.25, emit: 0xffd27a, night: 0.85 };
+const GLASS_PURPLE: Finish = { color: 0x2a2a36, rough: 0.07, metal: 0.25, emit: 0xc46cff, night: 1.0 };
 const GLASS_BRIDGE: Finish = { color: 0x0b1013, rough: 0.06, emit: 0x8fb0c8, night: 0.12 };
 const STEEL: Finish = { color: 0xb9bdc1, rough: 0.28, metal: 0.85 };
 const DARK: Finish = { color: 0x202224, rough: 0.6 };
@@ -264,7 +271,7 @@ class Mirvari {
       const frac = k - Math.floor(k);
       if (frac > 0.965) return FRAME; // mullion
       if (d > 38.5 && d < 42) return GLASS_PURPLE;
-      return GLASS;
+      return hash(Math.round(d * 3.2) + s * 50) < 0.24 ? GLASS_DIM : GLASS;
     };
     for (const s of [1, -1]) {
       // Lengthen the panes' mullions: cut the side into 1.25 m pieces so the mullions fall between them.
@@ -296,7 +303,7 @@ class Mirvari {
     const win2 = (_u: number, d: number): Finish | null => {
       if (d < 19.2) return WHITE;
       const k = (d - 19.2) / 2.3;
-      return k - Math.floor(k) > 0.96 ? FRAME : GLASS_UP;
+      return k - Math.floor(k) > 0.96 ? FRAME : hash(Math.round(d * 3.2) + 7) < 0.2 ? GLASS_DIM : GLASS_UP;
     };
     for (const s of [1, -1]) {
       const line = stations(a2, f2, det ? 0.575 : 3).map((d) => [saloon2Half(d), d] as [number, number]);
@@ -597,13 +604,14 @@ class Mirvari {
         for (let i = 0; i < n; i++) {
           const cx = s * (x0 + 0.26 + i * 0.52);
           b.use(SEAT);
-          b.box([cx, y + 0.44, Z(d)], [0.46, 0.07, 0.44]);
-          b.box([cx, y + 0.74, Z(d - 0.22)], [0.44, 0.46, 0.06]);
+          b.box([cx, y + 0.44, Z(d)], [0.46, 0.06, 0.42]);
+          b.box([cx, y + 0.7, Z(d - 0.21)], [0.44, 0.4, 0.05]);
         }
+        // The frame: a rail under the seats on two pairs of thin legs.
         b.use(STEEL);
         const span = n * 0.52;
-        b.box([s * (x0 + span / 2), y + 0.38, Z(d)], [span, 0.05, 0.08]);
-        for (const x of [x0 + 0.1, x0 + span - 0.1]) b.box([s * x, y + 0.19, Z(d)], [0.05, 0.38, 0.36]);
+        b.box([s * (x0 + span / 2), y + 0.38, Z(d)], [span, 0.05, 0.06]);
+        for (const x of [x0 + 0.12, x0 + span - 0.12]) for (const dz of [-0.15, 0.15]) b.box([s * x, y + 0.19, Z(d) + dz], [0.04, 0.38, 0.04]);
       }
     };
     for (let d = 2.0; d <= 12.6; d += 1.25) row(d, D2 + 0.18 * 0, deck2Half(d) - 0.6);

@@ -28,7 +28,7 @@ const CONTROLS: Record<Mode, [keys: string, action: string][]> = {
   car: [['W / S', 'drive, reverse'], ['A / D', 'steer'], ['Shift', 'boost'], ['Space', 'handbrake'], ['V', 'chase or first-person view']],
   fly: [['WASD, arrows', 'move'], ['E / Q', 'up, down'], ['Shift', '4x faster'], ['+ / − or wheel', 'speed'], ['', 'faster the higher you fly']],
 };
-const COMMON: [string, string][] = [['Click', 'look around (Esc frees the mouse)'], ['Tab, 1–4', 'change mode'], ['[ and ]', 'step the clock'], ['Right-click', 'this menu']];
+const COMMON: [string, string][] = [['Click', 'look around (Esc frees the mouse)'], ['Tab, 1–4', 'change mode'], ['[ and ]', 'step the clock'], ['B', 'boat trip ticket, at the kiosk by the Sea Terminal'], ['Right-click', 'this menu']];
 const TOUCH: [string, string][] = [['Drag', 'move'], ['Pinch', 'zoom'], ['Twist', 'turn'], ['Two fingers up, down', 'tilt'], ['Double-tap', 'zoom in'], ['Hold', 'this menu']];
 const COARSE = matchMedia('(pointer: coarse)').matches;
 

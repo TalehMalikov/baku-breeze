@@ -380,7 +380,17 @@ class Mirvari {
       [14.45, 9.5],
     ];
     const outline: [number, number][] = [...top, [14.25, 8.6], [14.1, D3 - 0.6], [19.6, D3 - 0.6]];
-    const stripe: [number, number][] = [...top.map(([d, y]) => [d, y] as [number, number]), ...top.slice().reverse().map(([d, y], i, arr) => [d + 0.25, y - 0.42 * (i / (arr.length - 1)) - 0.12] as [number, number])];
+    // The blue swoosh along its top: about a meter deep at the top of the fin, tapering to a point at the sun deck.
+    const stripe: [number, number][] = [
+      ...top.map(([d, y]) => [d, y] as [number, number]),
+      ...top
+        .slice()
+        .reverse()
+        .map(([d, y], i, arr) => {
+          const k = 1 - i / (arr.length - 1);
+          return [d + 0.4 * k, y - 0.05 - 0.95 * k ** 1.2] as [number, number];
+        }),
+    ];
     for (const s of [1, -1]) {
       const x = deck3Half(16) + 0.02;
       for (const [o, side] of [
@@ -400,7 +410,7 @@ class Mirvari {
         b.quad(this.p(s, x, ya, da), this.p(s, x, yb, db), this.p(s, x - 0.16, yb, db), this.p(s, x - 0.16, ya, da), [0, 1, (db - da) > 0 ? -0.3 : 0.3]);
       }
       // The "B" roundel: a blue disc with a white ring.
-      const c: [number, number] = [16.4, 7.05];
+      const c: [number, number] = [16.6, 7.3];
       const disc = (r: number, f: Finish, lift: number) => {
         b.use(f);
         const n = 14;

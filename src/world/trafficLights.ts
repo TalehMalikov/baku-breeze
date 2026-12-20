@@ -44,6 +44,15 @@ export function vehicleState(time: number, offset: number, phase: number): numbe
   return k < GREEN ? 0 : k < GREEN + AMBER ? 1 : 2;
 }
 
+/**
+ * What the pedestrian heads show to people crossing the road of `phase` (the other phase's green):
+ * 0 the walking figure, 1 the walking figure flashing, 2 the standing figure.
+ */
+export function walkState(time: number, offset: number, phase: number): number {
+  const w = (((time + offset - phase * 30 - 30) % CYCLE) + CYCLE) % CYCLE;
+  return w < WALK ? 0 : w <= GREEN ? 1 : 2;
+}
+
 const REACH = 320; // meters from the camera within which lights are drawn
 const RENEW = 30; // meters the camera moves before the drawn set is renewed
 

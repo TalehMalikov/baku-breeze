@@ -4,6 +4,7 @@ import { QUALITY } from '../render/quality';
 import { FacadeProps, updateFacadeProps } from './facadeProps';
 import { createFacadeMaterial, FACADE_EXTRA } from './facades/material';
 import { STYLE_SPECS, type StyleSpec } from './facades/styles';
+import { MODERN_BAY, MODERN_BOX } from './facades/tiles';
 import { RooftopClutter } from './rooftops';
 import type { Terrain } from './terrain';
 
@@ -459,7 +460,12 @@ function projects(style: FacadeStyle, seed: number, fl: number, col: number, bay
  * What the facade paints on a storey for the facade clutter: 0 a window, 1 or 2 a balcony,
  * -1 a blank wall or (on computers) a limestone French window behind a low iron rail.
  */
-function storeyKind(style: FacadeStyle, seed: number, fl: number, col: number, bays: number): number {
+function storeyKind(style: FacadeStyle, seed: number, fl: number, col: number, bays: number, scheme = 0): number {
+  if (style === 'modern') {
+    // On modern buildings, 1 is a glazed balcony box and 3 a bay window box.
+    const k = modernKind(seed, fl, col, bays, scheme);
+    return k === MK.loggia ? 1 : k === MK.bay ? 3 : k === MK.arch ? -1 : 0;
+  }
   if (style === 'oldcity' && iHash(seed, fl * 256 + col, 3) < 0.3) return -1;
   const kind = projects(style, seed, fl, col, bays);
   if (FACADE_EXTRA && style === 'classic' && !kind && iHash(seed, fl * 256 + Math.min(col, bays - 1 - col), 12) < 0.15) return -1;
@@ -655,6 +661,379 @@ function addProjection(
   }
 }
 
+/** Emits a quad (two triangles) with a normal per corner, wound to face along their average. */
+function quadN(out: GeometryBuilder, p: number[][], f: number[][], n: number[][], layout: readonly number[], color: Color): void {
+  const ex = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+  const ey = [p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2]];
+  const m = [0, 1, 2].map((i) => n[0][i] + n[1][i] + n[2][i] + n[3][i]);
+  const facing = (ex[1] * ey[2] - ex[2] * ey[1]) * m[0] + (ex[2] * ey[0] - ex[0] * ey[2]) * m[1] + (ex[0] * ey[1] - ex[1] * ey[0]) * m[2];
+  const order = facing >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+  for (const k of order) out.vertex(p[k][0], p[k][1], p[k][2], n[k], f[k], layout, color);
+}
+
+/**
+ * A modern tower's glazed balcony or bay window stack at (storey fl, bay col): a box on its
+ * slab standing out of the wall, as tall as the stack, whose faces show the tile behind them
+ * (so the shader paints the parapets, glass and slab edges, floor by floor, on the front and
+ * the end panes on the sides).
+ */
+function addTowerBox(
+  out: GeometryBuilder,
+  box: { x0: number; x1: number; depth: number },
+  edge: { ax: number; az: number; ux: number; uz: number; cum: number },
+  run: { total: number; unit: number; seed: number; code: number },
+  col: number,
+  base: number,
+  storey: number,
+  stack: number,
+  ground: number,
+  layout: readonly number[],
+  color: Color,
+): void {
+  const k = storey / STYLE_SPECS.modern.floor;
+  const { ax, az, ux, uz, cum } = edge;
+  const nx = uz;
+  const nz = -ux;
+  const sAt = (u: number) => run.total - u * run.unit - cum;
+  const uAt = (s: number) => (run.total - cum - s) / run.unit;
+  const s0 = sAt(col + box.x1);
+  const s1 = sAt(col + box.x0);
+  const D = box.depth;
+  const pt = (s: number, d: number, y: number) => [ax + ux * s + nx * d, ground + y, az + uz * s + nz * d];
+  const fa = (u: number, v: number) => [u, v, run.seed, run.code];
+  const q = (p: number[][], f: number[][], n: number[]) => quad(out, p, f, n, layout, color);
+  const y0 = base + 0.02 * k;
+  const y1 = base + (stack - 1) * storey + 3.26 * k;
+  // Front, the two sides (end panes), the soffit and the top.
+  q([pt(s0, D, y0), pt(s1, D, y0), pt(s1, D, y1), pt(s0, D, y1)], [fa(uAt(s0), y0), fa(uAt(s1), y0), fa(uAt(s1), y1), fa(uAt(s0), y1)], [nx, 0, nz]);
+  const uS0 = col + box.x1 - 0.03;
+  const uS1 = col + box.x0 + 0.03;
+  q([pt(s0, 0, y0), pt(s0, D, y0), pt(s0, D, y1), pt(s0, 0, y1)], [fa(uS0, y0), fa(uS0, y0), fa(uS0, y1), fa(uS0, y1)], [-ux, 0, -uz]);
+  q([pt(s1, 0, y0), pt(s1, D, y0), pt(s1, D, y1), pt(s1, 0, y1)], [fa(uS1, y0), fa(uS1, y0), fa(uS1, y1), fa(uS1, y1)], [ux, 0, uz]);
+  const vb = base + 0.06 * k;
+  q([pt(s0, 0, y0), pt(s1, 0, y0), pt(s1, D, y0), pt(s0, D, y0)], [fa(uAt(s0), vb), fa(uAt(s1), vb), fa(uAt(s1), vb), fa(uAt(s0), vb)], [0, -1, 0]);
+  const vt = y1 - 0.08 * k;
+  q([pt(s0, 0, y1), pt(s1, 0, y1), pt(s1, D, y1), pt(s0, D, y1)], [fa(uAt(s0), vt), fa(uAt(s1), vt), fa(uAt(s1), vt), fa(uAt(s0), vt)], [0, 1, 0]);
+}
+
+/** Domes on new-build towers: green, silver-grey, bronze and dark sheet metal. */
+const DOME_COLORS = ['#56806e', '#8d9496', '#9b7d4c', '#6e7378', '#5f8a76'].map((c) => new Color(c));
+
+/**
+ * A small dome on a drum on a tower's roof: the drum in the wall's cladding, the dome in
+ * standing-seam sheet metal (the hipped roofs' shading: seams down the meridians), a finial.
+ */
+function addDome(out: GeometryBuilder, cx: number, cz: number, r: number, base: number, ground: number, styleIndex: number, layout: readonly number[], wall: Color, metal: Color): void {
+  const SEG = 16;
+  const RINGS = 5;
+  const plain = [layout[0], layout[1], layout[3] + 100, layout[3]];
+  const dh = 1.0 + 0.3 * r;
+  const bay = STYLE_SPECS.modern.bay;
+  const at = (i: number) => (i / SEG) * Math.PI * 2;
+  for (let i = 0; i < SEG; i++) {
+    const a0 = at(i);
+    const a1 = at(i + 1);
+    const c0 = Math.cos(a0);
+    const z0 = Math.sin(a0);
+    const c1 = Math.cos(a1);
+    const z1 = Math.sin(a1);
+    const yb = base - ground;
+    quadN(
+      out,
+      [[cx + c0 * r, base, cz + z0 * r], [cx + c1 * r, base, cz + z1 * r], [cx + c1 * r, base + dh, cz + z1 * r], [cx + c0 * r, base + dh, cz + z0 * r]],
+      [[(a0 * r) / bay, yb, 0.5, styleIndex], [(a1 * r) / bay, yb, 0.5, styleIndex], [(a1 * r) / bay, yb + dh, 0.5, styleIndex], [(a0 * r) / bay, yb + dh, 0.5, styleIndex]],
+      [[c0, 0, z0], [c1, 0, z1], [c1, 0, z1], [c0, 0, z0]],
+      plain,
+      wall,
+    );
+  }
+  // The dome: a little taller than a hemisphere, from the drum's top (with a small lip).
+  const y0 = base + dh;
+  const h = r * 1.12;
+  const R = r * 1.04;
+  const ring = (j: number) => {
+    const phi = (j / RINGS) * (Math.PI / 2);
+    return { rho: R * Math.cos(phi), y: y0 + h * Math.sin(phi), ny: Math.sin(phi) / h, nr: Math.cos(phi) / R };
+  };
+  let slope = 0;
+  for (let j = 0; j < RINGS; j++) {
+    const a = ring(j);
+    const b = ring(j + 1);
+    const seg = Math.hypot(a.rho - b.rho, b.y - a.y);
+    for (let i = 0; i < SEG; i++) {
+      const a0 = at(i);
+      const a1 = at(i + 1);
+      const nA = (ang: number, g: { nr: number; ny: number }) => {
+        const l = Math.hypot(g.nr, g.ny) || 1;
+        return [(Math.cos(ang) * g.nr) / l, g.ny / l, (Math.sin(ang) * g.nr) / l];
+      };
+      const p = [
+        [cx + Math.cos(a0) * a.rho, a.y, cz + Math.sin(a0) * a.rho],
+        [cx + Math.cos(a1) * a.rho, a.y, cz + Math.sin(a1) * a.rho],
+        [cx + Math.cos(a1) * b.rho, b.y, cz + Math.sin(a1) * b.rho],
+        [cx + Math.cos(a0) * b.rho, b.y, cz + Math.sin(a0) * b.rho],
+      ];
+      const f = [
+        [a0 * R, -2, slope, styleIndex],
+        [a1 * R, -2, slope, styleIndex],
+        [a1 * R, -2, slope + seg, styleIndex],
+        [a0 * R, -2, slope + seg, styleIndex],
+      ];
+      const top = j + 1 === RINGS;
+      const n = [nA(a0, a), nA(a1, a), top ? [0, 1, 0] : nA(a1, b), top ? [0, 1, 0] : nA(a0, b)];
+      if (top) {
+        // The last band closes on the apex: one triangle per segment.
+        const m = [0, 1, 2].map((c) => n[0][c] + n[1][c] + n[2][c]);
+        const ex = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+        const ey = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+        const facing = (ex[1] * ey[2] - ex[2] * ey[1]) * m[0] + (ex[2] * ey[0] - ex[0] * ey[2]) * m[1] + (ex[0] * ey[1] - ex[1] * ey[0]) * m[2];
+        for (const kk of facing >= 0 ? [0, 1, 2] : [0, 2, 1]) out.vertex(p[kk][0], p[kk][1], p[kk][2], n[kk], f[kk], layout, metal);
+      } else quadN(out, p, f, n, layout, metal);
+    }
+    slope += seg;
+  }
+  // A slim finial on the top.
+  addSpike(out, cx, cz, y0 + h - 0.05, 0.12, 1.5, ground, styleIndex, layout, metal, true);
+}
+
+
+/**
+ * A four-sided spike from (x, y, z) up by `height`: a finial on a dome (sheet metal) or an
+ * obelisk on a parapet's corner (stone: the wall's plain cladding).
+ */
+function addSpike(out: GeometryBuilder, x: number, z: number, y: number, half: number, height: number, ground: number, styleIndex: number, layout: readonly number[], color: Color, metal: boolean, yaw = 0): void {
+  const plain = [layout[0], layout[1], layout[3] + 100, layout[3]];
+  const corners = [0, 1, 2, 3].map((k) => {
+    const a = yaw + Math.PI / 4 + (k * Math.PI) / 2;
+    return [x + Math.cos(a) * half * Math.SQRT2, z + Math.sin(a) * half * Math.SQRT2];
+  });
+  const sl = Math.hypot(half, height);
+  for (let k = 0; k < 4; k++) {
+    const a = corners[k];
+    const b = corners[(k + 1) % 4];
+    const mx = (a[0] + b[0]) / 2 - x;
+    const mz = (a[1] + b[1]) / 2 - z;
+    const ml = Math.hypot(mx, mz) || 1;
+    const n = [((mx / ml) * height) / sl, half / sl, ((mz / ml) * height) / sl];
+    const p = [[a[0], y, a[1]], [b[0], y, b[1]], [x, y + height, z]];
+    const w = 2 * half;
+    const v = y - ground;
+    const f = metal
+      ? [[0, -2, 0, styleIndex], [w, -2, 0, styleIndex], [w / 2, -2, sl, styleIndex]]
+      : [[0, v, 0.5, styleIndex], [w / 3, v, 0.5, styleIndex], [w / 6, v + height, 0.5, styleIndex]];
+    const ex = [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]];
+    const ey = [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]];
+    const facing = (ex[1] * ey[2] - ex[2] * ey[1]) * n[0] + (ex[2] * ey[0] - ex[0] * ey[2]) * n[1] + (ex[0] * ey[1] - ex[1] * ey[0]) * n[2];
+    for (const kk of facing >= 0 ? [0, 1, 2] : [0, 2, 1]) out.vertex(p[kk][0], p[kk][1], p[kk][2], n, f[kk], metal ? layout : plain, color);
+  }
+}
+
+/** Stone obelisks with a plinth on a tower's corners (convex ones that turn sharply), on top of the parapet. */
+function addFinials(out: GeometryBuilder, ring: Float64Array, top: number, ground: number, styleIndex: number, layout: readonly number[], color: Color): void {
+  const n = ring.length / 2;
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += ring[i * 2] * ring[j * 2 + 1] - ring[j * 2] * ring[i * 2 + 1];
+  }
+  const plain = [layout[0], layout[1], layout[3] + 100, layout[3]];
+  const bay = STYLE_SPECS.modern.bay;
+  let placed = 0;
+  for (let i = 0; i < n && placed < 8; i++) {
+    const h = (i - 1 + n) % n;
+    const j = (i + 1) % n;
+    const ax = ring[i * 2] - ring[h * 2];
+    const az = ring[i * 2 + 1] - ring[h * 2 + 1];
+    const bx = ring[j * 2] - ring[i * 2];
+    const bz = ring[j * 2 + 1] - ring[i * 2 + 1];
+    const la = Math.hypot(ax, az);
+    const lb = Math.hypot(bx, bz);
+    if (la < 4 || lb < 4) continue;
+    const cross = (ax * bz - az * bx) / (la * lb);
+    if (cross * area <= 0 || Math.abs(cross) < 0.6) continue;
+    // In from the corner along the bisector of the two outward normals.
+    const nx = az / la + bz / lb;
+    const nz = -ax / la - bx / lb;
+    const nl = Math.hypot(nx, nz) || 1;
+    const x = ring[i * 2] - (nx / nl) * 0.75;
+    const z = ring[i * 2 + 1] - (nz / nl) * 0.75;
+    const yaw = Math.atan2(bz, bx);
+    // The plinth: four sides and a cap.
+    const s = 0.42;
+    const ph = 0.9;
+    const c = [0, 1, 2, 3].map((k) => {
+      const a = yaw + Math.PI / 4 + (k * Math.PI) / 2;
+      return [x + Math.cos(a) * s * Math.SQRT2, z + Math.sin(a) * s * Math.SQRT2];
+    });
+    const v = top - ground;
+    for (let k = 0; k < 4; k++) {
+      const a = c[k];
+      const b = c[(k + 1) % 4];
+      const mx = (a[0] + b[0]) / 2 - x;
+      const mz = (a[1] + b[1]) / 2 - z;
+      const ml = Math.hypot(mx, mz) || 1;
+      quad(out, [[a[0], top, a[1]], [b[0], top, b[1]], [b[0], top + ph, b[1]], [a[0], top + ph, a[1]]], [[0, v, 0.5, styleIndex], [(2 * s) / bay, v, 0.5, styleIndex], [(2 * s) / bay, v + ph, 0.5, styleIndex], [0, v + ph, 0.5, styleIndex]], [mx / ml, 0, mz / ml], plain, color);
+    }
+    quad(out, [[c[0][0], top + ph, c[0][1]], [c[1][0], top + ph, c[1][1]], [c[2][0], top + ph, c[2][1]], [c[3][0], top + ph, c[3][1]]], [[0, v + ph, 0.5, styleIndex], [0.2, v + ph, 0.5, styleIndex], [0.2, v + ph, 0.5, styleIndex], [0, v + ph, 0.5, styleIndex]], [0, 1, 0], plain, color);
+    addSpike(out, x, z, top + ph, 0.3, 2.6, ground, styleIndex, layout, color, false, yaw);
+    placed++;
+  }
+}
+
+/** A random number in [0, 1) for building `id` and salt `k`, well mixed (unlike `hash` on nearby inputs). */
+function rand(id: number, k: number): number {
+  let h = Math.imul(id ^ Math.imul(k + 1, 0x9e3779b1), 0x85ebca77) >>> 0;
+  h = (h ^ (h >>> 15)) >>> 0;
+  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  h = (h ^ (h >>> 12)) >>> 0;
+  h = Math.imul(h, 0x297a2d39) >>> 0;
+  h = (h ^ (h >>> 15)) >>> 0;
+  return (h >>> 8) / 16777216;
+}
+
+/**
+ * Soviet panel blocks rarely went past 12 to 16 storeys: in central Baku the taller
+ * residential towers are the 2000s-2020s new-builds, so they take the modern style (all of
+ * them from 50 m up, about half from 40 m).
+ */
+function refineStyle(style: FacadeStyle, id: number, above: number): FacadeStyle {
+  if (style !== 'soviet') return style;
+  if (above >= 50 || (above >= 40 && rand(id, 31) < 0.5)) return 'modern';
+  return style;
+}
+
+/** code = style + 8 * iron + 16 * bays (up to 255) + SCHEME * scheme: the facade attribute's fourth value. */
+const SCHEME = 4096;
+/** Belt courses every so many storeys, by the scheme's belt bits (as the shader reads them). */
+const BELTS = [0, 4, 5, 7];
+
+/**
+ * A modern or glass building's look, the same on all its walls, as bits the facade shader
+ * reads: for modern ones the pattern of its columns (0 glazed balcony stacks, 1 bay windows,
+ * 2 arched loggias, 3 plain windows), its accent (0 none, 1 terracotta, 2 graphite, 3 white),
+ * its window frames (dark or white), LED lines on its edges at night, and belt courses; for
+ * glass towers the curtain wall (0 spandrel bands, 1 fins, 2 flush) and the LED lines.
+ */
+function towerScheme(style: FacadeStyle, id: number, above: number): number {
+  const u = (k: number) => rand(id, 40 + k);
+  if (style === 'glass') return Math.min(Math.floor(u(1) * 3), 2) + (above >= 30 && u(4) < 0.45 ? 32 : 0);
+  if (style !== 'modern') return 0;
+  const tall = above >= 24;
+  const rp = u(1);
+  const pattern = tall ? (rp < 0.33 ? 0 : rp < 0.58 ? 1 : rp < 0.75 ? 2 : 3) : rp < 0.45 ? 3 : rp < 0.75 ? 0 : 2;
+  const ra = u(2);
+  const accent = ra < 0.35 ? 0 : ra < 0.6 ? 1 : ra < 0.85 ? 2 : 3;
+  const frames = u(3) < 0.6 ? 0 : 1;
+  const led = tall && u(4) < 0.4 ? 1 : 0;
+  const rb = u(5);
+  const belts = !tall || rb < 0.45 ? 0 : rb < 0.7 ? 1 : rb < 0.88 ? 2 : 3;
+  return pattern + 4 * accent + 16 * frames + 32 * led + 64 * belts;
+}
+
+/** Modern upper-storey tiles: the layer kinds the shader's modernUpper picks. */
+const MK = { single: 0, loggia: 1, pair: 2, bay: 14, french: 15, arch: 16 } as const;
+
+/**
+ * Which tile a modern facade paints at (storey fl, bay col) of a wall run, exactly as the
+ * shader picks it: stacks of glazed balconies, bay windows or arched loggias in symmetric
+ * columns by the building's pattern, and windows alone, in pairs or French between them.
+ */
+function modernKind(seed: number, fl: number, col: number, bays: number, scheme: number): number {
+  const pattern = scheme % 4;
+  const m = Math.min(col, bays - 1 - col);
+  const pc = iHash(seed, m, 2);
+  const pw = iHash(seed, m, 13);
+  let k = -1;
+  if (bays > 2.5) {
+    if (pattern === 0) {
+      if (pc < 0.42) k = MK.loggia;
+    } else if (pattern === 1) {
+      if (m > 0 && pc < 0.36) k = fl > 0 ? MK.bay : MK.single;
+      else if (m === 0 && pc < 0.55) k = MK.loggia;
+    } else if (pattern === 2) {
+      if (pc < 0.45) k = MK.arch;
+    }
+  }
+  if (k < 0) k = pattern === 3 ? (pw < 0.6 ? MK.single : MK.pair) : pw < 0.4 ? MK.single : pw < 0.78 ? MK.pair : MK.french;
+  if (!FACADE_EXTRA) k = k === MK.arch || k === MK.bay ? MK.loggia : k === MK.french ? MK.single : k;
+  return k;
+}
+
+/** A modern tower's crown on computers: 0 a cornice only, 1 a setback attic, 2 a dome, 3 corner obelisks. */
+function crownFor(style: FacadeStyle, id: number, above: number): number {
+  if (style !== 'modern' || !FACADE_EXTRA || above < 30) return 0;
+  const r = rand(id, 60);
+  return r < 0.35 ? 0 : r < 0.65 ? 1 : r < 0.82 ? 2 : 3;
+}
+
+function ringArea(r: Float64Array): number {
+  let a = 0;
+  const n = r.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) a += r[j * 2] * r[i * 2 + 1] - r[i * 2] * r[j * 2 + 1];
+  return Math.abs(a) / 2;
+}
+
+/** The area-weighted center of a ring, and its distance to the nearest edge (-1 if it falls outside). */
+function roofCenter(r: Float64Array): { x: number; z: number; clear: number } {
+  const n = r.length / 2;
+  let a = 0;
+  let cx = 0;
+  let cz = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const k = r[j * 2] * r[i * 2 + 1] - r[i * 2] * r[j * 2 + 1];
+    a += k;
+    cx += (r[j * 2] + r[i * 2]) * k;
+    cz += (r[j * 2 + 1] + r[i * 2 + 1]) * k;
+  }
+  if (Math.abs(a) < 1e-6) return { x: 0, z: 0, clear: -1 };
+  cx /= 3 * a;
+  cz /= 3 * a;
+  let inside = false;
+  let clear = Infinity;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = r[i * 2];
+    const zi = r[i * 2 + 1];
+    const xj = r[j * 2];
+    const zj = r[j * 2 + 1];
+    if (zi > cz !== zj > cz && cx < ((xj - xi) * (cz - zi)) / (zj - zi) + xi) inside = !inside;
+    const dx = xi - xj;
+    const dz = zi - zj;
+    const l2 = dx * dx + dz * dz || 1;
+    const t = Math.min(Math.max(((cx - xj) * dx + (cz - zj) * dz) / l2, 0), 1);
+    clear = Math.min(clear, Math.hypot(cx - xj - t * dx, cz - zj - t * dz));
+  }
+  return { x: cx, z: cz, clear: inside ? clear : -1 };
+}
+
+/**
+ * A modern building's ledges on computers: a canopy over the podium's shopfronts, belt
+ * courses every few storeys, and the cornice under the crown's frieze and the coping on top.
+ * `cut` (meters above the ground) is where a setback attic starts: the walls below stop there
+ * under a cornice.
+ */
+function modernLedges(layout: readonly number[], scheme: number, cut: number | null): [number, number][][] {
+  const [g, storey, band, top] = layout;
+  const out: [number, number][][] = [];
+  if (top < 8) return out;
+  const end = cut ?? band;
+  if (g < end - 2) out.push([[0, g - 0.46], [0.55, g - 0.42], [0.55, g - 0.3], [0, g - 0.26]]);
+  const every = BELTS[(scheme >> 6) & 3];
+  if (every) {
+    for (let f = every - 1; g + (f + 1) * storey < end - storey * 0.5; f += every) {
+      const y = g + (f + 1) * storey;
+      out.push([[0, y - 0.3], [0.1, y - 0.28], [0.1, y - 0.04], [0, y - 0.02]]);
+    }
+  }
+  if (cut !== null) {
+    // The terrace's edge in front of the setback attic.
+    out.push([[0, cut - 0.34], [0.32, cut - 0.26], [0.32, cut + 0.02], [-0.05, cut + 0.02]]);
+  } else {
+    out.push([[0, band - 0.02], [0.28, band + 0.06], [0.28, band + 0.24], [0, band + 0.28]]);
+    out.push([[0, top - 0.12], [0.07, top - 0.1], [0.07, top + 0.03], [-0.05, top + 0.03]]);
+  }
+  return out;
+}
+
 function addBuilding(
   out: GeometryBuilder,
   detail: GeometryBuilder,
@@ -670,11 +1049,12 @@ function addBuilding(
   ground: number,
   id: number,
   style: FacadeStyle,
-): number {
+): void {
   const spec = STYLE_SPECS[style];
   const styleIndex = FACADE_STYLES.indexOf(style);
   const above = height - ground;
   const layout = storeys(spec, above);
+  const scheme = towerScheme(style, id, above);
   // A hipped roof starts at the top of the walls; otherwise a parapet hides the flat roof,
   // except on small or floating structures.
   let hipped = hippedRoof(style, id, above, floating);
@@ -687,150 +1067,208 @@ function addBuilding(
   const iron = ironBalconies(style, id);
   const roofY = height - parapet;
 
+  // A modern tower's crown (computers only): a setback attic holding the top storeys, a dome,
+  // or obelisks on the corners, over a cornice.
+  const crown = hipped || floating ? 0 : crownFor(style, id, above);
+  let setback: { rings: Float64Array[]; cut: number } | null = null;
+  if (crown === 1) {
+    const cut = layout[2] - (above >= 55 ? 2 : 1) * layout[1];
+    const inset = cut > layout[0] + 3 * layout[1] ? insetRings(rings, 2.0) : null;
+    if (inset && ringArea(inset[0]) > 80) setback = { rings: inset, cut };
+  }
+  const boxes = style === 'modern' && FACADE_EXTRA && !floating;
+
   // Walls. Outer rings are counterclockwise in x/z and holes clockwise, so (dz, -dx) points outward.
   // u counts bays from the right end of each run as seen from outside, so tiles aren't mirrored.
   let runIndex = 0;
-  const seeds = rings.map((r) => new Float32Array(r.length / 2)); // each edge's run seed, for the ledges
-  rings.forEach((r, ri) => {
-    const n = r.length / 2;
-    for (const run of runs(r)) {
-      const lengths = run.map((i) => {
-        const j = (i + 1) % n;
-        return Math.hypot(r[j * 2] - r[i * 2], r[j * 2 + 1] - r[i * 2 + 1]);
-      });
-      const total = lengths.reduce((a, b) => a + b, 0);
-      const bays = total >= spec.bay * 0.6 ? Math.max(Math.round(total / spec.bay), 1) : 0;
-      const unit = bays ? total / bays : spec.bay;
-      const seed = (hash(id * 31 + runIndex++) % 9973) / 9973;
-      const code = styleIndex + 8 * (iron ? 1 : 0) + 16 * bays;
-      let s = 0;
-      run.forEach((i, k) => {
-        seeds[ri][i] = seed;
-        const j = (i + 1) % n;
-        const ax = r[i * 2];
-        const az = r[i * 2 + 1];
-        const bx = r[j * 2];
-        const bz = r[j * 2 + 1];
-        const len = lengths[k];
-        if (len < 1e-6) return;
-        const nrm = [(bz - az) / len, 0, -(bx - ax) / len];
-        const ua = (total - s) / unit;
-        const ub = (total - s - len) / unit;
-        s += len;
-        const v0 = minHeight - ground;
-        // Two triangles: (a0, b1, b0) and (a0, a1, b1), counterclockwise seen from outside.
-        out.vertex(ax, minHeight, az, nrm, [ua, v0, seed, code], layout, wallColor);
-        out.vertex(bx, height, bz, nrm, [ub, above, seed, code], layout, wallColor);
-        out.vertex(bx, minHeight, bz, nrm, [ub, v0, seed, code], layout, wallColor);
-        out.vertex(ax, minHeight, az, nrm, [ua, v0, seed, code], layout, wallColor);
-        out.vertex(ax, height, az, nrm, [ua, above, seed, code], layout, wallColor);
-        out.vertex(bx, height, bz, nrm, [ub, above, seed, code], layout, wallColor);
-        if (parapet > 0) {
-          // The back of the parapet, facing the roof: a blank wall (no bays, low in the ground zone).
-          const inward = [-nrm[0], 0, -nrm[2]];
-          const pa0 = [(ua * unit) / spec.bay, 0.01, seed, styleIndex];
-          const pb0 = [(ub * unit) / spec.bay, 0.01, seed, styleIndex];
-          const pa1 = [pa0[0], 0.01 + Math.min(parapet, layout[0] * 0.9), seed, styleIndex];
-          const pb1 = [pb0[0], pa1[1], seed, styleIndex];
-          out.vertex(ax, roofY, az, inward, pa0, layout, wallColor);
-          out.vertex(bx, roofY, bz, inward, pb0, layout, wallColor);
-          out.vertex(bx, height, bz, inward, pb1, layout, wallColor);
-          out.vertex(ax, roofY, az, inward, pa0, layout, wallColor);
-          out.vertex(bx, height, bz, inward, pb1, layout, wallColor);
-          out.vertex(ax, height, az, inward, pa1, layout, wallColor);
-        }
-      });
-      // Balconies and shah-nishins where the tiles paint them, on straight stretches only.
-      const floors = layout[2] > layout[0] + 0.5 ? Math.round((layout[2] - layout[0]) / layout[1]) : 0;
-      if ((style === 'classic' || style === 'oldcity' || style === 'soviet') && bays > 0 && floors > 0 && !floating) {
-        const P = PROJECTIONS[style];
-        for (let col = 0; col < bays; col++) {
-          // The run's edge holding this bay's projection from side to side.
-          const sa = total - (col + P.x1) * unit;
-          const sb = total - (col + P.x0) * unit;
-          let cum = 0;
-          let k = 0;
-          while (k < run.length && cum + lengths[k] < sb - 0.05) cum += lengths[k++];
-          if (k === run.length || sa < cum - 0.05) continue;
-          const i = run[k];
+  /**
+   * The walls of `rs` from lo to hi (world y), with the parapet's back down to roofY if `backs`;
+   * the main walls (`main`) carry the balconies and the facade clutter up to `upTo` meters above
+   * the ground. Returns each edge's run seed, for the ledges.
+   */
+  const walls = (rs: Float64Array[], lo: number, hi: number, backs: boolean, main: boolean, upTo: number): Float32Array[] => {
+    const seeds = rs.map((r) => new Float32Array(r.length / 2));
+    rs.forEach((r, ri) => {
+      const n = r.length / 2;
+      for (const run of runs(r)) {
+        const lengths = run.map((i) => {
           const j = (i + 1) % n;
+          return Math.hypot(r[j * 2] - r[i * 2], r[j * 2 + 1] - r[i * 2 + 1]);
+        });
+        const total = lengths.reduce((a, b) => a + b, 0);
+        const bays = total >= spec.bay * 0.6 ? Math.max(Math.round(total / spec.bay), 1) : 0;
+        const unit = bays ? total / bays : spec.bay;
+        const seed = (hash(id * 31 + runIndex++) % 9973) / 9973;
+        const cb = Math.min(bays, 255);
+        const code = styleIndex + 8 * (iron ? 1 : 0) + 16 * cb + SCHEME * scheme;
+        let s = 0;
+        run.forEach((i, k) => {
+          seeds[ri][i] = seed;
+          const j = (i + 1) % n;
+          const ax = r[i * 2];
+          const az = r[i * 2 + 1];
+          const bx = r[j * 2];
+          const bz = r[j * 2 + 1];
           const len = lengths[k];
-          if (len < 0.5) continue;
-          const edge = { ax: r[i * 2], az: r[i * 2 + 1], ux: (r[j * 2] - r[i * 2]) / len, uz: (r[j * 2 + 1] - r[i * 2 + 1]) / len, cum };
-          const top = style === 'soviet' ? floors : Math.min(floors, 3);
-          for (let fl = 0; fl < top; fl++) {
-            const variant = projects(style, seed, fl, col, bays);
-            if (!variant) continue;
-            // Soviet glazed-in loggias stacked one above another become one box.
-            let stack = 1;
-            if (style === 'soviet' && variant === 1) while (fl + stack < top && projects(style, seed, fl + stack, col, bays) === 1) stack++;
-            addProjection(detail, style, variant, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor, stack, iron ? rail : null);
-            fl += stack - 1;
+          if (len < 1e-6) return;
+          const nrm = [(bz - az) / len, 0, -(bx - ax) / len];
+          const ua = (total - s) / unit;
+          const ub = (total - s - len) / unit;
+          s += len;
+          const v0 = lo - ground;
+          const v1 = hi - ground;
+          // Two triangles: (a0, b1, b0) and (a0, a1, b1), counterclockwise seen from outside.
+          out.vertex(ax, lo, az, nrm, [ua, v0, seed, code], layout, wallColor);
+          out.vertex(bx, hi, bz, nrm, [ub, v1, seed, code], layout, wallColor);
+          out.vertex(bx, lo, bz, nrm, [ub, v0, seed, code], layout, wallColor);
+          out.vertex(ax, lo, az, nrm, [ua, v0, seed, code], layout, wallColor);
+          out.vertex(ax, hi, az, nrm, [ua, v1, seed, code], layout, wallColor);
+          out.vertex(bx, hi, bz, nrm, [ub, v1, seed, code], layout, wallColor);
+          if (backs && parapet > 0) {
+            // The back of the parapet, facing the roof: a blank wall (no bays, low in the ground zone).
+            const inward = [-nrm[0], 0, -nrm[2]];
+            const pa0 = [(ua * unit) / spec.bay, 0.01, seed, styleIndex];
+            const pb0 = [(ub * unit) / spec.bay, 0.01, seed, styleIndex];
+            const pa1 = [pa0[0], 0.01 + Math.min(parapet, layout[0] * 0.9), seed, styleIndex];
+            const pb1 = [pb0[0], pa1[1], seed, styleIndex];
+            out.vertex(ax, roofY, az, inward, pa0, layout, wallColor);
+            out.vertex(bx, roofY, bz, inward, pb0, layout, wallColor);
+            out.vertex(bx, hi, bz, inward, pb1, layout, wallColor);
+            out.vertex(ax, roofY, az, inward, pa0, layout, wallColor);
+            out.vertex(bx, hi, bz, inward, pb1, layout, wallColor);
+            out.vertex(ax, hi, az, inward, pa1, layout, wallColor);
+          }
+        });
+        if (!main) continue;
+        // Storeys with balconies and clutter: those below the top band (or the setback attic).
+        const floors = layout[2] > layout[0] + 0.5 ? Math.round((layout[2] - layout[0]) / layout[1]) : 0;
+        const upper = Math.max(Math.min(floors, Math.floor((upTo - layout[0]) / layout[1] + 1e-6)), 0);
+        // Balconies and shah-nishins where the tiles paint them, on straight stretches only.
+        if ((style === 'classic' || style === 'oldcity' || style === 'soviet' || boxes) && bays > 0 && upper > 0 && !floating) {
+          const P = style === 'modern' ? MODERN_BOX : PROJECTIONS[style as Projecting];
+          for (let col = 0; col < bays; col++) {
+            // The run's edge holding this bay's projection from side to side.
+            const sa = total - (col + P.x1) * unit;
+            const sb = total - (col + P.x0) * unit;
+            let cum = 0;
+            let k = 0;
+            while (k < run.length && cum + lengths[k] < sb - 0.05) cum += lengths[k++];
+            if (k === run.length || sa < cum - 0.05) continue;
+            const i = run[k];
+            const j = (i + 1) % n;
+            const len = lengths[k];
+            if (len < 0.5) continue;
+            const edge = { ax: r[i * 2], az: r[i * 2 + 1], ux: (r[j * 2] - r[i * 2]) / len, uz: (r[j * 2 + 1] - r[i * 2 + 1]) / len, cum };
+            if (style === 'modern') {
+              // Glazed balconies and bay windows, each stack one box.
+              for (let fl = 0; fl < upper; fl++) {
+                const kind = modernKind(seed, fl, col, cb, scheme);
+                if (kind !== MK.loggia && kind !== MK.bay) continue;
+                let stack = 1;
+                while (fl + stack < upper && modernKind(seed, fl + stack, col, cb, scheme) === kind) stack++;
+                addTowerBox(detail, kind === MK.bay ? MODERN_BAY : MODERN_BOX, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], stack, ground, layout, wallColor);
+                fl += stack - 1;
+              }
+              continue;
+            }
+            const top = style === 'soviet' ? upper : Math.min(upper, 3);
+            for (let fl = 0; fl < top; fl++) {
+              const variant = projects(style, seed, fl, col, cb);
+              if (!variant) continue;
+              // Soviet glazed-in loggias stacked one above another become one box.
+              let stack = 1;
+              if (style === 'soviet' && variant === 1) while (fl + stack < top && projects(style, seed, fl + stack, col, cb) === 1) stack++;
+              addProjection(detail, style as Projecting, variant, edge, { total, unit, seed, code }, col, layout[0] + fl * layout[1], layout[1], ground, layout, wallColor, stack, iron ? rail : null);
+              fl += stack - 1;
+            }
+          }
+        }
+        // Air conditioners, dishes, signs and awnings, on bays that lie on one straight edge.
+        if (props.enabled && bays > 0 && !floating && above > 2.5) {
+          for (let col = 0; col < bays; col++) {
+            const sa = total - (col + 0.95) * unit;
+            const sb = total - (col + 0.05) * unit;
+            let cum = 0;
+            let k = 0;
+            while (k < run.length && cum + lengths[k] < sb - 0.05) cum += lengths[k++];
+            if (k === run.length || sa < cum - 0.05) continue;
+            const i = run[k];
+            const j = (i + 1) % n;
+            const len = lengths[k];
+            if (len < 1) continue;
+            const ux = (r[j * 2] - r[i * 2]) / len;
+            const uz = (r[j * 2 + 1] - r[i * 2 + 1]) / len;
+            const sc = total - (col + 0.5) * unit - cum;
+            const x = r[i * 2] + ux * sc;
+            const z = r[i * 2 + 1] + uz * sc;
+            const frame = { x, z, ground, ux, uz, sx: unit / spec.bay, ky: layout[1] / spec.floor, kg: layout[0] / spec.ground };
+            // Up to where a building next door covers this wall. Courtyards (holes) get no shops.
+            const clear = covered(x + uz * 0.6, z - ux * 0.6, id) - ground;
+            props.bay(key, style, frame, layout, upper, (fl) => storeyKind(style, seed, fl, col, cb, scheme), ri === 0 ? groundVariant(style, seed, col) : -1, seed + col * 0.013, clear);
           }
         }
       }
-      // Air conditioners, dishes, signs and awnings, on bays that lie on one straight edge.
-      if (props.enabled && bays > 0 && !floating && above > 2.5) {
-        for (let col = 0; col < bays; col++) {
-          const sa = total - (col + 0.95) * unit;
-          const sb = total - (col + 0.05) * unit;
-          let cum = 0;
-          let k = 0;
-          while (k < run.length && cum + lengths[k] < sb - 0.05) cum += lengths[k++];
-          if (k === run.length || sa < cum - 0.05) continue;
-          const i = run[k];
-          const j = (i + 1) % n;
-          const len = lengths[k];
-          if (len < 1) continue;
-          const ux = (r[j * 2] - r[i * 2]) / len;
-          const uz = (r[j * 2 + 1] - r[i * 2 + 1]) / len;
-          const sc = total - (col + 0.5) * unit - cum;
-          const x = r[i * 2] + ux * sc;
-          const z = r[i * 2 + 1] + uz * sc;
-          const frame = { x, z, ground, ux, uz, sx: unit / spec.bay, ky: layout[1] / spec.floor, kg: layout[0] / spec.ground };
-          // Up to where a building next door covers this wall. Courtyards (holes) get no shops.
-          const clear = covered(x + uz * 0.6, z - ux * 0.6, id) - ground;
-          props.bay(key, style, frame, layout, floors, (fl) => storeyKind(style, seed, fl, col, bays), ri === 0 ? groundVariant(style, seed, col) : -1, seed + col * 0.013, clear);
-        }
-      }
-    }
-  });
+    });
+    return seeds;
+  };
+
+  const wallTop = setback ? ground + setback.cut : height;
+  const seeds = walls(rings, minHeight, wallTop, !setback, true, setback ? setback.cut : layout[2]);
+  const topSeeds = setback ? walls(setback.rings, wallTop, height, true, false, 0) : null;
 
   if (!floating && above > 3) {
-    const profiles = ledgeProfiles(style, spec, layout);
+    const profiles = style === 'modern' ? (FACADE_EXTRA ? modernLedges(layout, scheme, setback ? setback.cut : null) : []) : ledgeProfiles(style, spec, layout);
     if (profiles.length) addLedges(out, rings, profiles, ground, layout, seeds, styleIndex, spec, wallColor);
+    if (setback && topSeeds) addLedges(out, setback.rings, modernLedges(layout, 0, null).slice(-2), ground, layout, topSeeds, styleIndex, spec, wallColor);
   }
 
-  if (hipped) return Number.NaN;
-  // Flat roof (and a floor if the building floats, like a canopy).
-  const contour: Vector2[] = [];
-  const holes: Vector2[][] = [];
-  rings.forEach((r, k) => {
-    const pts: Vector2[] = [];
-    for (let i = 0; i < r.length; i += 2) pts.push(new Vector2(r[i], r[i + 1]));
-    if (k === 0) contour.push(...pts);
-    else holes.push(pts);
-  });
-  const all = contour.concat(...holes);
-  const up = [0, 1, 0];
-  const down = [0, -1, 0];
-  const roofFacade = [0, -1, 0, styleIndex];
-  for (const [a, b, c] of ShapeUtils.triangulateShape(contour, holes)) {
-    const pa = all[a];
-    let pb = all[b];
-    let pc = all[c];
-    // Make the triangle face up: the y component of (b - a) x (c - a) must be positive.
-    if ((pb.y - pa.y) * (pc.x - pa.x) - (pb.x - pa.x) * (pc.y - pa.y) < 0) [pb, pc] = [pc, pb];
-    out.vertex(pa.x, roofY, pa.y, up, roofFacade, layout, roofColor);
-    out.vertex(pb.x, roofY, pb.y, up, roofFacade, layout, roofColor);
-    out.vertex(pc.x, roofY, pc.y, up, roofFacade, layout, roofColor);
-    if (floating) {
-      out.vertex(pa.x, minHeight, pa.y, down, roofFacade, layout, roofColor);
-      out.vertex(pc.x, minHeight, pc.y, down, roofFacade, layout, roofColor);
-      out.vertex(pb.x, minHeight, pb.y, down, roofFacade, layout, roofColor);
+  if (hipped) return;
+  // Flat roofs (and a floor if the building floats, like a canopy): the setback's terrace and
+  // its own roof, or the one roof.
+  const flat = (rs: Float64Array[], y: number, bottom: boolean) => {
+    const contour: Vector2[] = [];
+    const holes: Vector2[][] = [];
+    rs.forEach((r, k) => {
+      const pts: Vector2[] = [];
+      for (let i = 0; i < r.length; i += 2) pts.push(new Vector2(r[i], r[i + 1]));
+      if (k === 0) contour.push(...pts);
+      else holes.push(pts);
+    });
+    const all = contour.concat(...holes);
+    const up = [0, 1, 0];
+    const down = [0, -1, 0];
+    const roofFacade = [0, -1, 0, styleIndex];
+    for (const [a, b, c] of ShapeUtils.triangulateShape(contour, holes)) {
+      const pa = all[a];
+      let pb = all[b];
+      let pc = all[c];
+      // Make the triangle face up: the y component of (b - a) x (c - a) must be positive.
+      if ((pb.y - pa.y) * (pc.x - pa.x) - (pb.x - pa.x) * (pc.y - pa.y) < 0) [pb, pc] = [pc, pb];
+      out.vertex(pa.x, y, pa.y, up, roofFacade, layout, roofColor);
+      out.vertex(pb.x, y, pb.y, up, roofFacade, layout, roofColor);
+      out.vertex(pc.x, y, pc.y, up, roofFacade, layout, roofColor);
+      if (bottom) {
+        out.vertex(pa.x, minHeight, pa.y, down, roofFacade, layout, roofColor);
+        out.vertex(pc.x, minHeight, pc.y, down, roofFacade, layout, roofColor);
+        out.vertex(pb.x, minHeight, pb.y, down, roofFacade, layout, roofColor);
+      }
     }
-  }
-  return parapet > 0 ? roofY : Number.NaN;
+  };
+  const top = setback ? setback.rings : rings;
+  if (setback) flat(rings, wallTop, false);
+  flat(top, roofY, floating);
+  if (!(parapet > 0)) return;
+  // A dome on a drum, or obelisks on the corners.
+  const keepOut: [number, number, number][] = [];
+  if (crown === 2) {
+    const c = roofCenter(top[0]);
+    const r = Math.min(c.clear - 1.2, 3.2 + rand(id, 61) * 2.2);
+    if (top.length === 1 && r >= 2.2) {
+      addDome(out, c.x, c.z, r, roofY, ground, styleIndex, layout, wallColor, DOME_COLORS[Math.floor(rand(id, 62) * DOME_COLORS.length)]);
+      keepOut.push([c.x, c.z, r + 0.4]);
+    }
+  } else if (crown === 3) addFinials(out, top[0], height, ground, styleIndex, layout, wallColor);
+  rooftops.add(top, roofY, above, style, id, keepOut);
 }
 
 /** Balconies, loggias and shah-nishins standing out of the walls: drawn only near the camera. */
@@ -928,9 +1366,8 @@ export function createBuildings(
     const key = `${Math.floor((minX + maxX) / 2 / TILE)},${Math.floor((minZ + maxZ) / 2 / TILE)}`;
     let tile = tiles.get(key);
     if (!tile) tiles.set(key, (tile = { main: new GeometryBuilder(), detail: new GeometryBuilder(), rail: new GeometryBuilder() }));
-    const style = FACADE_STYLES[styleIndex] ?? 'classic';
-    const roofY = addBuilding(tile.main, tile.detail, tile.rail, props, rooftops, covered, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
-    if (!Number.isNaN(roofY)) rooftops.add(rings, roofY, h * s - SINK, style, id);
+    const style = refineStyle(FACADE_STYLES[styleIndex] ?? 'classic', id, h * s - SINK);
+    addBuilding(tile.main, tile.detail, tile.rail, props, rooftops, covered, key, rings, base + h * s, base + mh * s, mh > 0, base + SINK, id, style);
 
     if (mh * s < GROUND_CONTACT) footprints.push({ rings, minX, minZ, maxX, maxZ });
   });

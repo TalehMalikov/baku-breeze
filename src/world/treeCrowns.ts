@@ -16,6 +16,7 @@ import { TREE_SPECIES, type TreeSpecies } from '../data/propsData';
 import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
+import { paintPalmTile } from './treePalms';
 
 /**
  * Near trees: a bent, flared trunk with limbs, a dark inner core, and a crown
@@ -489,48 +490,6 @@ function paintOlive(g: CanvasRenderingContext2D, r: () => number): void {
   });
 }
 
-/**
- * A fan palm's leaf: stiff folded segments radiating from the stalk at the bottom middle of
- * the tile, their tips split and drooping.
- */
-function paintPalm(g: CanvasRenderingContext2D, r: () => number): void {
-  const bx = L / 2;
-  const by = L - PAD - 4;
-  // The stalk.
-  g.strokeStyle = '#5c5638';
-  g.lineCap = 'round';
-  g.lineWidth = 9;
-  g.beginPath();
-  g.moveTo(bx, by);
-  g.lineTo(bx, by - L * 0.3);
-  g.stroke();
-  const hub: [number, number] = [bx, by - L * 0.3];
-  const segments = 46;
-  for (let k = 0; k < segments; k++) {
-    const t = k / (segments - 1);
-    // Spread over about 250 degrees, centered on straight up.
-    const a = -Math.PI / 2 + (t - 0.5) * Math.PI * 1.4 + (r() - 0.5) * 0.05;
-    const len = L * (0.46 + 0.05 * Math.cos((t - 0.5) * Math.PI) + (r() - 0.5) * 0.06) * (0.8 + 0.2 * Math.sin(t * Math.PI));
-    const w = 7 + r() * 3;
-    const light = 24 + 14 * Math.sin(t * Math.PI) + r() * 8 + (k % 2) * 6; // alternate folds catch the light
-    g.fillStyle = `hsl(${88 + r() * 18}, ${26 + r() * 12}%, ${light}%)`;
-    const ex = hub[0] + Math.cos(a) * len;
-    const ey = hub[1] + Math.sin(a) * len;
-    const nx = -Math.sin(a);
-    const ny = Math.cos(a);
-    g.beginPath();
-    g.moveTo(hub[0], hub[1]);
-    g.lineTo(hub[0] + Math.cos(a) * len * 0.75 + nx * w, hub[1] + Math.sin(a) * len * 0.75 + ny * w);
-    // The split, drooping tip.
-    g.lineTo(ex + nx * w * 0.4, ey + ny * w * 0.4 + 8);
-    g.lineTo(hub[0] + Math.cos(a) * len * 0.82, hub[1] + Math.sin(a) * len * 0.82);
-    g.lineTo(ex - nx * w * 0.4, ey - ny * w * 0.4 + 8);
-    g.lineTo(hub[0] + Math.cos(a) * len * 0.75 - nx * w, hub[1] + Math.sin(a) * len * 0.75 - ny * w);
-    g.closePath();
-    g.fill();
-  }
-}
-
 /** Oleander and boxwood: a dense mass of narrow dark leaves. */
 function paintShrub(g: CanvasRenderingContext2D, r: () => number): void {
   const ls = lumps(r, 9, 0.28, 0.11, 0.17);
@@ -554,7 +513,7 @@ const PAINTERS: Record<TreeSpecies, (g: CanvasRenderingContext2D, r: () => numbe
   olive: paintOlive,
   mulberry: paintMulberry,
   acacia: paintAcacia,
-  palm: paintPalm,
+  palm: paintPalmTile,
   shrub: paintShrub,
 };
 
@@ -847,6 +806,11 @@ export function woodGeometry(spec: CrownSpec, seed: number): BufferGeometry {
   const merged = mergeGeometries(parts);
   if (!merged) throw new Error('Could not merge tree wood');
   return merged;
+}
+
+/** Texture coordinates of a point in a tile, given in the painters' units (0..512 across, top down). */
+export function tileSpot(tile: number, x: number, y: number): [number, number] {
+  return [((tile % COLS) + x / L) / COLS, 1 - (Math.floor(tile / COLS) + y / L) / ROWS];
 }
 
 /** Texture coordinates of a species' atlas tile: left, top, width and height. */

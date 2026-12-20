@@ -16,6 +16,8 @@ const STREET_TREES: [number, number][] = [
   // South side, before the Academy and its annex. (The north side's sidewalk before the school has
   // none: the photos show only its iron fence along the curb.)
   [14, 7.4], [23, 7.4], [32, 7.4], [41, 7.4], [50, 7.4], [59, 7.4], [84, 7.3],
+  // North side, in front of Şeyx Şamil 5 (its photos show them at the curb, between its doors and gate).
+  [16, -6.55], [24.5, -6.55], [37.5, -6.55], [46, -6.55],
 ];
 
 /** The Academy's garden line on Lermontov Street (south block corner to north block corner) and the forecourt's span along it. */
@@ -50,7 +52,8 @@ export function withShamilProps(props: PropsData): PropsData {
   // The pits line up with the street: its heading about +Y, in 10 degree steps.
   const turn = Math.round((((-Math.atan2(d[1], d[0]) * 180) / Math.PI + 360) % 90) / 10) % 9;
   STREET_TREES.forEach(([u, o], i) => {
-    add(a[0] + d[0] * u + south[0] * o, a[1] + d[1] * u + south[1] * o, 'acacia', 78 + ((i * 7) % 15), 'pit', turn);
+    // The north side's sidewalk is narrow: smaller trees there, their crowns clear of the wall.
+    add(a[0] + d[0] * u + south[0] * o, a[1] + d[1] * u + south[1] * o, 'acacia', o < 0 ? 70 + ((i * 5) % 9) : 78 + ((i * 7) % 15), 'pit', turn);
   });
 
   // Small conifers behind the garden wall, a row along it and a few by the building.

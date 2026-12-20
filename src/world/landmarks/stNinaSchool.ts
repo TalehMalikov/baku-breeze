@@ -8,6 +8,7 @@ import { fbox, glass, moulding, pediment, reveal, segmentalArch, Wall, wallFace,
 import { AK, CREAM, PANEL, academyMaterials, panelSize } from './academyMaterial';
 import { MeshBuilder, offsetRing, pointedArch, ringArea, type V2, type V3 } from './meshBuilder';
 import { nearOnly } from './nearOnly';
+import { buildShamilFive } from './shamil5';
 
 /**
  * Schools 132 and 134 (İstiqlaliyyət 33a), the former St. Nina girls'
@@ -27,11 +28,12 @@ import { nearOnly } from './nearOnly';
  * The DriveAtBaku district draws no building here (its map leaves a bare
  * plaza), so this one stands on its pavement; with the district off, it
  * replaces OSM's box (way 217364414, whose outline it follows). Desktops
- * only: phones keep OSM's box, which costs them nothing new.
+ * only: phones keep OSM's box, which costs them nothing new. Its meshes
+ * also carry Şeyx Şamil 5 up the street (shamil5.ts), which shares its stone.
  */
 
-/** OSM buildings drawn here instead of by the generic building code (desktops). */
-export const SCHOOL_REPLACED: readonly number[] = QUALITY.low ? [] : [217364414];
+/** OSM buildings drawn here instead of by the generic building code (desktops): the school and Şeyx Şamil 5. */
+export const SCHOOL_REPLACED: readonly number[] = QUALITY.low ? [] : [217364414, 221060411];
 
 /** OSM's outline (way 217364414), counterclockwise: a comb round a courtyard open to the west. */
 const RING: V2[] = [
@@ -142,6 +144,7 @@ export function createStNinaSchool(terrain: Terrain): { group: Group; footprints
   }
   roofs(ctx, ring);
   fences(ctx);
+  const houseFootprints = buildShamilFive(main, detail, iron, terrain);
 
   const mainMesh = new Mesh(main.build(), stone);
   mainMesh.name = 'st-nina-school';
@@ -159,7 +162,7 @@ export function createStNinaSchool(terrain: Terrain): { group: Group; footprints
     m.castShadow = true;
     group.add(nearOnly(m, 200, 0));
   }
-  return { group, footprints: [footprintFromRing(ring), ...yardWallFootprints()] };
+  return { group, footprints: [footprintFromRing(ring), ...yardWallFootprints(), ...houseFootprints] };
 }
 
 /** The zones along edge i: pavilions at its street corners, the portico, wings or plain wall between. */

@@ -159,7 +159,10 @@ const pedestrians = new Pedestrians(data, terrain, {
   busStops: stops?.drawn ?? null,
   collision: city.collision,
   carriageway: dabCarriageway(),
+  crossroads,
 });
+// The cars give way to people on the crossings, and at a zebra to anyone about to step out.
+traffic.yieldTo(pedestrians.walkers);
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group, crossroads.group);
 if (busStops) scene.add(busStops.group);

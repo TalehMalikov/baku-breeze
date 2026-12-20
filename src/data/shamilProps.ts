@@ -4,8 +4,7 @@ import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies
  * Trees for Sheikh Shamil Street and the Academy of Public Administration's
  * gardens, which OpenStreetMap doesn't map: pagoda trees in pits along the
  * sidewalks (the street's photos show them on both sides where the sidewalk
- * is wide enough: in front of the Academy and its annex, and before the
- * school near the metro), and small conifers in the Academy's raised beds
+ * is wide enough: in front of the Academy and its annex), and small conifers in the Academy's raised beds
  * behind the garden wall on Lermontov Street.
  */
 
@@ -14,10 +13,9 @@ const STREET: [[number, number], [number, number]] = [[-662, -41.7], [-532, -2.6
 
 /** Along the street (m from its top) and out from its centerline (m, + south). */
 const STREET_TREES: [number, number][] = [
-  // South side, before the Academy and its annex.
+  // South side, before the Academy and its annex. (The north side's sidewalk before the school has
+  // none: the photos show only its iron fence along the curb.)
   [14, 7.4], [23, 7.4], [32, 7.4], [41, 7.4], [50, 7.4], [59, 7.4], [84, 7.3],
-  // North side, before the school.
-  [82, -8.2], [90.5, -8.2], [110, -8.2], [118.5, -8.2],
 ];
 
 /** The Academy's garden line on Lermontov Street (south block corner to north block corner) and the forecourt's span along it. */

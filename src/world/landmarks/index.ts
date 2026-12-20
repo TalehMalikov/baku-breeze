@@ -22,6 +22,7 @@ import { createPortBaku, updatePortBaku } from './portBaku';
 import { createSahilGarden } from './sahilGarden';
 import { createSahilMetro } from './sahilMetro';
 import { createShirvanshahsPalace } from './shirvanshahs';
+import { createStNinaSchool } from './stNinaSchool';
 import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
 import { createVictoryPark } from './victoryPark';
@@ -70,6 +71,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createSahilMetro(terrain),
     createSahilGarden(terrain),
     createAcademy(terrain),
+    createStNinaSchool(terrain),
     createPortBaku(data, terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
     ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),

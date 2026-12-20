@@ -44,7 +44,11 @@ export const AK = {
   dark: 9, // deep shadow (vents, the backs of openings)
   fanlight: 10, // (id, width, height): glass in an arched head
   zinc: 11, // a light grey metal dome laid in diamond-shaped scales (uv meters)
+  tin: 12, // pale blue-grey painted sheet metal with standing seams (a mansard roof; uv meters, u across the seams)
 } as const;
+
+/** The tag's z on walls and trim: how far the stone leans to the yellower cream of the St. Nina school (0..1). */
+export const CREAM = 1;
 
 /** Atlas panels: [x, y, width, height] in pixels of the atlas, the meters the panel spans across, and whether it tiles. */
 export const PANEL = {
@@ -743,12 +747,14 @@ export function academyMaterials(): AcademyMaterials {
 	float acMid = acNoise( vAcW / 5.3 + 7.7 );
 	float acWeather = 0.86 + 0.18 * acBig + 0.1 * acMid;
 	vec3 acTint = mix( vec3( 1.03, 1.0, 0.95 ), vec3( 0.97, 0.99, 1.03 ), acBig );
+	// The school's stone is a yellower cream than the Academy's.
+	vec3 acCream = mix( vec3( 1.0 ), vec3( 1.02, 0.985, 0.82 ), clamp( vAcTag.z, 0.0, 1.0 ) * step( acKind, ${AK.trim}.5 ) );
 	if ( acKind == ${AK.wall}.0 ) {
-		diffuseColor.rgb *= acWeather * acTint;
+		diffuseColor.rgb *= acWeather * acTint * acCream;
 		acBoost = vAcTag.w;
 	} else if ( acKind == ${AK.trim}.0 || acKind == ${AK.panels}.0 ) {
 		float n = acNoise( vAcW * 3.7 ) * 0.6 + acNoise( vAcW * 11.0 ) * 0.4;
-		diffuseColor.rgb = acStone * ( 0.95 + 0.1 * n ) * acWeather * acTint;
+		diffuseColor.rgb = acStone * ( 0.95 + 0.1 * n ) * acWeather * acTint * acCream;
 		acFlat = 1.0;
 		acBoost = vAcTag.w;
 		if ( acKind == ${AK.panels}.0 ) {
@@ -816,7 +822,8 @@ export function academyMaterials(): AcademyMaterials {
 		vec3 room = vec3( 0.03, 0.033, 0.036 ) * ( 0.8 + 0.4 * fract( r * 3.3 ) );
 		vec3 blind = vec3( 0.34, 0.33, 0.3 ) * ( 0.7 + 0.3 * fract( r * 5.7 ) );
 		vec3 glassCol = mix( room, blind, blinds * 0.85 );
-		vec3 frameCol = id < -0.5 ? vec3( 0.03, 0.03, 0.03 ) : vec3( 0.78, 0.78, 0.76 );
+		// Dark brown frames on half ids (BROWN_FRAMES, the school's), white uPVC otherwise.
+		vec3 frameCol = id < -0.5 ? vec3( 0.03, 0.03, 0.03 ) : abs( fract( id ) - 0.5 ) < 0.25 ? vec3( 0.085, 0.04, 0.02 ) : vec3( 0.78, 0.78, 0.76 );
 		diffuseColor.rgb = mix( glassCol, frameCol, frame );
 		acRough = mix( 0.14, 0.45, frame );
 		acFlat = 1.0;
@@ -838,7 +845,7 @@ export function academyMaterials(): AcademyMaterials {
 			+ acBox( vec2( x, q.y ), vec2( lw * 0.5, H * 0.8 ), vec2( lw * 0.32, H * 0.13 ), acFw );
 		float edge = 1.0 - acBox( vec2( x, q.y ), vec2( lw * 0.5, H * 0.47 ), vec2( lw * 0.32 + 0.025, H * 0.15 + 0.025 ), acFw );
 		float gap = acLine( q.x, W * 0.5, 0.008, acFw.x );
-		vec3 paint = vec3( 0.82, 0.82, 0.8 );
+		vec3 paint = abs( fract( vAcTag.y ) - 0.5 ) < 0.25 ? vec3( 0.075, 0.035, 0.016 ) : vec3( 0.82, 0.82, 0.8 );
 		diffuseColor.rgb = paint * ( 1.0 - 0.18 * gap ) * ( 0.9 + 0.1 * panel ) * ( 1.0 - 0.12 * ( 1.0 - edge ) * ( 1.0 - panel ) * acNear );
 		// The handles.
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.55, 0.48, 0.3 ), acBox( q, vec2( W * 0.5, H * 0.45 ), vec2( 0.05, 0.12 ), acFw ) * ( 1.0 - acBox( q, vec2( W * 0.5, H * 0.45 ), vec2( 0.012, 0.12 ), acFw ) ) );
@@ -858,6 +865,16 @@ export function academyMaterials(): AcademyMaterials {
 		float tone = 0.9 + 0.18 * acHash( cell );
 		diffuseColor.rgb = vec3( 0.36, 0.37, 0.38 ) * tone * ( 1.0 - 0.45 * seam );
 		acRough = 0.38;
+		acFlat = 1.0;
+	} else if ( acKind == ${AK.tin}.0 ) {
+		// Standing seams every 0.55 m across the sheets, each sheet a touch lighter or darker, and a faint
+		// cross joint every 2 m up the slope.
+		float sheet = acHash( vec2( floor( vAcUv.x / 0.55 ), floor( vAcUv.y / 2.0 ) ) );
+		float seam = acLine( fract( vAcUv.x / 0.55 + 0.5 ) * 0.55, 0.275, 0.014, acFw.x ) * acNear;
+		float joint = acLine( fract( vAcUv.y / 2.0 + 0.5 ) * 2.0, 1.0, 0.01, acFw.y ) * acNear;
+		float n = acNoise( vAcW * 0.9 );
+		diffuseColor.rgb = vec3( 0.37, 0.44, 0.49 ) * ( 0.93 + 0.1 * sheet + 0.06 * n ) * ( 1.0 + 0.18 * seam - 0.15 * joint );
+		acRough = 0.42;
 		acFlat = 1.0;
 	} else if ( acKind == ${AK.soil}.0 ) {
 		// Dark soil under low ground cover: patches of muted green.
@@ -889,7 +906,7 @@ export function academyMaterials(): AcademyMaterials {
 		totalEmissiveRadiance += acGlow * cityLights;
 		// Uplights at the piers: fans of light up the wall from the garden and the sidewalk,
 		// stronger on the portal (tag.w), and a band under the cornice.
-		if ( vGlow >= 0.0 && acGlass < 0.5 && acKind != ${AK.roof}.0 && acKind != ${AK.soil}.0 ) {
+		if ( vGlow >= 0.0 && acGlass < 0.5 && acKind != ${AK.roof}.0 && acKind != ${AK.soil}.0 && acKind != ${AK.tin}.0 ) {
 			float pier = 0.5 + 0.5 * cos( 6.2832 * ( vAcUv.x / 3.4 ) );
 			pier *= pier;
 			float fan = mix( pier * pier, 0.6, smoothstep( 0.0, 12.0, vGlow ) );

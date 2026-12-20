@@ -310,10 +310,16 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
     const y0 = g(x, z);
     const base = y0 - 0.3;
     const top = y0 + ROUND_RISE;
-    concrete.lathe(x, z, [{ r: R, y: base }, { r: R, y: top }], 20);
-    concrete.lathe(x, z, [{ r: R, y: top }, { r: R - 0.18, y: top }], 20);
-    concrete.lathe(x, z, [{ r: R - 0.18, y: top }, { r: R - 0.18, y: top - SOIL }], 20);
-    planting.lathe(x, z, [{ r: R - 0.18, y: top - SOIL }, { r: 0.001, y: top - SOIL }], 20);
+    const seg = QUALITY.low ? 10 : 20;
+    concrete.lathe(x, z, [{ r: R, y: base }, { r: R, y: top }], seg);
+    if (QUALITY.low) {
+      // Phones: the rim and the soil as one cap.
+      planting.lathe(x, z, [{ r: R, y: top }, { r: 0.001, y: top }], seg);
+    } else {
+      concrete.lathe(x, z, [{ r: R, y: top }, { r: R - 0.18, y: top }], seg);
+      concrete.lathe(x, z, [{ r: R - 0.18, y: top }, { r: R - 0.18, y: top - SOIL }], seg);
+      planting.lathe(x, z, [{ r: R - 0.18, y: top - SOIL }, { r: 0.001, y: top - SOIL }], seg);
+    }
     const kind = QUALITY.low ? 'mulberry' : rand() < 0.5 ? 'acacia' : 'mulberry';
     const scale = 0.42 + 0.1 * rand();
     // Phones: a tree in every other round planter.
@@ -360,7 +366,7 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
   const lamps: { x: number; z: number; kind: number; heading: number }[] = [];
   for (const [x, z] of L.lamps) {
     const y0 = g(x, z);
-    steel.lathe(x, z, [{ r: 0.11, y: y0 - 0.1 }, { r: 0.09, y: y0 + 0.5 }, { r: 0.065, y: y0 + LAMP_H }, { r: 0.001, y: y0 + LAMP_H + 0.05 }], 8);
+    steel.lathe(x, z, [{ r: 0.11, y: y0 - 0.1 }, { r: 0.09, y: y0 + 0.5 }, { r: 0.065, y: y0 + LAMP_H }, { r: 0.001, y: y0 + LAMP_H + 0.05 }], QUALITY.low ? 5 : 8);
     // The head: a slim box on a short arm, facing along the plaza.
     const a = Math.atan2(L.along[1], L.along[0]);
     steel.box(x + L.along[0] * 0.3, z + L.along[1] * 0.3, y0 + LAMP_H - 0.12, y0 + LAMP_H - 0.04, 0.62, 0.06, a);
@@ -370,9 +376,9 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
   addLandmarkLamps(lamps);
   const banner = new MeshBuilder();
   banner.floodlit = false;
-  for (const [x, z] of L.banners) {
+  for (const [x, z] of QUALITY.low ? [] : L.banners) {
     const y0 = g(x, z);
-    steel.lathe(x, z, [{ r: 0.075, y: y0 - 0.1 }, { r: 0.065, y: y0 + 6.3 }, { r: 0.001, y: y0 + 6.35 }], 8);
+    steel.lathe(x, z, [{ r: 0.075, y: y0 - 0.1 }, { r: 0.065, y: y0 + 6.3 }, { r: 0.001, y: y0 + 6.35 }], QUALITY.low ? 5 : 8);
     // Two banners side by side on arms, across the plaza's grain.
     const n: XZ = [L.across[0], L.across[1]];
     for (const side of [-1, 1]) {
@@ -474,7 +480,8 @@ export function createCrescentPlaza(L: PlazaLayout, pool: XZ[], terrain: Terrain
     const ry = g(railC[0], railC[1]);
     concrete.box(railC[0], railC[1], ry - 0.2, ry + 0.6, CAFE.l - 2, 0.5, Math.atan2(c.a[1], c.a[0]));
     planting.box(railC[0], railC[1], ry + 0.6, ry + 0.85, CAFE.l - 2.2, 0.42, Math.atan2(c.a[1], c.a[0]));
-    for (let k = 0; k < 5; k++) {
+    // (Phones: no tables or parasols.)
+    for (let k = 0; k < (QUALITY.low ? 0 : 5); k++) {
       const u = (k - 2) * 3.4;
       const tx = tc[0] + c.a[0] * u;
       const tz = tc[1] + c.a[1] * u;

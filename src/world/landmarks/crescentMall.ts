@@ -1,4 +1,5 @@
-import { CanvasTexture, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, type BufferGeometry } from 'three';
+import { CanvasTexture, Color, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, SRGBColorSpace, type BufferGeometry } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CrescentData } from '../../data/crescentData';
 import { addSkyReflection, cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
@@ -265,7 +266,7 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
         clad.tag = [Z.soffit, s, len, 0];
         clad.face([[a[0], base + GF, a[1]], [b[0], base + GF, b[1]], [ib[0], base + GF, ib[1]], [ia[0], base + GF, ia[1]]], [0, -1, 0], [[s, 0], [s + len, 0], [s + len, SET], [s, SET]]);
         // Stone piers, about every 7.5 m, one at each end.
-        const k = Math.max(1, Math.round(len / 7.5));
+        const k = Math.max(1, Math.round(len / (QUALITY.low ? 11 : 7.5)));
         const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
         for (let j = 0; j <= k; j++) {
           const t = Math.min(Math.max(j / k, 0.4 / len), 1 - 0.4 / len);
@@ -320,7 +321,7 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
   }
 
   // Letters and the logo (canvas, cream on transparent; lit warm white at night).
-  const sign = (ln: Line, f: Facade, d: number, y: number, w: number, h: number, uv: [number, number, number, number], mesh: MeshBuilder, out = 0.14) => {
+  const sign = (ln: Line, f: Facade, d: number, y: number, w: number, h: number, uv: readonly [number, number, number, number], mesh: MeshBuilder, out = 0.14) => {
     const t = f.fromEnd ? ln.L - d : d;
     const q = at(ln, t);
     // The viewer's right, facing the wall, runs against the ring.
@@ -334,16 +335,16 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
   };
   const nl = frontLine(fronts[0]);
   const el = frontLine(fronts[1]);
-  sign(nl, fronts[0], 21, base + by(3) + BAND * 0.5, 10.4, 3.9, [0, 0.5, 1, 1], letters);
-  sign(el, fronts[1], 28.7, base + by(2) + BAND * 0.62, 7.4, 2.85, [0, 0.5, 1, 1], letters);
-  sign(el, fronts[1], 28.7, base + by(3) + BAND * 0.45, 2.9, 2.9, [0, 0, 0.5, 0.5], letters);
+  sign(nl, fronts[0], 21, base + by(3) + BAND * 0.5, 10.4, 3.9, ART.letters, letters);
+  sign(el, fronts[1], 28.7, base + by(2) + BAND * 0.62, 7.4, 2.85, ART.letters, letters);
+  sign(el, fronts[1], 28.7, base + by(3) + BAND * 0.45, 2.9, 2.9, ART.logo, letters);
 
   // The LED screens on the north-east block and the shop-sign pylon, in dark frames.
-  const screens: [number, number, number, number, [number, number, number, number]][] = [
+  const screens: [number, number, number, number, readonly [number, number, number, number]][] = [
     // d (middle), y (middle, above base), width, height, uv
-    [5.4, by(1) + 1.5, 9.8, 4.9, [0, 0.5, 0.5, 1]],
-    [19, by(1) + 1.4, 8.4, 4.7, [0.5, 0.5, 1, 1]],
-    [88, by(1) + 1.2, 3.4, 6.6, [0, 0, 0.35, 0.5]],
+    [5.4, by(1) + 1.5, 9.8, 4.9, ART.screen1],
+    [19, by(1) + 1.4, 8.4, 4.7, ART.screen2],
+    [88, by(1) + 1.2, 3.4, 6.6, ART.pylon],
   ];
   for (const [d, y, w, h, uv] of screens) {
     const { r, q } = sign(nl, fronts[0], d, base + y, w, h, uv, signs, 0.36);
@@ -361,7 +362,7 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
       const z = q.p[1] + q.n[1] * 1.25;
       hedge.push({ species: 'shrub', x, z, y: terrain.heightAt(x, z) + 0.3, scale: 0.3 + 0.06 * Math.sin(d * 7.3), bed: 'ground' });
     }
-    plantTrees(hedge);
+    if (!QUALITY.low) plantTrees(hedge);
     const q0 = at(nl, nl.L - 0.6);
     const q1 = at(nl, nl.L - 23.8);
     const mid: V2 = [(q0.p[0] + q1.p[0]) / 2 + q0.n[0] * 1.25, (q0.p[1] + q1.p[1]) / 2 + q0.n[1] * 1.25];
@@ -423,7 +424,7 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
       const angle = Math.atan2(n[1], n[0]);
       const k = Math.max(1, Math.round(len / 4.8));
       for (let j = 0; j < k; j++) {
-        for (const off of [-0.45, 0.45]) {
+        for (const off of QUALITY.low ? [0] : [-0.45, 0.45]) {
           const t = (j + 0.5) / k + off / len;
           const x = a[0] + (b[0] - a[0]) * t + n[0] * 0.35;
           const z = a[1] + (b[1] - a[1]) * t + n[1] * 0.35;
@@ -463,8 +464,8 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor = vTrim > 1.5 && vTrim < 3.5 ? 0.6 : 0.0;');
   });
   const art = mallArt();
-  const letterMat = nightGlow(new MeshStandardMaterial({ map: art.letters, alphaTest: 0.5, roughness: 0.45, metalness: 0.2 }), 'mall-letters', [1.0, 0.93, 0.8], 1.4);
-  const signMat = new MeshBasicMaterial({ map: art.screens });
+  const letterMat = nightGlow(new MeshStandardMaterial({ map: art, alphaTest: 0.5, roughness: 0.45, metalness: 0.2 }), 'mall-letters', [1.0, 0.93, 0.8], 1.4);
+  const signMat = new MeshBasicMaterial({ map: art });
   patchMaterial(signMat, 'crescent-mall-screens', (shader) => {
     // LED screens: a touch dimmer by day than at night, when they light their surroundings.
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -496,8 +497,28 @@ export function createCrescentMall(site: CrescentData, terrain: Terrain, tower: 
   add(shop, shopMat, 'crescent-mall-shops', { column: 2.5, y0: base }, !QUALITY.low);
   add(curtain, curtainMat, 'crescent-mall-curtain', { column: 1.55, y0: base + GF }, !QUALITY.low);
   add(townGlass, townMat, 'crescent-mall-townhouses', { column: 1.5, y0: top - 1.1 }, !QUALITY.low);
-  add(roof, roofMat, 'crescent-mall-roof');
-  add(trim, trimMat, 'crescent-mall-trim', undefined, !QUALITY.low);
+  if (QUALITY.low) {
+    // Phones: the trim in the roof's mesh, colored per vertex (one draw call fewer, no small shadows).
+    const parts = [roof.build(), trim.build()];
+    const trimColors = [0xc7c4bd, 0x6b4026, 0x1f2022, 0x7c8d8a, 0xc83f15, 0x3d3d40].map((h) => new Color(h));
+    parts.forEach((g, k) => {
+      const tag = g.getAttribute('tag');
+      const n = g.getAttribute('position').count;
+      const color = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) (k === 0 ? roofMat.color : trimColors[Math.min(Math.round(tag.getX(i)), 5)]).toArray(color, i * 3);
+      g.setAttribute('color', new Float32BufferAttribute(color, 3));
+      for (const a of Object.keys(g.attributes)) if (a !== 'position' && a !== 'normal' && a !== 'color') g.deleteAttribute(a);
+    });
+    const merged = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75 });
+    const mesh = new Mesh(mergeGeometries(parts) ?? parts[0], merged);
+    mesh.name = 'crescent-mall-roof';
+    mesh.castShadow = false; // the cladding casts the mall's shadow
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  } else {
+    add(roof, roofMat, 'crescent-mall-roof');
+    add(trim, trimMat, 'crescent-mall-trim');
+  }
   const lettersMesh = add(letters, letterMat, 'crescent-mall-letters', undefined, false);
   const signsMesh = add(signs, signMat, 'crescent-mall-screens', undefined, false);
   if (QUALITY.low) {
@@ -702,39 +723,61 @@ float mLine( float d, float w, float f ) { return 1.0 - smoothstep( w, w + f, d 
   return m;
 }
 
+/** Where each piece of artwork lies on the mall's one canvas, as [u0, v0, u1, v1]. */
+const ART = {
+  letters: [0, 0.609, 1, 1],
+  logo: [0, 0.359, 0.25, 0.609],
+  screen1: [0.25, 0.422, 0.625, 0.609],
+  screen2: [0.625, 0.422, 1, 0.609],
+  pylon: [0.25, 0, 0.465, 0.414],
+} as const satisfies Record<string, readonly [number, number, number, number]>;
+
 /**
- * The lettering and screens, drawn once on canvases: "CRESCENT MALL" and the
- * crescent logo in cream; two LED screens (a warm interior, a deep blue
- * advertisement) and a pylon of shop signs as plain colored tiles.
+ * The lettering and screens, drawn once on one canvas (see ART): "CRESCENT
+ * MALL" and the crescent logo in cream on transparent; two LED screens (a warm
+ * interior, a deep blue advertisement) and a pylon of shop signs as plain
+ * colored tiles.
  */
-function mallArt(): { letters: CanvasTexture; screens: CanvasTexture } {
-  const lc = document.createElement('canvas');
-  lc.width = 1024;
-  lc.height = 1024;
-  const g = lc.getContext('2d')!;
-  g.fillStyle = '#f6eedf';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  const font = (px: number) => `600 ${px}px "Optima", "Candara", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
-  // The name, two lines, as wide as fits (top half).
-  const line = (text: string, y: number, px: number) => {
-    g.font = font(px);
-    (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${Math.round(px * 0.08)}px`;
-    const w = g.measureText(text).width;
-    const k = Math.min(1, 980 / w);
+function mallArt(): CanvasTexture {
+  const S = 1024;
+  const cv = document.createElement('canvas');
+  cv.width = S;
+  cv.height = S;
+  const g = cv.getContext('2d')!;
+  /** Draws into an ART region, in a box of w x h units. */
+  const region = (r: readonly [number, number, number, number], w: number, h: number, draw: () => void) => {
+    const [u0, v0, u1, v1] = r;
     g.save();
-    g.translate(512, y);
-    g.scale(k, 1);
-    g.fillText(text, 0, 0);
+    g.translate(u0 * S, (1 - v1) * S);
+    g.scale(((u1 - u0) * S) / w, ((v1 - v0) * S) / h);
+    draw();
     g.restore();
   };
-  line('CRESCENT', 120, 190);
-  line('MALL', 360, 190);
-  // The logo (bottom-left quarter): a disc with the hotel's arch cut from it and a sweep across.
-  {
-    const cx = 256;
-    const cy = 768;
-    const R = 220;
+  const font = (px: number) => `600 ${px}px "Optima", "Candara", "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+  // The name, two lines, as wide as fits.
+  region(ART.letters, 1024, 512, () => {
+    g.fillStyle = '#f6eedf';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const line = (text: string, y: number, px: number) => {
+      g.font = font(px);
+      (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${Math.round(px * 0.08)}px`;
+      const w = g.measureText(text).width;
+      const k = Math.min(1, 980 / w);
+      g.save();
+      g.translate(512, y);
+      g.scale(k, 1);
+      g.fillText(text, 0, 0);
+      g.restore();
+    };
+    line('CRESCENT', 120, 190);
+    line('MALL', 360, 190);
+  });
+  // The logo: a disc with the hotel's arch cut from it and a sweep across.
+  region(ART.logo, 512, 512, () => {
+    const [cx, cy, R] = [256, 256, 220];
+    g.fillStyle = '#f6eedf';
+    g.strokeStyle = '#000';
     g.beginPath();
     g.arc(cx, cy, R, 0, Math.PI * 2);
     g.fill();
@@ -750,73 +793,63 @@ function mallArt(): { letters: CanvasTexture; screens: CanvasTexture } {
     g.ellipse(cx, cy + R * 0.25, R * 1.1, R * 0.32, 0, Math.PI * 1.08, Math.PI * 1.92);
     g.stroke();
     g.globalCompositeOperation = 'source-over';
-  }
-  const letters = new CanvasTexture(lc);
-  letters.colorSpace = SRGBColorSpace;
-  letters.anisotropy = 4;
-
-  const sc = document.createElement('canvas');
-  sc.width = 1024;
-  sc.height = 1024;
-  const s = sc.getContext('2d')!;
-  // Screen 1 (top left): a warm interior with a window, a sofa and armchairs.
-  {
-    const gr = s.createLinearGradient(0, 0, 0, 512);
+  });
+  // Screen 1: a warm interior with a window, a sofa and armchairs.
+  region(ART.screen1, 512, 512, () => {
+    const gr = g.createLinearGradient(0, 0, 0, 512);
     gr.addColorStop(0, '#e9dccb');
     gr.addColorStop(1, '#c9ad92');
-    s.fillStyle = gr;
-    s.fillRect(0, 0, 512, 512);
-    s.fillStyle = '#f7f1e6';
-    s.fillRect(300, 60, 170, 250);
-    s.fillStyle = '#d9c7b1';
-    s.fillRect(383, 60, 6, 250);
-    s.fillStyle = '#b98f78';
-    s.fillRect(0, 380, 512, 132);
-    s.fillStyle = '#d7a48c';
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 512, 512);
+    g.fillStyle = '#f7f1e6';
+    g.fillRect(300, 60, 170, 250);
+    g.fillStyle = '#d9c7b1';
+    g.fillRect(383, 60, 6, 250);
+    g.fillStyle = '#b98f78';
+    g.fillRect(0, 380, 512, 132);
+    g.fillStyle = '#d7a48c';
     for (const [x, w] of [[40, 200], [270, 90], [380, 90]]) {
-      s.beginPath();
-      s.roundRect(x, 300, w, 95, 26);
-      s.fill();
+      g.beginPath();
+      g.roundRect(x, 300, w, 95, 26);
+      g.fill();
     }
-    s.fillStyle = '#efe6da';
-    s.fillRect(175, 380, 120, 18);
-    s.fillStyle = '#8c6a55';
-    s.fillRect(60, 120, 120, 120);
-  }
-  // Screen 2 (top right): deep blue with a pale emblem and lines of small text.
-  {
-    s.fillStyle = '#1d4f6b';
-    s.fillRect(512, 0, 512, 512);
-    s.strokeStyle = '#e7e0cf';
-    s.fillStyle = '#e7e0cf';
-    s.lineWidth = 5;
-    s.beginPath();
-    s.arc(768, 170, 42, 0, Math.PI * 2);
-    s.stroke();
-    s.fillRect(660, 240, 216, 14);
-    s.fillRect(690, 266, 156, 10);
-    for (let k = 0; k < 4; k++) s.fillRect(600, 340 + k * 22, 336 - (k % 2) * 60, 6);
-    s.fillRect(700, 440, 120, 16);
-  }
-  // The pylon (bottom left, 0..0.35 wide): two columns of shop signs.
-  {
-    s.fillStyle = '#3a3d40';
-    s.fillRect(0, 512, 358, 512);
+    g.fillStyle = '#efe6da';
+    g.fillRect(175, 380, 120, 18);
+    g.fillStyle = '#8c6a55';
+    g.fillRect(60, 120, 120, 120);
+  });
+  // Screen 2: deep blue with a pale emblem and lines of small text.
+  region(ART.screen2, 512, 512, () => {
+    g.fillStyle = '#1d4f6b';
+    g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = '#e7e0cf';
+    g.fillStyle = '#e7e0cf';
+    g.lineWidth = 5;
+    g.beginPath();
+    g.arc(256, 170, 42, 0, Math.PI * 2);
+    g.stroke();
+    g.fillRect(148, 240, 216, 14);
+    g.fillRect(178, 266, 156, 10);
+    for (let k = 0; k < 4; k++) g.fillRect(88, 340 + k * 22, 336 - (k % 2) * 60, 6);
+    g.fillRect(188, 440, 120, 16);
+  });
+  // The pylon: two columns of shop signs.
+  region(ART.pylon, 358, 512, () => {
+    g.fillStyle = '#3a3d40';
+    g.fillRect(0, 0, 358, 512);
     const tiles = ['#ffffff', '#e30613', '#ffffff', '#ffffff', '#ffffff', '#111111', '#ffffff', '#ffffff', '#c8102e', '#ffffff', '#1d1d1b', '#ffffff'];
     const marks = ['#111111', '#ffffff', '#c8102e', '#111111', '#2b2b2b', '#ffffff', '#111111', '#555555', '#ffffff', '#1b3f8b', '#ffffff', '#111111'];
     for (let k = 0; k < 12; k++) {
-      const col = k % 2;
-      const row = Math.floor(k / 2);
-      const x = 14 + col * 172;
-      const y = 526 + row * 82;
-      s.fillStyle = tiles[k];
-      s.fillRect(x, y, 158, 66);
-      s.fillStyle = marks[k];
-      s.fillRect(x + 22, y + 26, 114 - (k % 3) * 18, 16);
+      const x = 14 + (k % 2) * 172;
+      const y = 14 + Math.floor(k / 2) * 82;
+      g.fillStyle = tiles[k];
+      g.fillRect(x, y, 158, 66);
+      g.fillStyle = marks[k];
+      g.fillRect(x + 22, y + 26, 114 - (k % 3) * 18, 16);
     }
-  }
-  const screens = new CanvasTexture(sc);
-  screens.colorSpace = SRGBColorSpace;
-  screens.anisotropy = 4;
-  return { letters, screens };
+  });
+  const map = new CanvasTexture(cv);
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
 }

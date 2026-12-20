@@ -74,6 +74,8 @@ export function mergeColored(parts: { mesh: Mesh; color?: number }[], name: stri
     const color = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) color.set([c.r, c.g, c.b], i * 3);
     g.setAttribute('color', new Float32BufferAttribute(color, 3));
+    // Only what every part has and the merged material reads.
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k);
     return g;
   });
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });

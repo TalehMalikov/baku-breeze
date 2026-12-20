@@ -74,7 +74,7 @@ export function createCrescentPool(outline: XZ[], terrain: Terrain): Group {
   const fine: XZ[] = [];
   for (let i = 0; i < ring.length; i++) {
     const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
-    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 1.6));
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (QUALITY.low ? 3.2 : 1.6)));
     for (let k = 0; k < n; k++) fine.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   }
   const outer = offsetRing(fine, RIM);
@@ -277,7 +277,7 @@ float poolRow( vec2 p ) {
   if (QUALITY.low) group.remove(globeMesh);
 
   // Jets: tapered translucent columns; the vertex shader sets each one's height through the show.
-  const jetGeo = QUALITY.low ? new CylinderGeometry(0.04, 0.13, 1, 6, 3, true) : new CylinderGeometry(0.04, 0.13, 1, 8, 6, true);
+  const jetGeo = QUALITY.low ? new CylinderGeometry(0.05, 0.15, 1, 4, 2, true) : new CylinderGeometry(0.04, 0.13, 1, 8, 6, true);
   jetGeo.translate(0, 0.5, 0);
   const jetMesh = new InstancedMesh(jetGeo, jetMaterial(), jets.length);
   const phase = new Float32Array(jets.length * 2);

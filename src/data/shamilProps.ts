@@ -4,8 +4,7 @@ import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies
  * Trees for Sheikh Shamil Street and the Academy of Public Administration's
  * gardens, which OpenStreetMap doesn't map: pagoda trees in pits along the
  * sidewalks (the street's photos show them on both sides where the sidewalk
- * is wide enough: in front of the Academy and its annex, and before the
- * school near the metro), and small conifers in the Academy's raised beds
+ * is wide enough: in front of the Academy and its annex), and small conifers in the Academy's raised beds
  * behind the garden wall on Lermontov Street.
  */
 
@@ -14,11 +13,19 @@ const STREET: [[number, number], [number, number]] = [[-662, -41.7], [-532, -2.6
 
 /** Along the street (m from its top) and out from its centerline (m, + south). */
 const STREET_TREES: [number, number][] = [
-  // South side, before the Academy and its annex.
+  // South side, before the Academy and its annex. (The north side's sidewalk before the school has
+  // none: the photos show only its iron fence along the curb.)
   [14, 7.4], [23, 7.4], [32, 7.4], [41, 7.4], [50, 7.4], [59, 7.4], [84, 7.3],
-  // North side, before the school.
-  [82, -8.2], [90.5, -8.2], [110, -8.2], [118.5, -8.2],
+  // North side, in front of Şeyx Şamil 5 (its photos show them at the curb, between its doors and gate).
+  [16, -6.55], [24.5, -6.55], [37.5, -6.55], [46, -6.55],
 ];
+
+/**
+ * Street lights before Şeyx Şamil 5 that its photos show as the center's black
+ * cast-iron lanterns (the map has every light on the street as a plain pole);
+ * the pole by its yard stays.
+ */
+const LANTERNS: [number, number][] = [[-648.7, -44.4], [-619.9, -35.8]];
 
 /** The Academy's garden line on Lermontov Street (south block corner to north block corner) and the forecourt's span along it. */
 const GARDEN: [[number, number], [number, number]] = [[-679.2, 54.1], [-659.4, -16.9]];
@@ -52,7 +59,8 @@ export function withShamilProps(props: PropsData): PropsData {
   // The pits line up with the street: its heading about +Y, in 10 degree steps.
   const turn = Math.round((((-Math.atan2(d[1], d[0]) * 180) / Math.PI + 360) % 90) / 10) % 9;
   STREET_TREES.forEach(([u, o], i) => {
-    add(a[0] + d[0] * u + south[0] * o, a[1] + d[1] * u + south[1] * o, 'acacia', 78 + ((i * 7) % 15), 'pit', turn);
+    // The north side's sidewalk is narrow: smaller trees there, their crowns clear of the wall.
+    add(a[0] + d[0] * u + south[0] * o, a[1] + d[1] * u + south[1] * o, 'acacia', o < 0 ? 70 + ((i * 5) % 9) : 78 + ((i * 7) % 15), 'pit', turn);
   });
 
   // Small conifers behind the garden wall, a row along it and a few by the building.
@@ -72,5 +80,11 @@ export function withShamilProps(props: PropsData): PropsData {
     add(g0[0] + gd[0] * u + into[0] * o, g0[1] + gd[1] * u + into[1] * o, conifer, conifer === 'pine' ? 17 + (k % 2) * 3 : 21 + (k % 3) * 2, 'ground', 0);
     k++;
   }
-  return { ...props, trees, treeBeds: beds };
+  const lamps = [...props.lamps];
+  for (let i = 0; i < lamps.length; i += 4) {
+    const x = lamps[i] / P;
+    const z = lamps[i + 1] / P;
+    if (LANTERNS.some(([lx, lz]) => Math.hypot(x - lx, z - lz) < 1)) lamps[i + 2] = 0;
+  }
+  return { ...props, trees, treeBeds: beds, lamps };
 }

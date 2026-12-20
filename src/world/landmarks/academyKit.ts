@@ -47,13 +47,40 @@ export class Wall {
   }
 }
 
-/** A window or door opening: u0..u1 along the wall, y0..y1 up; a pointed head of `rise` above y1 if set. */
+/**
+ * A window or door opening: u0..u1 along the wall, y0..y1 up; a pointed head of
+ * `rise` above y1 if set (round when the rise is half the width), or a
+ * segmental one (a flat arc) with `segment`.
+ */
 export interface Opening {
   u0: number;
   u1: number;
   y0: number;
   y1: number;
   rise?: number;
+  segment?: boolean;
+}
+
+/** Points along a segmental arch (an arc of one circle) from (-width/2, 0) over (0, rise) to (width/2, 0). */
+export function segmentalArch(width: number, rise: number, steps: number): V2[] {
+  const h = width / 2;
+  const r = (h * h + rise * rise) / (2 * rise);
+  const cy = rise - r;
+  const half = Math.asin(Math.min(h / r, 1));
+  const out: V2[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = Math.PI / 2 + half - (2 * half * i) / steps;
+    out.push([r * Math.cos(a), cy + r * Math.sin(a)]);
+  }
+  out[0] = [-h, 0];
+  out[steps] = [h, 0];
+  return out;
+}
+
+/** The head of an arched opening, from its left springing point to its right. */
+export function headArc(op: Opening, steps = 12): V2[] {
+  const w = op.u1 - op.u0;
+  return op.segment ? segmentalArch(w, op.rise!, Math.max(4, Math.round(steps / 2))) : pointedArch(w, op.rise!, steps);
 }
 
 const UP: V3 = [0, 1, 0];
@@ -64,7 +91,7 @@ const neg = (v: V3): V3 => [-v[0], -v[1], -v[2]];
 function outline(op: Opening): Vector2[] {
   const pts = [new Vector2(op.u0, op.y0), new Vector2(op.u1, op.y0), new Vector2(op.u1, op.y1)];
   if (op.rise) {
-    const arc = pointedArch(op.u1 - op.u0, op.rise, 12);
+    const arc = headArc(op);
     const mid = (op.u0 + op.u1) / 2;
     for (let i = arc.length - 2; i >= 1; i--) pts.push(new Vector2(mid + arc[i][0], op.y1 + arc[i][1]));
   }
@@ -113,7 +140,7 @@ export function reveal(mb: MeshBuilder, w: Wall, op: Opening, depth: number, tag
     mb.face([q(op.u0, op.y1, 0), q(op.u1, op.y1, 0), q(op.u1, op.y1, -depth), q(op.u0, op.y1, -depth)], DOWN, [[op.u0, 0], [op.u1, 0], [op.u1, depth], [op.u0, depth]]);
     return;
   }
-  const arc = pointedArch(op.u1 - op.u0, op.rise, 12);
+  const arc = headArc(op);
   const mid = (op.u0 + op.u1) / 2;
   for (let i = 0; i + 1 < arc.length; i++) {
     const [ua, ya] = arc[i];
@@ -129,9 +156,12 @@ export function reveal(mb: MeshBuilder, w: Wall, op: Opening, depth: number, tag
 
 let windowId = 1;
 
+/** Added to a window's id for dark brown frames (doors: dark brown leaves) instead of white; the shader reads the half. */
+export const BROWN_FRAMES = 0.5;
+
 /** The glass of an opening, `depth` back from the face: a window (framed in the shader), with the arched head as a fanlight. */
-export function glass(mb: MeshBuilder, w: Wall, op: Opening, depth: number, kind: number = AK.glass, grille = false): void {
-  const id = grille ? -windowId++ : windowId++;
+export function glass(mb: MeshBuilder, w: Wall, op: Opening, depth: number, kind: number = AK.glass, grille = false, brown = false): void {
+  const id = grille ? -windowId++ : windowId++ + (brown ? BROWN_FRAMES : 0);
   const W = op.u1 - op.u0;
   const H = op.y1 - op.y0;
   const floodlit = mb.floodlit;
@@ -140,7 +170,7 @@ export function glass(mb: MeshBuilder, w: Wall, op: Opening, depth: number, kind
   const n = w.n3;
   mb.face([w.p3(op.u0, op.y0, -depth), w.p3(op.u1, op.y0, -depth), w.p3(op.u1, op.y1, -depth), w.p3(op.u0, op.y1, -depth)], n, [[0, 0], [W, 0], [W, H], [0, H]]);
   if (op.rise) {
-    const arc = pointedArch(W, op.rise, 12);
+    const arc = headArc(op);
     mb.tag = [AK.fanlight, id, W, op.rise];
     const mid = (op.u0 + op.u1) / 2;
     const pts: V2[] = arc.map(([u, y]) => [mid + u, op.y1 + y]);

@@ -1,4 +1,5 @@
 import { AREA_KINDS, type CityData } from '../../data/cityData';
+import { QUALITY } from '../../render/quality';
 
 /**
  * Tarqovu: the pedestrian stretch of Nizami Street (Torgovaya), Baku's main
@@ -11,7 +12,7 @@ import { AREA_KINDS, type CityData } from '../../data/cityData';
  */
 
 /** Center lines of the three runs (world x, z), west to east. */
-const RUNS: readonly (readonly [number, number])[][] = [
+export const RUNS: readonly (readonly [number, number])[][] = [
   // From the square at Rəsul Rza Street to Səməd Vurğun Street: OSM's way is straight within half a meter.
   [
     [53, -686.1],
@@ -59,6 +60,9 @@ export interface Station {
   /** Whether a facade was actually found on each side (rather than bridged over a gap). */
   wallLeft: boolean;
   wallRight: boolean;
+  /** Height of the building found on each side, meters (0 for none, or a lawn). */
+  topLeft: number;
+  topRight: number;
 }
 
 export interface Run {
@@ -90,11 +94,11 @@ function inRing(ring: ArrayLike<number>, x: number, z: number): boolean {
 
 /** Outlines that stop the paving: buildings coming down to the ground, and lawns. */
 class Walls {
-  private readonly rings: { ring: Float64Array; x0: number; z0: number; x1: number; z1: number }[] = [];
+  private readonly rings: { ring: Float64Array; x0: number; z0: number; x1: number; z1: number; height: number }[] = [];
 
   constructor(data: CityData, x0: number, z0: number, x1: number, z1: number) {
     const s = 1 / data.precision;
-    const add = (stored: readonly number[]) => {
+    const add = (stored: readonly number[], height: number) => {
       const ring = Float64Array.from(stored, (v) => v * s);
       let [a, b, c, d] = [Infinity, Infinity, -Infinity, -Infinity];
       for (let i = 0; i < ring.length; i += 2) {
@@ -104,22 +108,26 @@ class Walls {
         d = Math.max(d, ring[i + 1]);
       }
       if (c < x0 || a > x1 || d < z0 || b > z1) return;
-      this.rings.push({ ring, x0: a, z0: b, x1: c, z1: d });
+      this.rings.push({ ring, x0: a, z0: b, x1: c, z1: d, height });
     };
-    for (const b of data.buildings) if (b[2] * s <= 2.5) add(b[4][0]);
-    for (const [kind, polygon] of data.areas) if (AREA_KINDS[kind] === 'green') add(polygon[0]);
+    for (const b of data.buildings) if (b[2] * s <= 2.5) add(b[4][0], b[1] / 10); // heights in decimeters
+    for (const [kind, polygon] of data.areas) if (AREA_KINDS[kind] === 'green') add(polygon[0], 0);
   }
 
-  at(x: number, z: number): boolean {
-    for (const r of this.rings) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1 && inRing(r.ring, x, z)) return true;
-    return false;
+  /** The height of the building at (x, z) (0 for a lawn), or -1 for open ground. */
+  at(x: number, z: number): number {
+    for (const r of this.rings) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1 && inRing(r.ring, x, z)) return r.height;
+    return -1;
   }
 }
 
-/** Distance to the first wall along (x, z) + t (ux, uz), or NaN if none within REACH. */
-function march(walls: Walls, x: number, z: number, ux: number, uz: number): number {
-  for (let t = 0.5; t <= REACH; t += 0.25) if (walls.at(x + ux * t, z + uz * t)) return t;
-  return NaN;
+/** Distance to the first wall along (x, z) + t (ux, uz), or NaN if none within REACH; and the wall's height. */
+function march(walls: Walls, x: number, z: number, ux: number, uz: number): [number, number] {
+  for (let t = 0.5; t <= REACH; t += 0.25) {
+    const h = walls.at(x + ux * t, z + uz * t);
+    if (h >= 0) return [t, h];
+  }
+  return [NaN, 0];
 }
 
 /** Fills NaNs by straight lines between the measured values (the facade line carries on across a side street). */
@@ -169,7 +177,7 @@ export function buildTarqovu(data: CityData): TarqovuLayout {
       for (let k = i === 0 ? 0 : 1; k <= n; k++) {
         if (k === n && !last) continue; // the next segment starts here
         const t = k / n;
-        stations.push({ s: s0 + along + len * t, x: ax + (bx - ax) * t, z: az + (bz - az) * t, dx, dz, nx: dz, nz: -dx, left: 0, right: 0, wallLeft: false, wallRight: false });
+        stations.push({ s: s0 + along + len * t, x: ax + (bx - ax) * t, z: az + (bz - az) * t, dx, dz, nx: dz, nz: -dx, left: 0, right: 0, wallLeft: false, wallRight: false, topLeft: 0, topRight: 0 });
       }
       along += len;
     }
@@ -185,11 +193,15 @@ export function buildTarqovu(data: CityData): TarqovuLayout {
       [st.dx, st.dz] = [mx / l, mz / l];
       [st.nx, st.nz] = [st.dz, -st.dx];
     }
-    const left = stations.map((st) => march(walls, st.x, st.z, st.nx, st.nz));
-    const right = stations.map((st) => march(walls, st.x, st.z, -st.nx, -st.nz));
+    const hitLeft = stations.map((st) => march(walls, st.x, st.z, st.nx, st.nz));
+    const hitRight = stations.map((st) => march(walls, st.x, st.z, -st.nx, -st.nz));
+    const left = hitLeft.map((h) => h[0]);
+    const right = hitRight.map((h) => h[0]);
     stations.forEach((st, i) => {
       st.wallLeft = !Number.isNaN(left[i]);
       st.wallRight = !Number.isNaN(right[i]);
+      st.topLeft = hitLeft[i][1];
+      st.topRight = hitRight[i][1];
     });
     bridge(left);
     bridge(right);
@@ -238,3 +250,17 @@ export function buildTarqovu(data: CityData): TarqovuLayout {
 export function tarqovu(): TarqovuLayout | null {
   return layout;
 }
+
+/**
+ * Does the street's own furniture (tarqovu/furniture.ts) stand here, so the generic lamps and
+ * benches should stay off? Computers only: phones keep the generic ones.
+ */
+export function tarqovuFurnished(x: number, z: number): boolean {
+  if (QUALITY.low || layout === null || x < 40 || x > 790 || z < -970 || z > -660) return false;
+  // The square round the fountain at the west end keeps its own lamps and benches.
+  const on = layout.locate(x, z);
+  return on !== null && on.station.s >= FURNISHED_FROM - 6;
+}
+
+/** Meters along the street where its furniture starts, clear of the square at the west end. */
+export const FURNISHED_FROM = 40;

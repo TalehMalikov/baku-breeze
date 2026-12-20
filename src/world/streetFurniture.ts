@@ -25,6 +25,7 @@ import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { promenadeFurniture, promenadeGround, type PromenadeKind } from './boulevard';
 import { FLOWERS, grandLamp, GRAND_GLOBE_HEIGHT, hedge, modernBench, planter, ringBin, thuja, TULIP_HEAD_HEIGHT, tulipLamp } from './boulevardProps';
 import { at, GALVANIZED, GLASS, globe, IRON, merge, part, tilted, WOOD } from './propKit';
+import { tarqovuFurnished } from './tarqovu/layout';
 import type { Terrain } from './terrain';
 
 const CHUNK = 250;
@@ -409,18 +410,19 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     found.push(item);
   };
   // The Boulevard's promenade has its own lamps and benches, so the generic ones are left off it.
+  // So has Tarqovu (Nizami Street), down its middle (tarqovu/furniture.ts).
   const L = props.lamps;
   for (let i = 0; i < L.length; i += 4) {
     const x = L[i] * s;
     const z = L[i + 1] * s;
-    if (promenadeGround.contains(x, z)) continue;
+    if (promenadeGround.contains(x, z) || tarqovuFurnished(x, z)) continue;
     bucket(x, z).lamps[L[i + 2]].push({ x, z, heading: L[i + 3], kind: L[i + 2] });
   }
   const B = props.benches;
   for (let i = 0; i < B.length; i += 3) {
     const x = B[i] * s;
     const z = B[i + 1] * s;
-    if (promenadeGround.contains(x, z)) continue;
+    if (promenadeGround.contains(x, z) || tarqovuFurnished(x, z)) continue;
     addOther('bench', { x, z, heading: B[i + 2], kind: 0 });
   }
   for (const item of promenadeFurniture()) {

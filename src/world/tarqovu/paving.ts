@@ -88,7 +88,7 @@ export const TARQOVU_PAVING_GLSL = /* glsl */ `
 	float joint = max( 1.0 - smoothstep( 0.05, 0.05 + jw * 1.5, jc ), 1.0 - smoothstep( 0.05, 0.05 + jaw * 1.5, ja ) );
 	joint = mix( joint, 0.18, jfar );
 	// Dark granite, gray with a slight blue, each sett its own shade; some lighter, a few warmer.
-	vec3 sett = vec3( 0.086, 0.089, 0.096 ) * mix( 0.72 + 0.56 * sid, 1.0, jfar );
+	vec3 sett = vec3( 0.155, 0.158, 0.166 ) * mix( 0.72 + 0.56 * sid, 1.0, jfar );
 	sett = mix( sett, sett * vec3( 1.12, 1.0, 0.9 ), step( 0.86, fract( sid * 7.3 ) ) * ( 1.0 - jfar ) );
 	sett *= 0.92 + 0.12 * gFine + 0.06 * gMid;
 	vec3 tgc = mix( sett, sett * 0.45, joint * 0.8 );
@@ -100,7 +100,7 @@ export const TARQOVU_PAVING_GLSL = /* glsl */ `
 	float tpiece = gHash( vec2( floor( tang ) + tc.x * 5.3, tc.y ) );
 	float tpj = min( fract( tang ), 1.0 - fract( tang ) );
 	float tpjoint = ( 1.0 - smoothstep( 0.01, 0.01 + fwidth( tang ) * 1.5, tpj ) ) * ( 1.0 - smoothstep( 0.02, 0.06, tpx ) );
-	vec3 lime = vec3( 0.5, 0.485, 0.45 ) * ( 0.9 + 0.14 * tpiece * ( 1.0 - jfar ) ) * ( 0.94 + 0.08 * gFine );
+	vec3 lime = vec3( 0.6, 0.585, 0.545 ) * ( 0.9 + 0.14 * tpiece * ( 1.0 - jfar ) ) * ( 0.94 + 0.08 * gFine );
 	lime = mix( lime, lime * 0.6, tpjoint );
 	gc = mix( tgc, lime, tband );
 	// Polished by feet: the stone shines a little where the light skims it.

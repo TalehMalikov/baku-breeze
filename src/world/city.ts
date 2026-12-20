@@ -15,6 +15,7 @@ import { createPiers } from './piers';
 import type { DrapeBuilder } from './drape';
 import { createRoads } from './roads';
 import { createSurfaces } from './surfaces';
+import { createTarqovu } from './tarqovu';
 import { buildTarqovu } from './tarqovu/layout';
 import { paveTarqovu } from './tarqovu/paving';
 import type { Terrain } from './terrain';
@@ -55,6 +56,8 @@ export function createCity(
   );
   const piers = createPiers(data, terrain);
   if (piers) group.add(piers);
+  const tarqovu = createTarqovu(terrain);
+  if (tarqovu) group.add(tarqovu);
   if (built) group.add(built.group);
   const sea = data.areas
     .filter(([kind]) => AREA_KINDS[kind] === 'sea')

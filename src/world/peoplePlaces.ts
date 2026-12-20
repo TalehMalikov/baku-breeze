@@ -7,6 +7,8 @@ import type { CollisionWorld } from './collision';
 import type { JunctionLayout } from './junctions';
 import { buildNetwork, sampleLane, type Lane } from './network';
 import { POSE } from './peopleBody';
+import { tarqovuBenches } from './tarqovu/furniture';
+import { tarqovu, tarqovuFurnished } from './tarqovu/layout';
 import type { Terrain } from './terrain';
 
 /**
@@ -35,7 +37,11 @@ const MAPPED_WALKS = new Set(['footway', 'pedestrian', 'path', 'cycleway']);
  */
 const HOTSPOTS: [number, number, number, number, number][] = [
   [-45, -520, 140, 8, 7], // Fountain Square
-  [110, -700, 230, 5, 4], // Nizami (Torgovaya) Street
+  // Nizami (Torgovaya) Street, Baku's shopping street, crowded all the way along and late into the evening.
+  [130, -712, 130, 7, 6.5],
+  [290, -768, 130, 7, 6.5],
+  [470, -828, 110, 4.5, 4],
+  [665, -912, 120, 4.5, 4],
   [30, 15, 95, 12, 8], // the square by the Maiden Tower
   [-170, -90, 260, 2, 2.2], // the Old City's lanes
   [-77, -300, 55, 4, 2.5], // the Double Gates
@@ -310,6 +316,8 @@ export interface Walkways {
   spread: Float32Array;
   /** Living streets: walk along the right-hand edge, clear of the cars. */
   keepRight: Uint8Array;
+  /** Half the width of furniture down a lane's middle (Tarqovu's benches), which walkers keep either side of; 0 for none. */
+  median: Float32Array;
 }
 
 /** A small deterministic random number generator (mulberry32). */
@@ -617,6 +625,8 @@ function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number,
   const night = new Float32Array(count);
   const spread = new Float32Array(count);
   const keepRight = new Uint8Array(count);
+  const median = new Float32Array(count);
+  const street = tarqovu();
   for (let i = 0; i < count; i++) {
     const lane = lanes[i];
     const b = busyness(lane.mx, lane.mz);
@@ -626,6 +636,13 @@ function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number,
       w = blocked[i] ? 0 : PATHS[cls] * (1 - (1 - OVER_WATER) * wetShare[i]);
       spread[i] = cls === 'pedestrian' ? lane.half * 0.75 : Math.min(lane.half * 0.7, 1.2);
       keepRight[i] = cls === 'living_street' ? 1 : 0;
+      // Tarqovu: people walk the whole width, facade to facade (narrowed below where walls come close),
+      // either side of the benches and lamps down its middle.
+      const on = cls === 'pedestrian' ? street?.locate(lane.mx, lane.mz) : null;
+      if (on) {
+        spread[i] = Math.max(Math.min(on.station.left, on.station.right) - 1.2, spread[i]);
+        if (tarqovuFurnished(lane.mx, lane.mz)) median[i] = 1.1;
+      }
     } else if (i < synthetic) {
       w = weights[i - first];
       spread[i] = spreads[i - first];
@@ -641,7 +658,7 @@ function buildWalkways(data: CityData, obstacles: Obstacles, onLand: (x: number,
     if (rev >= 0 && rev < i) spread[i] = spread[rev];
     else spread[i] = fitSpread(lanes[i], spread[i], obstacles);
   }
-  return { lanes, day, night, spread, keepRight };
+  return { lanes, day, night, spread, keepRight, median };
 }
 
 /** Half a person's width, kept clear of walls past the edge of a lane. */
@@ -748,10 +765,12 @@ function buildSpots(terrain: Terrain, walkways: Walkways, obstacles: Obstacles, 
     const B = props.benches;
     for (let i = 0; i < B.length; i += 3) {
       const [x, z] = [B[i] * ps, B[i + 1] * ps];
-      if (promenadeGround.contains(x, z)) continue; // the promenade's own benches are added below
+      // The promenade's own benches are added below, and Tarqovu's.
+      if (promenadeGround.contains(x, z) || tarqovuFurnished(x, z)) continue;
       bench(x, z, terrain.heightAt(x, z), B[i + 2], 'classic');
     }
   }
+  for (const b of tarqovuBenches()) bench(b.x, b.z, terrain.heightAt(b.x, b.z), b.heading, 'classic');
   for (const item of promenadeFurniture()) {
     const y = item.y ?? terrain.heightAt(item.x, item.z);
     if (item.kind === 'bench' || item.kind === 'benchModern') {

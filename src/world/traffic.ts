@@ -71,6 +71,7 @@ const ASK = 40;
 // Changing lanes of its own accord (into a lane that moves better), no closer than this to the junction.
 const CHANGE_END = 45;
 const CHANGE_GAIN = 0.5; // m/s² the car must gain by it
+const LAT_CREEP = 0.4; // m/s along the road a lane change makes headway at, however slow the car
 
 /** A stop line at traffic lights: meters along the lane, and which light (crossroads.ts) it obeys. */
 export interface SignalStop {
@@ -897,9 +898,13 @@ export class Traffic {
         // car is moving out of, less and less as it gets across; one whose own lane ends just
         // ahead and asks to be let into this one, if it's clear ahead (zipping); and near the
         // junction, one in another lane headed for the same spot past it (the lanes narrow, or it forks there).
+        // A car whose lane ends slots in behind the one ahead in the lane it asks into, so the
+        // two lanes zip together at the same speed instead of waiting for a gap.
         if (car.fromSub >= 0 && o.sub === car.fromSub) g += 5 * (1 - Math.min(Math.abs(car.lat) / width, 1));
         else if (o.ask === car.sub && o.fromSub < 0) {
           if (g < 0.3 || g > ASK) continue;
+        } else if (car.ask >= 0 && (o.sub === car.ask || o.fromSub === car.ask)) {
+          if (g < 0 || g > ASK) continue;
         } else if (!this.sameSpot(car, o)) continue;
       }
       if (g < gap) {
@@ -1293,7 +1298,8 @@ export class Traffic {
       if (car.unstick > 0) car.unstick -= dt;
       // Moving over: steer across along an S-curve, as far along the road as it takes.
       if (car.lat !== 0) {
-        car.latGo += car.v * dt;
+        // (Creeping across at a crawl too, so a car can't be caught astride two lanes for good.)
+        car.latGo += Math.max(car.v, LAT_CREEP) * dt;
         const u = car.latGo / car.latLen;
         car.lat = u >= 1 ? 0 : car.latFrom * (1 - u * u * (3 - 2 * u));
         if (Math.abs(car.lat) < 1.2) car.fromSub = -1;
@@ -1376,7 +1382,8 @@ export class Traffic {
       car.z += (this.sample.z - car.z) * smooth;
       const mx = car.x - px;
       const mz = car.z - pz;
-      if (mx * mx + mz * mz > 1e-6) {
+      // (Not turned by creeping across at a standstill.)
+      if (mx * mx + mz * mz > 1e-6 && car.v > 0.3) {
         let d = Math.atan2(-mx, -mz) - car.heading;
         d = Math.atan2(Math.sin(d), Math.cos(d));
         car.heading += d * turn;

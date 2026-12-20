@@ -36,9 +36,8 @@ import type { Terrain } from './terrain';
  *   shade of their own, with faint joints between.
  * - The avenue, one way east here: nine lanes with long white dashes, short
  *   dashes beside the curb lane, a yellow line along the Boulevard's curb and
- *   a solid white line where the square begins. Our traffic keeps OSM's four
- *   lanes, which fall in the middle four of the nine (a wider road for it
- *   narrows again past the square, where the cars jam).
+ *   a solid white line where the square begins. Our traffic drives the same
+ *   nine lanes (azadliqTraffic.ts), narrowing to OSM's four past the square.
  * - Along the forecourt a lane marked off by a solid and a dashed line.
  * - The forecourt: gray granite slabs in courses, a darker curb course, and a
  *   row of long octagonal cartouches inlaid in dark red granite, centered on

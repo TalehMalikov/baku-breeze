@@ -38,7 +38,8 @@ const WING = 13;
 export const BULBUL10: V2[] = [M, C, U, add(U, dB, 14), add(C, dB, 14, dU, WING), add(M, dU, WING)];
 /** Bülbül 8: S -> M along the street, back to the hotel's wall. */
 export const BULBUL8: V2[] = [S, M, add(M, dU, WING), add(S, dU, WING)];
-export const BULBUL10_FRONTS: V2[][] = [[M, C, U], [S, M]];
+export const BULBUL10_FRONTS: V2[][] = [[M, C, U]];
+export const BULBUL8_FRONTS: V2[][] = [[S, M]];
 
 /** Bays as facade.ts lays them out along a wall. */
 function bayList(len: number, spec: FrontSpec): { u0: number; u1: number }[] {
@@ -111,7 +112,10 @@ export function buildBulbul10(b: Builders, terrain: Terrain): void {
   const uc = (bB[k].u0 + bB[k + 1].u1) / 2;
   dome(b.stone, wB.at(uc, -3.2), wB.dir, 2.7, roof - 0.1);
 
-  // Bülbül 8: two tall storeys of brown-grey limestone.
+}
+
+/** Bülbül 8: two tall storeys of brown-grey limestone. */
+export function buildBulbul8(b: Builders, terrain: Terrain): void {
   const P = PAL.brownStone;
   const pav = (bay: number, bays: number) => bay === 0 || bay === bays - 1;
   const spec8: FrontSpec = {

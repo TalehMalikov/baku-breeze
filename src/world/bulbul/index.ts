@@ -5,13 +5,13 @@ import { footprintFromPolygon } from '../collision';
 import { hideDabBuildings } from '../driveAtBaku';
 import { MeshBuilder, type V2 } from '../landmarks/meshBuilder';
 import { nearOnly } from '../landmarks/nearOnly';
-import { clearFurniture } from '../streetFurniture';
 import type { Terrain } from '../terrain';
+import { clearFurniture } from '../streetFurniture';
 import { clearTrees } from '../trees';
 import { insideRing } from './building';
 import type { Builders } from './kit';
 import { bulbulMaterials } from './material';
-import { BULBUL8, BULBUL10, BULBUL10_FRONTS, buildBulbul10 } from './bulbul10';
+import { BULBUL8, BULBUL8_FRONTS, BULBUL10, BULBUL10_FRONTS, buildBulbul8, buildBulbul10 } from './bulbul10';
 import { BULBUL11, BULBUL11_FRONTS, BULBUL11_ID, buildBulbul11 } from './bulbul11';
 import { buildHotel, HOTEL, HOTEL_FRONTS, HOTEL_ID } from './hotel';
 import { buildSahilIncisi, SAHIL_FRONTS, SAHIL_ID, SAHIL_RINGS } from './sahilIncisi';
@@ -21,13 +21,57 @@ import { buildWhiteTower, WHITE_TOWER, WHITE_TOWER_FRONTS, WHITE_TOWER_ID } from
 
 /**
  * Bülbül Avenue from Nizami Street down past Sahil metro to Zərifə Əliyeva
- * Street: the buildings along it, modeled front by front from photos
- * (bulbul/*.ts), in place of the generic OSM boxes and of DriveAtBaku's
- * buildings there. Desktop only: phones keep the plain outlines.
+ * Street: its pavements (street.ts), and the buildings along it that
+ * DriveAtBaku's map lacks or has wrong, modeled front by front from photos
+ * (bulbul/*.ts). Where his textured building is the right one in the right
+ * shape, it stays (see KEEP_DAB). Desktop only: phones keep the plain outlines.
  */
 
+interface Entry {
+  /** OSM building drawn here instead, if any. */
+  id?: number;
+  rings: V2[][];
+  fronts: V2[][];
+  build: (b: Builders, terrain: Terrain) => void;
+}
+
+const ENTRIES: Record<string, Entry> = {
+  // DriveAtBaku paves over the block over the metro.
+  sahil: { id: SAHIL_ID, rings: SAHIL_RINGS, fronts: SAHIL_FRONTS, build: buildSahilIncisi },
+  // His is cream; the photos show white stone with a dark glass corner and the red-ringed arch.
+  whiteTower: { id: WHITE_TOWER_ID, rings: [WHITE_TOWER], fronts: WHITE_TOWER_FRONTS, build: buildWhiteTower },
+  // His map leaves its plot empty.
+  bulbul11: { id: BULBUL11_ID, rings: [BULBUL11], fronts: BULBUL11_FRONTS, build: buildBulbul11 },
+  // His is a plain block; the photos show the attic gables and the zinc dome on the corner.
+  bulbul10: { rings: [BULBUL10], fronts: BULBUL10_FRONTS, build: buildBulbul10 },
+  seamen: { id: SEAMEN_ID, rings: [SEAMEN], fronts: SEAMEN_FRONTS, build: buildSeamen },
+  bulbul8: { rings: [BULBUL8], fronts: BULBUL8_FRONTS, build: buildBulbul8 },
+  hotel: { id: HOTEL_ID, rings: [HOTEL], fronts: HOTEL_FRONTS, build: buildHotel },
+};
+
+/**
+ * Buildings left to DriveAtBaku's map, his textured models reading closer to
+ * the photos from the street than ours: the House of Seamen and Bülbül 8 (the
+ * right buildings in the right shape) and the hotel (no photo to model it from).
+ */
+const KEEP_DAB = new Set(['seamen', 'bulbul8', 'hotel']);
+
+/** In development, `?bb=-sahil,+seamen` turns ours off or on building by building, to compare. */
+function wanted(): string[] {
+  const keys = Object.keys(ENTRIES).filter((k) => !KEEP_DAB.has(k));
+  const arg = import.meta.env.DEV && typeof location !== 'undefined' ? new URLSearchParams(location.search).get('bb') : null;
+  if (!arg) return keys;
+  const set = new Set(keys);
+  for (const t of arg.split(',')) {
+    if (t.startsWith('-')) set.delete(t.slice(1));
+    else if (t.startsWith('+') && t.slice(1) in ENTRIES) set.add(t.slice(1));
+  }
+  return [...set];
+}
+const OURS = QUALITY.low ? [] : wanted();
+
 /** OSM buildings drawn here instead (the city skips them on desktop). */
-export const BULBUL_REPLACED: number[] = QUALITY.low ? [] : [SAHIL_ID, WHITE_TOWER_ID, SEAMEN_ID, BULBUL11_ID, HOTEL_ID];
+export const BULBUL_REPLACED: number[] = OURS.map((k) => ENTRIES[k].id).filter((id): id is number => id !== undefined);
 
 /** Whether (x, z) is within d of the run of points. */
 function nearRun(x: number, z: number, run: V2[], d: number): boolean {
@@ -52,22 +96,20 @@ export function createBulbul(terrain: Terrain): { group: Group; footprints: Foot
   const b: Builders = { stone: new MeshBuilder(), iron: new MeshBuilder() };
   b.iron.floodlit = false;
 
-  const rings: V2[][] = [...SAHIL_RINGS, WHITE_TOWER, SEAMEN, BULBUL11, HOTEL, BULBUL10, BULBUL8];
-  buildSahilIncisi(b, terrain);
-  buildWhiteTower(b, terrain);
-  buildSeamen(b, terrain);
-  buildBulbul11(b, terrain);
-  buildHotel(b, terrain);
-  buildBulbul10(b, terrain);
+  const ours = OURS.map((k) => ENTRIES[k]);
+  for (const e of ours) e.build(b, terrain);
+  const rings = ours.flatMap((e) => e.rings);
+  const fronts = ours.flatMap((e) => e.fronts);
 
-  // Nothing of the city's stands inside the walls, and DriveAtBaku's buildings there give way
+  // Nothing of the city's stands inside our walls, and DriveAtBaku's buildings there give way
   // (theirs stand a meter or two out from OSM's outlines: up to 3.5 m out of the fronts).
   const inside = (x: number, z: number) => rings.some((r) => insideRing(x, z, r));
   clearTrees(inside);
   clearFurniture(inside);
-  const fronts = [...SAHIL_FRONTS, ...WHITE_TOWER_FRONTS, ...SEAMEN_FRONTS, ...BULBUL11_FRONTS, ...HOTEL_FRONTS, ...BULBUL10_FRONTS];
   hideDabBuildings((x, z) => inside(x, z) || fronts.some((f) => nearRun(x, z, f, 3.5)));
-  furnishBulbul(b, terrain, fronts, inside);
+  // The street trees keep clear of every front along the avenue, ours or his.
+  const allRings = Object.values(ENTRIES).flatMap((e) => e.rings);
+  furnishBulbul(b, terrain, Object.values(ENTRIES).flatMap((e) => e.fronts), (x, z) => allRings.some((r) => insideRing(x, z, r)));
   for (const r of rings) footprints.push(footprintFromPolygon([r.flat()], 1));
 
   const stone = new Mesh(b.stone.build(), facade);

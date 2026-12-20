@@ -1,8 +1,5 @@
-import type { MeshStandardMaterial } from 'three';
-import { addLampLight } from '../../render/lampLight';
+import type { Material } from 'three';
 import { patchMaterial } from '../../render/patches';
-import { addGroundDetail } from '../groundDetail';
-import { surfaceMaterial } from '../surfaces';
 
 /**
  * Fountain Square's paving, after photos: blue-gray granite setts laid in fans,
@@ -107,13 +104,9 @@ if ( gKind < 0.5 && vSurface.w > 99.5 ) {
 	gRough = fsRough;
 }`;
 
-/** The draped paving's material: the ground's own shading (lawns in the beds) plus the square's patterns. */
-export function pavingMaterial(): MeshStandardMaterial {
-  const material = surfaceMaterial();
-  addGroundDetail(material);
-  addLampLight(material);
+/** Adds the square's patterns to a ground material (after addGroundDetail, whose variables it uses). */
+export function addFountainPaving(material: Material): void {
   patchMaterial(material, 'fountain-square-paving', (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${GLSL}`);
   });
-  return material;
 }

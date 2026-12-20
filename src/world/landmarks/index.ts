@@ -9,6 +9,7 @@ import { createDenizMall } from './denizMall';
 import { updateFlag } from './flag';
 import { createFlagSquare } from './flagSquare';
 import { createFlameTowers, ledUniforms } from './flameTowers';
+import { createFountainSquare } from './fountainSquare';
 import { createGovernmentHouse } from './governmentHouse';
 import { createHighlandPark, flameUniforms } from './highlandPark';
 import { updateFunicular } from './funicular';
@@ -20,6 +21,7 @@ import { createShirvanshahsPalace } from './shirvanshahs';
 import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
 import { createVictoryPark } from './victoryPark';
+import { waterUniforms } from './waterFx';
 
 /**
  * Hand-built landmarks, modeled in code from their OSM footprints and
@@ -60,6 +62,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createGovernmentHouse(data.governmentHouse, terrain),
     createMarriott(data.marriott, terrain),
     createMetroPyramid(terrain, limestone),
+    createFountainSquare(terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
     ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),
   ]) {
@@ -84,4 +87,5 @@ export function updateLandmarks(seconds: number): void {
   flameUniforms.flameTime.value = seconds;
   updateFunicular(seconds);
   siteUniforms.siteTime.value = seconds;
+  waterUniforms.waterTime.value = seconds;
 }

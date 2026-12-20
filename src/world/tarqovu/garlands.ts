@@ -64,7 +64,7 @@ const PROFILE: readonly (readonly [number, number])[] = [
   [0.42, -4.38],
   [0.06, -4.48],
 ];
-const RIBS = 14;
+const RIBS = 18;
 const WAIST = 7; // the profile point at the bowl's widest, where the candle arms are
 const NECK = -1.0; // where the swags meet the neck
 
@@ -75,10 +75,14 @@ function chandelier(top: Vector3, scale: number, parts: BufferGeometry[]): void 
     const a = (k / RIBS) * Math.PI * 2;
     parts.push(strand(PROFILE.map(([r, y]) => p(r, a, y)), true, 24));
   }
-  // Rings round the neck and every course of the bowl.
+  // Rings round the neck, and closely down the bowl (a ring between each two points of the outline).
+  const rings: [number, number][] = [];
   for (let i = 1; i < PROFILE.length - 1; i++) {
     if (i < 4 && i % 2 === 0) continue;
-    const [r, y] = PROFILE[i];
+    rings.push([PROFILE[i][0], PROFILE[i][1]]);
+    if (i >= 4 && i < PROFILE.length - 2) rings.push([(PROFILE[i][0] + PROFILE[i + 1][0]) / 2, (PROFILE[i][1] + PROFILE[i + 1][1]) / 2]);
+  }
+  for (const [r, y] of rings) {
     const ring: Vector3[] = [];
     const n = r > 0.6 ? 28 : 12;
     for (let k = 0; k <= n; k++) ring.push(p(r, (k / n) * Math.PI * 2, y));
@@ -186,8 +190,8 @@ if ( cityLights > 0.0 && vStrand >= 0.0 ) {
 	float bw = fwidth( b );
 	float bulb = 1.0 - smoothstep( 0.12, 0.12 + bw * 1.5, abs( fract( b ) - 0.5 ) );
 	bulb = mix( bulb, 0.3, smoothstep( 0.3, 0.8, bw ) );
-	// Warm gold, bright enough to bloom; dimmed a little as the strings widen far off.
-	totalEmissiveRadiance += vec3( 1.0, 0.7, 0.38 ) * ( 0.25 + 3.2 * bulb ) * sqrt( vThin ) * cityLights;
+	// Warm gold, the strings glowing between their bulbs; dimmed a little as they widen far off.
+	totalEmissiveRadiance += vec3( 1.0, 0.6, 0.27 ) * ( 0.5 + 1.9 * bulb ) * sqrt( vThin ) * cityLights;
 }`,
       );
   });

@@ -58,8 +58,10 @@ export const STYLE_SPECS: Record<FacadeStyle, StyleSpec> = {
     occupancy: 0.4, grain: 0.02, recess: 0,
   },
   modern: {
-    bay: 3.0, floor: 3.5, ground: 4.8, top: 1.0, parapet: 0.9,
-    walls: ['#dccdb0', '#cbb594', '#e6dccb', '#bfae94', '#d2c2a6', '#e0d4bd'],
+    // Baku's new-builds: cream, beige and sandy stone or composite panels, some near white,
+    // pinkish or pale grey (storeys of about 3.3 m, a podium of shops, a frieze on top).
+    bay: 3.0, floor: 3.3, ground: 4.8, top: 1.4, parapet: 0.9,
+    walls: ['#dccdb0', '#cbb594', '#e6dccb', '#bfae94', '#d2c2a6', '#e0d4bd', '#e9e4da', '#d8c4a4', '#dbc9bb', '#d6c09c'],
     roofs: ['#b5b1a9', '#a29e96', '#aaa69e', '#94897a'],
     metalRoofs: ['#8a3f33', '#7c3b30', '#94523f', '#5e6366'], // new blocks: red or graphite tile-profile sheet
     occupancy: 0.5, grain: 0.05, recess: 0.1,

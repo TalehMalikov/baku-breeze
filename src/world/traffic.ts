@@ -22,6 +22,7 @@ import { QUALITY } from '../render/quality';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
 import type { Terrain } from './terrain';
 import { createTrafficMaterial } from './trafficMaterial';
+import type { ZebraWalkers } from './zebraWalkers';
 
 /** Cruising speed (m/s) and how many cars a class gets per meter, relative to the others. */
 const CLASSES: Record<string, { speed: number; weight: number }> = {
@@ -275,6 +276,7 @@ export class Traffic {
   private readonly touchCache = new Map<number, boolean>();
   private signalStops: SignalStop[][] = [];
   private signalState: Uint8Array | null = null;
+  private walkers: ZebraWalkers | null = null;
 
   private readonly frustum = new Frustum();
   private readonly sphere = new Sphere();
@@ -387,6 +389,11 @@ export class Traffic {
   setSignals(stopsOn: (lane: Lane) => SignalStop[], state: Uint8Array): void {
     this.signalStops = this.lanes.map(stopsOn);
     this.signalState = state;
+  }
+
+  /** People at and on the crossings (pedestrians.ts): the cars give way to them (zebraWalkers.ts). */
+  yieldTo(walkers: ZebraWalkers): void {
+    this.walkers = walkers;
   }
 
   /**
@@ -899,6 +906,7 @@ export class Traffic {
   update(dt: number, camera: Camera, obstacle: Vector3 | null): void {
     if (dt <= 0) return;
     this.time += dt;
+    this.walkers?.begin();
     const cx = camera.position.x;
     const cz = camera.position.z;
     const altitude = camera.position.y - this.terrain.heightAt(cx, cz);
@@ -1043,6 +1051,15 @@ export class Traffic {
         const reach = car.len / 2 + CAR_LENGTH / 2;
         if (ahead > 0 && ahead < 40 && side < 1.8 && ahead - reach < gap) {
           gap = Math.max(ahead - reach, 0.1);
+          leadSpeed = 0;
+          blocked = true;
+        }
+      }
+      // And to people on a crossing, or at a zebra's kerb about to cross.
+      if (this.walkers?.count) {
+        const g = this.walkers.gapFor(car.x, car.z, car.heading, car.v, car.len);
+        if (g < gap) {
+          gap = Math.max(g, 0.1);
           leadSpeed = 0;
           blocked = true;
         }

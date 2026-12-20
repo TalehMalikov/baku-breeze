@@ -5,6 +5,7 @@ import { addFloodlight, cityLightUniforms, patchMaterial } from '../../render/pa
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
+import { addDrapeCut } from '../drape';
 import type { Terrain } from '../terrain';
 import { createGovernmentFlag } from './governmentFlag';
 import { MeshBuilder, offsetRing, ringArea, toV2, type V2, type V3 } from './meshBuilder';
@@ -34,6 +35,8 @@ const PARAPET = 1.1;
 const FASCIA = 3.2;
 const GLASS_SET = 3; // how far the glass stands back from the fascia's face
 const BOLLARDS = 28; // low lamps round the walkway
+/** The museum's name board in the roof texture (u0, v0, width, height), in its bottom-right corner. */
+const SIGN_UV = [0.865, 0.04, 0.13, 0.022] as const;
 
 function material(color: number, roughness: number, opts: { metalness?: number; flood?: [number, number] } = {}): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color, roughness, metalness: opts.metalness ?? 0 });
@@ -227,6 +230,19 @@ function roofTexture(data: VictoryParkData, f: Frame, half: number, size: number
   g.fill('evenodd');
   g.restore();
   paintEarth(g, size, r);
+  // The museum's name over its doors, in the bottom-right corner (uv SIGN_UV).
+  const sx = size * SIGN_UV[0];
+  const sy = size * (1 - SIGN_UV[1] - SIGN_UV[3]);
+  const [sw, sh] = [size * SIGN_UV[2], size * SIGN_UV[3]];
+  g.fillStyle = '#1d2226';
+  g.fillRect(sx - 2, sy - 2, sw + 4, sh + 4);
+  g.fillStyle = '#f4f2ec';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `600 ${Math.round(sh * 0.5)}px Arial, sans-serif`;
+  g.fillText('ZƏFƏR MUZEYİ', sx + sw / 2, sy + sh * 0.4, sw * 0.94);
+  g.font = `${Math.round(sh * 0.2)}px Arial, sans-serif`;
+  g.fillText('THE VICTORY MUSEUM', sx + sw / 2, sy + sh * 0.8, sw * 0.7);
   const R = data.museum.radius;
   // The lawn, mottled.
   g.fillStyle = '#5b7f37';
@@ -359,6 +375,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     return terrain.heightAt(x, z) - g0;
   };
 
+  const entranceLamps: V2[] = [];
   const white = stoneMaterial();
   const lawnMat = new MeshStandardMaterial({ map: roofTexture(data, f, R + WALK, QUALITY.low ? 512 : 1024), roughness: 0.92, metalness: 0 });
   // The walkway's lamps light the roof after dark (they're in the baked lamp map, see below).
@@ -463,6 +480,50 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     if (ta - ya < 0.9 && tb - yb < 0.9) continue;
     const tm = (t0 + t1) / 2;
     glazing.face([f.at(a[0], a[1], ya), f.at(b[0], b[1], yb), f.at(b[0], b[1], tb), f.at(a[0], a[1], ta)], f.dir(Math.cos(tm), Math.sin(tm)), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  }
+  // The museum's entrance (Wikimedia photo, Nov 2025): a ramp sunk between white walls
+  // along the arch's north side, down to a glass front under the ring with the museum's name.
+  {
+    const [vA, vB] = [12.6, 20.6]; // the ramp's sides, left of the axis
+    const [uStart, uDown] = [-84, -60]; // where it leaves the forecourt, and where it levels out
+    const uEnd = -Math.sqrt(glassR * glassR - ((vA + vB) / 2) ** 2) + 0.4;
+    const gAt = (u: number, v: number) => groundAt(u, v);
+    // As deep as the ground allows (the flat ground beyond the terrain lies at sea level).
+    const deepest = Math.min(3, gAt(uDown, (vA + vB) / 2) + f.base - 0.6);
+    const floorAt = (u: number, v: number) => (u <= uDown ? gAt(u, v) - deepest * Math.min(1, (u - uStart) / (uDown - uStart)) : gAt(uDown, v) - deepest);
+    addDrapeCut([...f.xz(uStart, vA), ...f.xz(uEnd + 0.5, vA), ...f.xz(uEnd + 0.5, vB), ...f.xz(uStart, vB)]);
+    const n = 16;
+    for (let i = 0; i < n; i++) {
+      const [ua, ub] = [uStart + ((uEnd + 0.5 - uStart) * i) / n, uStart + ((uEnd + 0.5 - uStart) * (i + 1)) / n];
+      roof.face(
+        [f.at(ua, vA, floorAt(ua, vA)), f.at(ub, vA, floorAt(ub, vA)), f.at(ub, vB, floorAt(ub, vB)), f.at(ua, vB, floorAt(ua, vB))],
+        [0, 1, 0],
+        [PAVING, PAVING, PAVING, PAVING],
+      );
+      // The walls: from the ramp's floor to a parapet a meter above the forecourt, both faces and a top.
+      band.floodlit = false;
+      for (const [v, inward] of [[vA, 1], [vB, -1]] as [number, number][]) {
+        const top = (u: number) => gAt(u, v) + 1.05;
+        for (const [off, face] of [[0, inward], [-0.35 * inward, -inward]] as [number, number][]) {
+          const vv = v + off;
+          const bottom = (u: number) => (face === inward ? floorAt(u, v) : gAt(u, vv) - 0.3);
+          band.face([f.at(ua, vv, bottom(ua)), f.at(ub, vv, bottom(ub)), f.at(ub, vv, top(ub)), f.at(ua, vv, top(ua))], f.dir(0, face), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+        }
+        band.face([f.at(ua, v, top(ua)), f.at(ub, v, top(ub)), f.at(ub, v - 0.35 * inward, top(ub)), f.at(ua, v - 0.35 * inward, top(ua))], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      }
+    }
+    // The glass front at the ramp's foot, up to the fascia, and the name above the doors.
+    const fy = (v: number) => bottomAt(uEnd - 2.5, v);
+    glazing.face([f.at(uEnd, vA, floorAt(uEnd, vA) - 0.1), f.at(uEnd, vB, floorAt(uEnd, vB) - 0.1), f.at(uEnd, vB, fy(vB) + 0.3), f.at(uEnd, vA, fy(vA) + 0.3)], f.dir(-1, 0), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const yS = floorAt(uEnd, (vA + vB) / 2) + 3.4;
+    const [s0, s1] = [SIGN_UV[0], SIGN_UV[0] + SIGN_UV[2]];
+    roof.face(
+      [f.at(uEnd - 0.08, vB - 1.5, yS), f.at(uEnd - 0.08, vA + 1.5, yS), f.at(uEnd - 0.08, vA + 1.5, yS + 0.9), f.at(uEnd - 0.08, vB - 1.5, yS + 0.9)],
+      f.dir(-1, 0),
+      [[s0, SIGN_UV[1]], [s1, SIGN_UV[1]], [s1, SIGN_UV[1] + SIGN_UV[3]], [s0, SIGN_UV[1] + SIGN_UV[3]]],
+    );
+    // Lamps by the doors, in the baked lamp map with the rest.
+    for (const v of [vA + 1.5, vB - 1.5]) entranceLamps.push(f.xz(uEnd - 3, v));
   }
   const sk = data.skylight;
   const skyBase = terrain.heightAt(sk.center[0], sk.center[1]);
@@ -589,6 +650,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
     baked.push({ x, z, kind: 0, heading: 0 });
   }
   for (const [x, z] of arch.uplights) baked.push({ x, z, kind: 3, heading: 0 });
+  for (const [x, z] of entranceLamps) baked.push({ x, z, kind: 0, heading: 0 });
   addLandmarkLamps(baked);
   const lightMesh = new Mesh(lights.build(), lamps);
   lightMesh.name = 'victory-park-lights';

@@ -15,6 +15,8 @@ import { createPiers } from './piers';
 import type { DrapeBuilder } from './drape';
 import { createRoads } from './roads';
 import { createSurfaces } from './surfaces';
+import { buildTarqovu } from './tarqovu/layout';
+import { paveTarqovu } from './tarqovu/paving';
 import type { Terrain } from './terrain';
 
 /** Builds the city from processed OSM data on the terrain, with the hand-built landmarks if given. */
@@ -38,10 +40,16 @@ export function createCity(
   if (built) footprints.push(...built.footprints);
   // The shore comes first: the Boulevard's promenade decides which footpaths it paves over.
   const land = createLand(terrain, data.land, s, bboxToWorld(data.context), new PromenadeSite(data, footprints, terrain));
+  // Tarqovu (Nizami Street) is measured facade to facade, then paved over its footpath.
+  buildTarqovu(data);
+  const decorate = (builder: DrapeBuilder) => {
+    decorateRoads?.(builder);
+    paveTarqovu(builder);
+  };
   group.add(
     ...land,
     ...createSurfaces(data, terrain),
-    createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround, decorateRoads),
+    createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround, decorate),
     buildings,
     createMosques(data, terrain, skip, landmarks?.oldCity ?? null),
   );

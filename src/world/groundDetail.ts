@@ -3,6 +3,7 @@ import { LANE_WIDTH } from '../data/cityData';
 import { bboxToWorld, CITY_AREAS } from '../data/geo';
 import { patchMaterial } from '../render/patches';
 import { arrowAtlas, JUNCTION_GLSL, JUNCTION_GLSL_TOP, JUNCTIONS_ON } from './junctionPaint';
+import { TARQOVU_KIND, TARQOVU_PAVING_GLSL } from './tarqovu/paving';
 
 /** The city's boxes in world x/z (minX, minZ, maxX, maxZ): paving inside them, soil far outside. */
 const cityRects = {
@@ -161,7 +162,10 @@ float gFine = gNoiseAA( gp * 1.9, gw * 1.9 );
 float gRough = 0.92;
 float gBump = 0.0; // height for the bump below (grass blades)
 vec3 gc;
-if ( gKind == 1.0 || gKind == 6.0 || gKind > 8.5 ) {
+if ( gKind == ${TARQOVU_KIND.toFixed(1)} ) {
+	// Tarqovu (Nizami Street): dark setts and pale limestone fish scales (tarqovu/paving.ts).
+	${TARQOVU_PAVING_GLSL}
+} else if ( gKind == 1.0 || gKind == 6.0 || gKind > 8.5 ) {
 	// Asphalt: fine grain, darker patches, lighter repairs; curbs and markings on main roads.
 	float half_ = vSurface.w;
 	// Worn, sun-bleached asphalt: Baku's streets are a mid gray, not fresh black (photos of its

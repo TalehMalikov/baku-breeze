@@ -1,7 +1,6 @@
-import type { Material } from 'three';
 import { QUALITY } from '../../render/quality';
-import { patchMaterial } from '../../render/patches';
 import type { Footprint } from '../buildings';
+import { dabKeepOut } from '../driveAtBaku';
 import { footprintFromRing } from '../collision';
 import { clearProps } from '../propClearings';
 import type { Terrain } from '../terrain';
@@ -21,9 +20,8 @@ import { MeshBuilder, ringArea, type V2, type V3 } from './meshBuilder';
  * the landing between them. (OSM's third, south-west of the junction, falls
  * in DriveAtBaku's carriageway and is left out.)
  *
- * The district's paving can't be cut, so its ground shader leaves the
- * stairwells out (addUnderpassHoles, called on the district's ground
- * materials). Desktops with the district only; phones draw neither.
+ * The district's paving can't be cut, so it is left undrawn over the
+ * stairwells (dabKeepOut). Desktops with the district only; phones draw neither.
  */
 
 export const UNDERPASS_ON = !QUALITY.low && new URLSearchParams(location.search).get('dab') !== '0';
@@ -79,24 +77,6 @@ function rect(p: Pit): { c: V2; d: V2; hl: number; hw: number } {
   return { c: [p.at[0] + (p.dir[0] * p.len) / 2, p.at[1] + (p.dir[1] * p.len) / 2], d: p.dir, hl: p.len / 2, hw: p.width / 2 };
 }
 
-/** Leaves the stairwells out of a ground material (the district's paving). */
-export function addUnderpassHoles(material: Material): void {
-  if (!UNDERPASS_ON) return;
-  const f = (v: number) => v.toFixed(3);
-  const tests = pits()
-    .map(rect)
-    .map(({ c, d, hl, hw }) => `{ vec2 q = vUpW - vec2( ${f(c[0])}, ${f(c[1])} ); if ( abs( dot( q, vec2( ${f(d[0])}, ${f(d[1])} ) ) ) < ${f(hl)} && abs( dot( q, vec2( ${f(-d[1])}, ${f(d[0])} ) ) ) < ${f(hw)} ) discard; }`)
-    .join('\n\t');
-  patchMaterial(material, 'underpass-holes', (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vUpW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n\tvUpW = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vUpW;')
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>\n\t${tests}`);
-  });
-}
-
 const T = (kind: number, a = 0, b = 0, c = 0): Tag => [kind, a, b, c];
 /** Beige limestone parapets (as on the junction's entrances in photos), slabs of it lining the pits, gray granite steps. */
 const STONE = T(AK.trim, 0, 0.3, 0);
@@ -124,6 +104,8 @@ export function buildUnderpass(main: MeshBuilder, iron: MeshBuilder, terrain: Te
     // To the left looking down the pit (the side MeshBuilder walls face).
     const left: V2 = [p.dir[1], -p.dir[0]];
     const P = (u: number, o: number): V2 => [p.at[0] + p.dir[0] * u + left[0] * o, p.at[1] + p.dir[1] * u + left[1] * o];
+    // The district's paving and paint aren't drawn over the stairwell.
+    dabKeepOut([...P(0, -hw), ...P(p.len, -hw), ...P(p.len, hw), ...P(0, hw)]);
     // Walls in the pit's frame, each facing inward: u along the pit, o across (+ to the left).
     const leftWall = new Wall(P(p.len, hw), P(0, hw));
     const rightWall = new Wall(P(0, -hw), P(p.len, -hw));

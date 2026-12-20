@@ -333,7 +333,7 @@ export function bulbulMaterials(): { facade: MeshStandardMaterial; iron: MeshSta
 			bbGlow = shade * ( 1.0 - frame ) * ( lit * ( 0.17 + 0.07 * curtain ) + 0.006 );
 		} else {
 			// A shop's light, its back wall and goods showing through rather than a white panel.
-			bbGlow = ( vec3( 1.0, 0.75, 0.5 ) * 0.1 + room * vec3( 1.0, 0.85, 0.65 ) * 1.6 ) * ( 1.0 - frame );
+			bbGlow = ( vec3( 1.0, 0.7, 0.42 ) * 0.1 + room * vec3( 1.0, 0.78, 0.55 ) * 1.6 ) * ( 1.0 - frame );
 			// Shops keep their lights on by day too: the dim inside shows through the glass.
 			bbDay = room * vec3( 1.0, 0.88, 0.72 ) * 0.28 * ( 1.0 - frame );
 		}

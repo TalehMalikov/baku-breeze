@@ -9,6 +9,7 @@ import type { Terrain } from '../terrain';
 import { createGovernmentFlag } from './governmentFlag';
 import { MeshBuilder, offsetRing, ringArea, toV2, type V2, type V3 } from './meshBuilder';
 import { ARCH_PASSAGE, createVictoryArch, Frame, lampMaterial } from './victoryArch';
+import { flagMound, memorialGarden } from './victoryGarden';
 import { buildingSite, paintEarth } from './victoryLot';
 
 /**
@@ -553,13 +554,9 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
       stone.face([[ia[0], ha, ia[1]], [ib[0], hb, ib[1]], [ob[0], hb, ob[1]], [oa[0], ha, oa[1]]], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
     }
   }
-  // The flag's plinth at the far end.
-  const flagY = terrain.heightAt(data.flag[0], data.flag[1]);
-  const plinth: V2[] = Array.from({ length: 8 }, (_, k) => [data.flag[0] + Math.cos(((k + 0.5) / 8) * Math.PI * 2) * 1.5, data.flag[1] + Math.sin(((k + 0.5) / 8) * Math.PI * 2) * 1.5]);
-  if (ringArea(plinth) < 0) plinth.reverse();
-  stone.floodlit = false;
-  stone.prism(plinth, flagY - 0.3, flagY + 1.2);
-  stone.cap(plinth, flagY + 1.2, true);
+  // The flag on its mound at the far end, in the memorial garden's rows of stone blocks.
+  const flagFoot = flagMound(data.flag, axis, terrain, stone);
+  if (data.garden) memorialGarden(data.garden, terrain, stone, QUALITY.low);
   const ribbon = monument(f, roofAt(0), chrome, stone);
   // The building site in the empty lot east of the park: its earth on the roof's material, the rest in stone.
   if (data.lot) buildingSite(data.lot, terrain, roof, stone, QUALITY.low);
@@ -605,7 +602,7 @@ export function createVictoryPark(data: VictoryParkData, terrain: Terrain): { gr
 
   // The flag, flying southeast on Baku's north wind.
   const heading: V2 = [0.75, 0.66];
-  const flag = createGovernmentFlag(data.flag, flagY + 1.2, [-heading[0] / 0.92, -heading[1] / 0.92], [0, 0]);
+  const flag = createGovernmentFlag(data.flag, flagFoot, [-heading[0] / 0.92, -heading[1] / 0.92], [0, 0]);
   // Phones skip the slim pole's and cloth's shadows (two draw calls).
   if (QUALITY.low) flag.traverse((o) => (o.castShadow = false));
   group.add(flag);

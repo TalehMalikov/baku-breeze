@@ -103,8 +103,8 @@ export function buildPortBakuMall(b: MeshBuilder, terrain: Terrain): Footprint[]
   // The glass drum with its LED bars, standing out of the front.
   {
     const k = u.findIndex((t) => t >= 0.47);
-    const c: V2 = [wall[k][0] + front.n[k][0] * 1.5, wall[k][1] + front.n[k][1] * 1.5];
-    const R = 8.5;
+    const c: V2 = [wall[k][0] + front.n[k][0] * 0.8, wall[k][1] + front.n[k][1] * 0.8];
+    const R = 7.2;
     const drum: V2[] = [];
     for (let i = 0; i < 40; i++) {
       const a = (i / 40) * Math.PI * 2;

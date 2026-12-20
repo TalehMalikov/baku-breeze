@@ -217,7 +217,8 @@ const COLOR = /* glsl */ `
 		pbCol = mix( pbGlassCol, vec3( 0.22, 0.21, 0.22 ), bar * 0.5 );
 		pbRough = 0.08;
 		pbMetal = 0.5;
-		pbEmit = c * bar * 2.5 + vec3( 0.8, 0.6, 0.7 ) * 0.05;
+		pbEmit = c * bar * 2.5 + vec3( 0.8, 0.6, 0.7 ) * 0.03;
+		pbDay = c * bar * 0.45; // the bars stay on by day
 	} else if ( pbKind < 9.5 ) {
 		// Roofs and terraces: pale concrete pavers 0.8 m square, their tone drifting from bay to bay.
 		float n = pbHash( floor( vPbUv / 4.0 ) );
@@ -245,7 +246,7 @@ const COLOR = /* glsl */ `
 		pbCol = mix( vec3( 0.03, 0.035, 0.04 ) + inside * 0.05, vec3( 0.4 ), grid );
 		pbRough = mix( 0.05, 0.4, grid );
 		pbMetal = mix( 0.0, 0.6, grid );
-		pbEmit = inside * ( 1.0 - grid ) * 0.9;
+		pbEmit = inside * ( 1.0 - grid ) * 0.6;
 		pbDay = inside * ( 1.0 - grid ) * 0.22;
 	} else if ( pbKind < 13.5 ) {
 		pbCol = vec3( 0.8, 0.6, 0.3 );
@@ -289,9 +290,9 @@ varying vec3 vLed;
 void main() {
 	vec4 world = modelMatrix * vec4( position, 1.0 );
 	float d = length( cameraPosition - world.xyz );
-	float hw = max( 0.14, d * 0.0009 );
+	float hw = max( 0.14, d * 0.0011 );
 	world.xyz += across * hw;
-	vLed = ledColor * ( 0.14 / hw ) * cityLights;
+	vLed = ledColor * 1.5 * pow( 0.14 / hw, 0.6 ) * cityLights;
 	gl_Position = projectionMatrix * viewMatrix * world;
 }`,
     fragmentShader: /* glsl */ `

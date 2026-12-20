@@ -30,7 +30,7 @@ export function createPortBakuTowers(data: LandmarkData, terrain: Terrain, roof:
   const group = new Group();
   group.name = 'port-baku-towers';
   const footprints: Footprint[] = [];
-  const glass = glassMaterial({ tint: 0x7ea8cf, floor: 3.9, occupancy: 0.3, warmth: 0.2, frame: [0.62, 0.7, 0.78], seamless: 0.45, band: 0.018, mullion: 0.05 });
+  const glass = glassMaterial({ tint: 0x7ea8cf, floor: 3.9, occupancy: 0.12, warmth: 0.2, frame: [0.62, 0.7, 0.78], seamless: 0.45, band: 0.018, mullion: 0.05 });
   roof.floodlit = false;
   const parts: BufferGeometry[] = [];
   for (const s of data.sculpted) {

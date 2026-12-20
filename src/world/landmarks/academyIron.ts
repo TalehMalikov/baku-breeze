@@ -12,7 +12,7 @@ import type { MeshBuilder, V3 } from './meshBuilder';
 
 /**
  * Atlas tiles (the iron tag's y), each one repeating period across, 1 tile tall.
- * The tag's x: 0 solid black iron, 1 pierced panel, 2 stainless steel.
+ * The tag's x: 0 solid black iron, 1 pierced panel, 2 stainless steel, 3 white painted metal.
  */
 export const IRON = {
   railing: 0, // balcony railing: C-scrolls between bars
@@ -186,23 +186,28 @@ export function academyIron(): MeshStandardMaterial {
       .replace(
         '#include <clipping_planes_fragment>',
         /* glsl */ `#include <clipping_planes_fragment>
+	// Derivatives outside the branch; a finer mip than the screen asks for, so thin bars don't fade out with distance.
+	vec2 ironT = vIronUv / max( vIronTag.zw, vec2( 1e-3 ) );
+	vec2 ironDx = dFdx( ironT ) * vec2( 0.25, 1.0 ) * 0.45;
+	vec2 ironDy = dFdy( ironT ) * vec2( 0.25, 1.0 ) * 0.45;
 	if ( abs( vIronTag.x - 1.0 ) < 0.5 ) {
-		vec2 t = vIronUv / vIronTag.zw;
-		vec2 at = vec2( ( vIronTag.y + fract( t.x ) ) * 0.25, clamp( t.y, 0.002, 0.998 ) );
-		// A finer mip than the screen asks for, so thin bars don't fade out with distance.
-		vec2 dx = dFdx( t ) * vec2( 0.25, 1.0 ) * 0.45;
-		vec2 dy = dFdy( t ) * vec2( 0.25, 1.0 ) * 0.45;
-		if ( textureGrad( ironAtlas, at, dx, dy ).r < 0.5 ) discard;
+		vec2 at = vec2( ( vIronTag.y + fract( ironT.x ) ) * 0.25, clamp( ironT.y, 0.002, 0.998 ) );
+		if ( textureGrad( ironAtlas, at, ironDx, ironDy ).r < 0.5 ) discard;
 	}`,
       )
       .replace(
         '#include <map_fragment>',
         // Stainless steel (bollards): lighter and smoother.
-        '#include <map_fragment>\n\tif ( vIronTag.x > 1.5 ) diffuseColor.rgb = vec3( 0.42, 0.43, 0.45 );',
+        '#include <map_fragment>\n\tif ( vIronTag.x > 2.5 ) diffuseColor.rgb = vec3( 0.62, 0.62, 0.6 );\n\telse if ( vIronTag.x > 1.5 ) diffuseColor.rgb = vec3( 0.42, 0.43, 0.45 );',
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\n\tif ( vIronTag.x > 1.5 ) roughnessFactor = 0.28;',
+        '#include <roughnessmap_fragment>\n\tif ( vIronTag.x > 2.5 ) roughnessFactor = 0.55;\n\telse if ( vIronTag.x > 1.5 ) roughnessFactor = 0.28;',
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        // White painted sheet metal (air conditioners): not metallic.
+        '#include <metalnessmap_fragment>\n\tif ( vIronTag.x > 2.5 ) metalnessFactor = 0.0;',
       );
   });
   shared = m;

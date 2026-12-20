@@ -13,6 +13,7 @@ import {
   type Texture,
 } from 'three';
 import { addLampLight } from '../../render/lampLight';
+import { QUALITY } from '../../render/quality';
 import { addFloodlight, cityLightUniforms, patchMaterial } from '../../render/patches';
 
 /**
@@ -42,6 +43,7 @@ export const AK = {
   panels: 8, // the garden wall: upright slabs with recessed joints
   dark: 9, // deep shadow (vents, the backs of openings)
   fanlight: 10, // (id, width, height): glass in an arched head
+  zinc: 11, // a light grey metal dome laid in diamond-shaped scales (uv meters)
 } as const;
 
 /** Atlas panels: [x, y, width, height] in pixels of the atlas, the meters the panel spans across, and whether it tiles. */
@@ -124,7 +126,8 @@ function noise(size: number, random: () => number, big: number, small: number): 
   return out;
 }
 
-const MASONRY = { size: 512, meters: 4, course: 0.4, groove: 0.036 };
+// Phones get the textures at half size (a quarter of the memory).
+const MASONRY = { size: QUALITY.low ? 256 : 512, meters: 4, course: 0.4, groove: 0.036 };
 
 /**
  * Rusticated ashlar: courses 0.4 m high with a V-groove between them (the
@@ -624,7 +627,17 @@ function carvingAtlas(): { atlas: Texture } {
     lines.forEach((t, i) => g.fillText(t, w / 2, 76 + i * 22, w - 14));
   });
 
-  const atlas = new CanvasTexture(canvas);
+  // Panels are addressed in fractions of the atlas, so phones can take it at half size.
+  let image: HTMLCanvasElement = canvas;
+  if (QUALITY.low) {
+    image = document.createElement('canvas');
+    image.width = ATLAS_W / 2;
+    image.height = ATLAS_H / 2;
+    const h = image.getContext('2d')!;
+    h.imageSmoothingQuality = 'high';
+    h.drawImage(canvas, 0, 0, ATLAS_W / 2, ATLAS_H / 2);
+  }
+  const atlas = new CanvasTexture(image);
   atlas.colorSpace = SRGBColorSpace;
   atlas.wrapS = atlas.wrapT = ClampToEdgeWrapping;
   atlas.minFilter = LinearMipmapLinearFilter;
@@ -700,7 +713,7 @@ export function academyMaterials(): AcademyMaterials {
   stone.name = 'academy-stone';
   stone.userData.atlas = atlas;
   // Lit from below at night, the way Baku floodlights its stone (amber, fading up the wall).
-  addFloodlight(stone, 0.3, 8);
+  addFloodlight(stone, 0.12, 5);
   patchMaterial(stone, 'academy-facade', (shader) => {
     shader.uniforms.acAtlas = { value: atlas };
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -805,7 +818,7 @@ export function academyMaterials(): AcademyMaterials {
 		vec3 glassCol = mix( room, blind, blinds * 0.85 );
 		vec3 frameCol = id < -0.5 ? vec3( 0.03, 0.03, 0.03 ) : vec3( 0.78, 0.78, 0.76 );
 		diffuseColor.rgb = mix( glassCol, frameCol, frame );
-		acRough = mix( 0.05, 0.45, frame );
+		acRough = mix( 0.14, 0.45, frame );
 		acFlat = 1.0;
 		acGlass = 1.0 - frame;
 		// At night some offices are still lit: warm or cool white, many dim.
@@ -835,6 +848,16 @@ export function academyMaterials(): AcademyMaterials {
 		float n = acNoise( vAcW * 0.6 ) * 0.5 + acNoise( vAcW * 2.3 ) * 0.5;
 		diffuseColor.rgb = vec3( 0.2, 0.2, 0.2 ) * ( 0.8 + 0.4 * n );
 		acRough = 0.95;
+		acFlat = 1.0;
+	} else if ( acKind == ${AK.zinc}.0 ) {
+		// Diamond scales of zinc sheet, each a slightly different grey, with dark seams.
+		vec2 d = vec2( vAcUv.x + vAcUv.y, vAcUv.x - vAcUv.y ) / 0.42;
+		vec2 cell = floor( d );
+		vec2 f = abs( fract( d ) - 0.5 );
+		float seam = smoothstep( 0.44, 0.5, max( f.x, f.y ) ) * acNear;
+		float tone = 0.9 + 0.18 * acHash( cell );
+		diffuseColor.rgb = vec3( 0.36, 0.37, 0.38 ) * tone * ( 1.0 - 0.45 * seam );
+		acRough = 0.38;
 		acFlat = 1.0;
 	} else if ( acKind == ${AK.soil}.0 ) {
 		// Dark soil under low ground cover: patches of muted green.
@@ -868,9 +891,10 @@ export function academyMaterials(): AcademyMaterials {
 		// stronger on the portal (tag.w), and a band under the cornice.
 		if ( vGlow >= 0.0 && acGlass < 0.5 && acKind != ${AK.roof}.0 && acKind != ${AK.soil}.0 ) {
 			float pier = 0.5 + 0.5 * cos( 6.2832 * ( vAcUv.x / 3.4 ) );
-			float fan = mix( pier * pier, 1.0, smoothstep( 0.0, 10.0, vGlow ) );
-			float flood = exp( - vGlow / 7.0 ) * ( 0.2 + 0.8 * fan ) * ( 1.0 + 1.6 * acBoost );
-			totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.62, 0.3 ) * flood * 0.22 * cityLights;
+			pier *= pier;
+			float fan = mix( pier * pier, 0.6, smoothstep( 0.0, 12.0, vGlow ) );
+			float flood = exp( - vGlow / 5.5 ) * ( 0.1 + 0.9 * fan ) * ( 1.0 + 1.4 * acBoost );
+			totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.6, 0.28 ) * flood * 0.2 * cityLights;
 		}
 	}`,
       );

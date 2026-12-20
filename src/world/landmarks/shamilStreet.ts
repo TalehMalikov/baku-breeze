@@ -22,6 +22,7 @@ const CITY_WALL: [V2, V2] = [[-442.8, 0.3], [-425.1, 65.3]];
 
 export function buildShamilStreet(main: MeshBuilder, iron: MeshBuilder, terrain: Terrain, low: boolean): void {
   kiosk(main, terrain, low);
+  mirzabekovDome(main, terrain, low);
   if (!low) railings(iron, terrain);
 }
 
@@ -123,6 +124,97 @@ function kiosk(mb: MeshBuilder, terrain: Terrain, low: boolean): void {
       { r: 0.08, y: roofY + 0.98 },
       { r: 0.0, y: roofY + 1.06 },
     ], 8, { faceted: true, phase: Math.PI / 8 });
+  }
+  mb.ground = prev;
+}
+
+/**
+ * The house of the Mirzabekov brothers (OSM 196291854), at the bottom of the
+ * street on Istiqlaliyyat: the generic building code draws its block, but not
+ * the ribbed dome on a drum over its rounded corner that marks the street's
+ * end. Its outline, as in the city data, gives the roof's height the same way.
+ */
+const MIRZABEKOV_RING = [
+  -601.4, 10.4, -595.2, -12.6, -579.1, -7.8, -557.9, -1.4, -548.3, 1.5, -546.5, 2.2, -545.4, 3.1, -544.8, 4.1, -544.7, 5.2, -544.6, 6.2,
+  -544.4, 7.6, -544.4, 9.2, -543.5, 39.8, -564.5, 42.3, -573.7, 42.8, -584.4, 43.5, -584, 50.8, -602.3, 50.8, -610.1, 49.3, -599, 13.5,
+  -581.9, 18.5, -585.2, 31.6, -564.5, 31.4, -565.3, 16.3, -567.7, 13.2, -594.4, 5.8, -596.4, 12.2,
+];
+/** Its height in the city data (eight storeys) and the rounded corner: the arc's middle and radius. */
+const MIRZABEKOV = { height: 26.4, corner: [-549.7, 7.05] as V2, radius: 5.72, toward: [0.857, -0.516] as V2 };
+
+function mirzabekovDome(mb: MeshBuilder, terrain: Terrain, low: boolean): void {
+  const roof = terrain.minHeightUnder(MIRZABEKOV_RING) - 0.1 + MIRZABEKOV.height;
+  const r = 3.3;
+  const [cx0, cz0] = MIRZABEKOV.corner;
+  const k = MIRZABEKOV.radius - r - 0.35;
+  const cx = cx0 + MIRZABEKOV.toward[0] * k;
+  const cz = cz0 + MIRZABEKOV.toward[1] * k;
+  const seg = low ? 12 : 24;
+  const prev = mb.ground;
+  mb.ground = roof - 26;
+  // The drum: a plinth, the wall with small windows painted dark between pilasters, a cornice.
+  mb.tag = TRIM;
+  mb.lathe(cx, cz, [
+    { r: r + 0.25, y: roof - 0.6 },
+    { r: r + 0.25, y: roof + 0.5 },
+    { r, y: roof + 0.6 },
+    { r, y: roof + 2.7 },
+    { r: r + 0.22, y: roof + 2.85 },
+    { r: r + 0.3, y: roof + 3.1 },
+    { r: r + 0.3, y: roof + 3.25 },
+    { r: r - 0.05, y: roof + 3.3 },
+  ], seg, { faceted: true });
+  if (!low) {
+    // Windows round the drum: dark panels just proud of it.
+    mb.tag = T(AK.dark);
+    const floodlit = mb.floodlit;
+    mb.floodlit = false;
+    for (let i = 0; i < 8; i++) {
+      const a = ((i + 0.5) / 8) * Math.PI * 2;
+      const w = new Wall([cx + Math.cos(a - 0.12) * (r + 0.02), cz + Math.sin(a - 0.12) * (r + 0.02)], [cx + Math.cos(a + 0.12) * (r + 0.02), cz + Math.sin(a + 0.12) * (r + 0.02)]);
+      wallPolygon(mb, w, [[0, roof + 1.0], [w.len, roof + 1.0], [w.len, roof + 2.2], [w.len / 2, roof + 2.45], [0, roof + 2.2]], T(AK.dark), 0.01);
+    }
+    mb.floodlit = floodlit;
+  }
+  // The dome: a ribbed zinc cupola (diamond scales), a lantern and a spire.
+  const dome: { r: number; y: number }[] = [];
+  const steps = low ? 5 : 9;
+  for (let i = 0; i <= steps; i++) {
+    const t = (i / steps) * (Math.PI / 2);
+    dome.push({ r: (r - 0.05) * Math.cos(t), y: roof + 3.3 + 3.0 * Math.sin(t) });
+  }
+  dome[dome.length - 1] = { r: 0.55, y: roof + 6.2 };
+  mb.tag = T(AK.zinc);
+  mb.lathe(cx, cz, dome, seg, { faceted: true });
+  mb.tag = TRIM;
+  mb.lathe(cx, cz, [
+    { r: 0.55, y: roof + 6.15 },
+    { r: 0.5, y: roof + 6.9 },
+    { r: 0.6, y: roof + 7.0 },
+    { r: 0.0, y: roof + 7.5 },
+  ], 8, { faceted: true });
+  mb.tag = T(AK.zinc);
+  mb.lathe(cx, cz, [
+    { r: 0.08, y: roof + 7.4 },
+    { r: 0.05, y: roof + 8.6 },
+    { r: 0.0, y: roof + 8.7 },
+  ], 6);
+  if (!low) {
+    // Ribs down the dome.
+    mb.tag = TRIM;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      for (let j = 0; j + 1 < dome.length - 1; j++) {
+        const p = dome[j];
+        const q = dome[j + 1];
+        const o = 0.06;
+        const w = 0.07;
+        const P = (d: { r: number; y: number }, s: number, out: number): V3 => [cx + ca * (d.r + out) - sa * s, d.y + out * 0.3, cz + sa * (d.r + out) + ca * s];
+        mb.face([P(p, -w, o), P(p, w, o), P(q, w, o), P(q, -w, o)], [ca, 0.4, sa], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      }
+    }
   }
   mb.ground = prev;
 }

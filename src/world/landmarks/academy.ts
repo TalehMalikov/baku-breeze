@@ -261,23 +261,26 @@ function buildBody(ctx: Ctx, ring: V2[], plan: EdgePlan[], s0: number): void {
       const pitch = p.pitch ?? 3.4;
       for (const uc of bays(w.len, pitch, p.band ? 2.0 : 1.4)) {
         if (p.band && uc > w.len - 1.6) continue;
+        const add = (op: Opening | null) => op && holes.push(op);
         if (p.program === 'ogee') {
-          for (const r of H.ogee) holes.push(ogeeWindow(ctx, w, uc, Y0 + r.sill, r.h, r.rise));
+          for (const r of H.ogee) add(ogeeWindow(ctx, w, uc, Y0 + r.sill, r.h, r.rise));
         } else {
-          for (const [k, r] of H.rows.entries()) holes.push(window(ctx, w, uc, Y0 + r.sill, r.h, p.program, k));
+          for (const [k, r] of H.rows.entries()) add(window(ctx, w, uc, Y0 + r.sill, r.h, p.program, k));
         }
         // Basement windows where the street falls away (none behind the gardens).
         if (!p.garden) {
           const gy = ground(uc);
           const top = Y0 + H.waterTable - 0.35;
           const y0 = gy + 0.22;
-          if (top - y0 > 0.45) holes.push(basementWindow(ctx, w, uc, y0, Math.min(top, y0 + 1.1)));
+          if (top - y0 > 0.45) add(basementWindow(ctx, w, uc, Math.max(y0, top - 1.5), top));
         }
       }
     }
     wallFace(main, w, 0, w.len, bottom, Y0 + H.cornice, holes, WALL);
     // The water table under the ground-floor windows, where the wall meets the street.
     if (!p.garden && p.program !== 'blank') moulding(main, w, 0, w.len, Y0 + H.waterTable - 0.2, STRING, TRIM, m0, m1);
+    // Air conditioners under a few windows and a downpipe now and then, as the photos show.
+    if (!ctx.low && p.program !== 'blank' && p.program !== 'plain') services(ctx.iron, w, i + s0, p.pitch ?? 3.4, p.band ? 2.0 : 1.4, gLow, Y0);
     // The cornice and the parapet over it.
     moulding(main, w, 0, w.len, Y0 + H.cornice, CORNICE, TRIM, m0, m1);
     wallFace(main, w, 0, w.len, Y0 + H.cornice + 0.64, Y0 + H.parapet, [], TRIM);
@@ -290,6 +293,36 @@ function buildBody(ctx: Ctx, ring: V2[], plan: EdgePlan[], s0: number): void {
   }
 }
 
+/** Deterministic 0..1 from two numbers. */
+function hash2(a: number, b: number): number {
+  const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** Outdoor units of air conditioners under some windows, and downpipes from the cornice between some bays. */
+function services(iron: MeshBuilder, w: Wall, seed: number, pitch: number, margin: number, gLow: number, Y0: number): void {
+  const centers = bays(w.len, pitch, margin);
+  centers.forEach((uc, k) => {
+    for (const [row, sill] of [[0, H.rows[0].sill], [1, H.rows[1].sill]] as const) {
+      if (hash2(seed + k * 3.1, row) > (row === 0 ? 0.3 : 0.14)) continue;
+      // A box 0.8 x 0.55 x 0.28 on brackets, under the window, a little off its middle.
+      const off = (hash2(seed, k + row * 7) - 0.5) * 0.5;
+      const y1 = Y0 + sill - 0.42;
+      const at = w.at(uc + off, 0.16);
+      iron.tag = [3, 0, 0, 0];
+      iron.box(at[0], at[1], y1 - 0.55, y1, 0.8, 0.28, Math.atan2(w.dir[1], w.dir[0]), true);
+    }
+  });
+  // Downpipes between bays, from the cornice to the ground.
+  for (let k = 0; k + 1 < centers.length; k++) {
+    if (hash2(seed * 1.7, k) > 0.18) continue;
+    const u = (centers[k] + centers[k + 1]) / 2;
+    const at = w.at(u, 0.09);
+    iron.tag = [2, 0, 0, 0];
+    iron.box(at[0], at[1], gLow - 0.1, Y0 + H.cornice, 0.11, 0.11, Math.atan2(w.dir[1], w.dir[0]));
+  }
+}
+
 /** A carved panel laid on the wall's plane `o` out, from the atlas, its pattern running up the strip. */
 function overlayStrip(mb: MeshBuilder, w: Wall, u0: number, u1: number, y0: number, y1: number, o: number, panel: number, boost = 0): void {
   const [pw] = panelSize(panel);
@@ -297,11 +330,24 @@ function overlayStrip(mb: MeshBuilder, w: Wall, u0: number, u1: number, y0: numb
   wallPolygon(mb, w, [[u0, y0], [u1, y0], [u1, y1], [u0, y1]], T(AK.carve, panel, 0, boost), o, (u, y) => [(u - u0) * k, (y - y0) * k]);
 }
 
+/**
+ * Phones draw windows as glass laid on the wall (no opening, reveals or sills) and keep only the
+ * pediments' shapes, so the building costs about what the plain block it replaces did.
+ */
+function flatWindow(ctx: Ctx, w: Wall, op: Opening, grille = false): null {
+  glass(ctx.main, w, op, -0.012, AK.glass, grille);
+  return null;
+}
+
 /** A window of the wings: the opening, its glass, and its trim by type (pediment, surround or plain sill). */
-function window(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, program: Program, row: number): Opening {
+function window(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, program: Program, row: number): Opening | null {
   const { main, detail } = ctx;
   const hw = (program === 'plain' ? 1.2 : WIN_W) / 2;
   const op: Opening = { u0: uc - hw, u1: uc + hw, y0: sill, y1: sill + h };
+  if (ctx.low) {
+    if (program === 'ped') pediment(main, w, uc, hw + 0.3, sill + h + 0.2, row === 2 ? 0.36 : 0.42, 0, 0.14, TRIM);
+    return flatWindow(ctx, w, op);
+  }
   reveal(main, w, op, REVEAL, TRIM);
   glass(main, w, op, REVEAL);
   // Sill.
@@ -336,10 +382,11 @@ function window(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, program:
 }
 
 /** A pointed (ogee) window: the opening with its arched head, a hood moulding following it, a sill on corbels. */
-function ogeeWindow(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, rise: number): Opening {
+function ogeeWindow(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, rise: number): Opening | null {
   const { main, detail } = ctx;
   const hw = 0.62;
   const op: Opening = { u0: uc - hw, u1: uc + hw, y0: sill, y1: sill + h, rise };
+  if (ctx.low) return flatWindow(ctx, w, op);
   reveal(main, w, op, REVEAL, TRIM);
   glass(main, w, op, REVEAL);
   fbox(main, w, uc - hw - 0.16, uc + hw + 0.16, sill - 0.1, sill, 0, 0.14, TRIM);
@@ -367,8 +414,9 @@ function ogeeWindow(ctx: Ctx, w: Wall, uc: number, sill: number, h: number, rise
 }
 
 /** A small barred basement window low in the wall. */
-function basementWindow(ctx: Ctx, w: Wall, uc: number, y0: number, y1: number): Opening {
+function basementWindow(ctx: Ctx, w: Wall, uc: number, y0: number, y1: number): Opening | null {
   const op: Opening = { u0: uc - 0.55, u1: uc + 0.55, y0, y1 };
+  if (ctx.low) return flatWindow(ctx, w, op, true);
   reveal(ctx.main, w, op, 0.2, TRIM);
   glass(ctx.main, w, op, 0.2, AK.glass, true);
   return op;

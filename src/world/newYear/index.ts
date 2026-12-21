@@ -24,19 +24,18 @@ export const MUSIC_SPOTS: readonly { x: number; z: number; y: number }[] = [
  */
 export class NewYear {
   readonly group = new Group();
-  private readonly carpet: Object3D | null;
+  /** Drawn only after dark: the net lights on Azneft's lawn, the bulbs' light on the fair's paving. */
+  private readonly nightOnly: Object3D[] = [];
 
   constructor(terrain: Terrain) {
     this.group.name = 'new-year';
-    if (!NEW_YEAR_ON) {
-      this.carpet = null;
-      return;
-    }
+    if (!NEW_YEAR_ON) return;
     const azneft = createAzneftTree(terrain);
     this.group.add(azneft.group);
-    this.carpet = azneft.carpet;
+    if (azneft.carpet) this.nightOnly.push(azneft.carpet);
     const fair = createFair(terrain);
     if (fair) this.group.add(fair.group);
+    if (fair?.nightOnly) this.nightOnly.push(fair.nightOnly);
     const streets = createStreetDecorations(terrain);
     if (streets) this.group.add(streets);
     this.group.visible = false;
@@ -49,6 +48,7 @@ export class NewYear {
     ledUniforms.ledTime.value = seconds % 3600;
     const h = renderer.domElement.height || 1;
     ledUniforms.ledPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / (camera.zoom * h);
-    if (this.carpet) this.carpet.visible = cityLightUniforms.cityLights.value > 0.01;
+    const night = cityLightUniforms.cityLights.value > 0.01;
+    for (const o of this.nightOnly) o.visible = night;
   }
 }

@@ -3,16 +3,23 @@ import { cityLightUniforms, patchMaterial } from '../../render/patches';
 
 /**
  * Fairy lights: every bulb a little camera-facing glow drawn by the vertex
- * shader (four corners round one point), added onto the scene. Each twinkles
- * on its own clock in the shader: the warm-white ones shimmer gently, one in
- * eight is a cool "flash" bulb that strobes now and then, as on the strings
- * hung on Baku's trees. A bulb never draws smaller than about a pixel and a
- * half: beyond that it grows and dims together, so a far tree keeps its
- * light without sparkling apart. Nothing changes per frame but two uniforms.
+ * shader (four corners round one point), added onto the scene. Each draws as
+ * a camera would see it: a crisp glowing core the size of its glass (never
+ * under about a pixel, dimmed when smaller so a far tree keeps its light
+ * without sparkling apart) and a tight glare round it measured in pixels, as
+ * a lens spreads a point of light, whose strength follows the light reaching
+ * the camera, so near bulbs read as sharp points with a little bloom and far
+ * ones as fine dots, never as big soft blobs. Each twinkles on its own clock
+ * in the shader: the warm-white ones shimmer gently, the cool "flash" ones
+ * strobe now and then, as on the strings hung on Baku's trees. Nothing
+ * changes per frame but two uniforms.
  */
 
-/** Kinds: 0 warm white, 1 cool flash, 2 gold (the star), 3 warm steady (rope lights), 4 magenta, 5 cool white steady, 6 festoon (big warm bulbs). */
-export type LedKind = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+/**
+ * Kinds: 0 warm white, 1 cool flash, 2 gold (the star), 3 warm steady (rope lights), 4 magenta,
+ * 5 cool white steady (neon outlines), 6 festoon (big warm bulbs), 7 mini globe (the canopy's warm-white strings).
+ */
+export type LedKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const ledUniforms = {
   ledTime: { value: 0 },
@@ -87,73 +94,94 @@ uniform float ledTime;
 uniform float ledPixel;
 uniform float cityLights;
 varying vec2 vCorner;
-varying vec3 vLedColor;`,
+varying vec3 vLedColor;
+varying vec4 vShape;
+varying float vCoreLight;
+varying float vGlare;`,
       )
       .replace(
         '#include <project_vertex>',
         /* glsl */ `vec4 mvPosition = modelViewMatrix * vec4( transformed, 1.0 );
 {
 	float dist = max( - mvPosition.z, 0.05 );
-	// A bulb's glow is about 4 cm across; never less than 1.6 pixels, dimmed to keep its light.
-	float size = 0.03;
-	float minSize = dist * ledPixel * 0.8;
-	float grown = max( size, minSize );
-	float energy = ( size * size ) / ( grown * grown );
+	// Meters one pixel covers at the bulb.
+	float px = max( dist * ledPixel, 1e-5 );
 	float kind = led.x;
 	float seed = led.y;
 	float night = clamp( cityLights / 0.7, 0.0, 1.0 );
 	float t = ledTime;
+	// Per kind: how bright, its color, and the radius of its glowing glass in meters.
 	float k;
+	float size = 0.007;
 	vec3 c;
 	if ( kind < 0.5 ) {
 		// Warm white, shimmering a little.
 		k = 0.85 + 0.15 * sin( t * ( 1.1 + 1.9 * seed ) + seed * 40.0 );
-		c = mix( vec3( 1.0, 0.72, 0.42 ), vec3( 1.0, 0.8, 0.55 ), fract( seed * 7.3 ) );
+		c = mix( vec3( 1.0, 0.7, 0.4 ), vec3( 1.0, 0.78, 0.52 ), fract( seed * 7.3 ) );
 	} else if ( kind < 1.5 ) {
 		// A cool-white strobe: a sharp flash every second or two over a dim glow.
 		float period = 1.3 + 1.4 * fract( seed * 3.7 );
 		float f = fract( t / period + seed );
-		k = 0.4 + 3.2 * exp( - f * 26.0 );
-		c = vec3( 0.82, 0.9, 1.0 );
+		k = 0.35 + 3.0 * exp( - f * 26.0 );
+		c = vec3( 0.8, 0.88, 1.0 );
 	} else if ( kind < 2.5 ) {
 		// The star's gold bulbs, slowly breathing.
-		k = 0.9 + 0.25 * sin( t * 1.7 + seed * 6.28 );
-		c = vec3( 1.0, 0.66, 0.26 );
+		k = 1.0 + 0.25 * sin( t * 1.7 + seed * 6.28 );
+		c = vec3( 1.0, 0.62, 0.24 );
+		size = 0.012;
 	} else if ( kind < 3.5 ) {
-		k = 0.9;
-		c = vec3( 1.0, 0.7, 0.4 );
+		k = 0.8;
+		c = vec3( 1.0, 0.68, 0.38 );
+		size = 0.006;
 	} else if ( kind < 4.5 ) {
 		// Magenta neon, steady.
-		k = 1.5;
-		c = vec3( 1.0, 0.16, 0.55 );
+		k = 1.3;
+		c = vec3( 1.0, 0.14, 0.5 );
+		size = 0.01;
 	} else if ( kind < 5.5 ) {
-		k = 0.95;
-		c = vec3( 0.82, 0.9, 1.0 );
+		k = 0.9;
+		c = vec3( 0.86, 0.92, 1.0 );
+		size = 0.008;
+	} else if ( kind < 6.5 ) {
+		// A festoon's big warm bulb: 45 mm of glass round a glowing filament.
+		k = 1.2 + 0.06 * sin( t * 0.7 + seed * 20.0 );
+		c = vec3( 1.0, 0.68, 0.36 );
+		size = 0.02;
 	} else {
-		// A festoon's big warm bulb (a few centimeters of filament glass): brighter and larger.
-		k = 2.2;
-		c = vec3( 1.0, 0.74, 0.46 );
-		size = 0.045;
-		grown = max( size, minSize );
-		energy = ( size * size ) / ( grown * grown );
+		// The canopy's mini globes: warm white, a little bigger than a fairy light.
+		k = 0.95 + 0.1 * sin( t * ( 0.8 + seed ) + seed * 30.0 );
+		c = mix( vec3( 1.0, 0.8, 0.56 ), vec3( 1.0, 0.86, 0.68 ), fract( seed * 5.1 ) );
+		size = 0.012;
 	}
-	// By day the bulbs barely show against the sunlit tree.
-	vLedColor = c * k * energy * mix( 0.02, 1.0, night ) * ${(5 * gain).toFixed(2)};
+	// In pixels: the core's radius (at least about one, dimmed to keep its light when smaller), and
+	// the glare, a gaussian a few pixels wide whose light follows the light the core sends the camera.
+	float rc = size / px;
+	float core = max( rc, 0.8 );
+	float flux = min( rc * rc, 12.0 );
+	float sigma = 1.1 + 0.8 * sqrt( flux );
+	float level = k * mix( 0.02, 1.0, night ) * ${(gain).toFixed(2)};
+	vCoreLight = level * 3.2 * min( 1.0, ( rc * rc ) / ( core * core ) );
+	vGlare = level * 0.9 * ( min( rc * rc, 12.0 ) + 0.06 ) / ( sigma * sigma );
+	float radius = max( core * 1.2, sigma * 2.6 );
+	vShape = vec4( radius, core, 1.0 / ( sigma * sigma ), 0.0 );
+	vLedColor = c;
 	vCorner = corner;
-	mvPosition.xy += corner * grown;
+	mvPosition.xy += corner * radius * px;
 }
 gl_Position = projectionMatrix * mvPosition;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vCorner;\nvarying vec3 vLedColor;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCorner;\nvarying vec3 vLedColor;\nvarying vec4 vShape;\nvarying float vCoreLight;\nvarying float vGlare;')
       .replace(
         '#include <opaque_fragment>',
         /* glsl */ `{
-	float d2 = dot( vCorner, vCorner );
-	// A bright core and a soft halo.
-	float glow = max( 1.0 - d2, 0.0 );
-	glow = glow * glow * ( 0.35 + 0.65 * exp( - d2 * 9.0 ) * 2.0 );
-	outgoingLight = vLedColor * glow;
+	// Distance from the bulb's middle in pixels.
+	float r = length( vCorner ) * vShape.x;
+	float disc = clamp( vShape.y + 0.5 - r, 0.0, 1.0 );
+	float glare = exp( - r * r * vShape.z ) * ( 1.0 - smoothstep( vShape.x * 0.75, vShape.x, r ) );
+	// The core runs toward white where it is brightest; the glare keeps the bulb's color.
+	vec3 hot = mix( vLedColor, vec3( 1.0, 0.96, 0.9 ), 0.45 );
+	outgoingLight = hot * ( disc * vCoreLight ) + vLedColor * ( glare * vGlare );
 }
 #include <opaque_fragment>`,
       );

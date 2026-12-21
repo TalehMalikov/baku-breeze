@@ -50,6 +50,10 @@ export interface FairLayout {
   fences: [number, number, number, number][];
   /** Footprints people keep out of (stalls, poles, the tree): flat rings x0, z0, x1, z1, ... */
   footprints: number[][];
+  /** The walks the stalls line (center lines, flat x, z, ...), and the poles along each, for the canopy of cords over them. */
+  walks: { pts: readonly number[]; poles: number[] }[];
+  /** Footprints the canopy's cords keep off (the two-storey restaurants, which stand higher). */
+  tall: number[][];
 }
 
 /** The tree, its foot in the open paving west of the balls, its door facing the walk from the main gate. */
@@ -172,7 +176,7 @@ export function fairLayout(): FairLayout {
 
   if (!squareClear(PLAZA.x, PLAZA.z, 0)) {
     // The square isn't laid out (yet, or without landmarks): no fair.
-    return { stalls: [], poles: [], spans: [], tree: { ...TREE, fx: 1, fz: 0 }, canopy: [], arches: [], mascots: [], fences: [], footprints: [] };
+    return { stalls: [], poles: [], spans: [], tree: { ...TREE, fx: 1, fz: 0 }, canopy: [], arches: [], mascots: [], fences: [], footprints: [], walks: [], tall: [] };
   }
 
   // The gates: the main one over the walk at the east corner, from Nizami Street, and the white one where the
@@ -387,7 +391,8 @@ export function fairLayout(): FairLayout {
       footprints.push(corners(a.x + rx * side * (a.width / 2 + 0.45), a.z + rz * side * (a.width / 2 + 0.45), a.fx, a.fz, 0.9, 0.9, 0.1));
     }
   }
-  cached = { stalls, poles, spans, tree, canopy, arches, mascots, fences, footprints };
+  const walks = STREETS.map((st, k) => ({ pts: st.pts, poles: streetPoles[k] }));
+  cached = { stalls, poles, spans, tree, canopy, arches, mascots, fences, footprints, walks, tall };
   return cached;
 }
 

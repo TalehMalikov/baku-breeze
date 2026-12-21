@@ -43,6 +43,8 @@ export class TouchControls {
   private prevKey = '';
   private gesture: Gesture = 'none';
   private readonly anchor = new Vector3();
+  /** Whether the anchor is a spot on the ground (else a stand-in along the fingers' ray, out in the sky or far off). */
+  private grounded = false;
   private lockMove = 0;
   private tiltMove = 0;
   private twist = 0;
@@ -148,13 +150,15 @@ export class TouchControls {
     this.syncCamera();
     if (ids.length === 1) {
       const f = this.fingers.get(ids[0])!;
-      this.gesture = this.pick(f.x, f.y, this.anchor) && this.grabbable(this.anchor) ? 'pan' : 'look';
+      this.grounded = this.pick(f.x, f.y, this.anchor) && this.grabbable(this.anchor);
+      this.gesture = this.grounded ? 'pan' : 'look';
       return;
     }
     const [a, b] = [this.fingers.get(ids[0])!, this.fingers.get(ids[1])!];
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
-    if (!this.pick(mx, my, this.anchor) || !this.grabbable(this.anchor)) this.pointAlongRay(mx, my, this.anchor);
+    this.grounded = this.pick(mx, my, this.anchor) && this.grabbable(this.anchor);
+    if (!this.grounded) this.pointAlongRay(mx, my, this.anchor);
     // Fingers lifted one at a time out of a pinch keep pinching, without deciding again.
     this.gesture = this.gesture === 'pinch' || this.gesture === 'tilt' ? this.gesture : 'two';
     this.lockMove = 0;
@@ -208,7 +212,10 @@ export class TouchControls {
     }
 
     if (this.gesture === 'tilt') {
-      this.orbitPitch(-((dyA + dyB) / 2) * TILT_PER_PX);
+      const delta = -((dyA + dyB) / 2) * TILT_PER_PX;
+      // Over ground, swing round the spot between the fingers; over the sky (at street level, say), tilt the head.
+      if (this.grounded) this.orbitPitch(delta);
+      else this.player.pitch = MathUtils.clamp(this.player.pitch + delta, MIN_PITCH, MAX_PITCH);
       return;
     }
 
@@ -219,7 +226,11 @@ export class TouchControls {
       this.rotating = true;
       turn = this.twist;
     }
-    if (this.rotating) this.orbitYaw(this.anchor, turn);
+    // Over ground, turn round the spot between the fingers; over the sky, turn where you stand (the sky stays under them).
+    if (this.rotating) {
+      if (this.grounded) this.orbitYaw(this.anchor, turn);
+      else this.turnInPlace(turn);
+    }
     this.syncCamera();
     this.grabTo(this.anchor, mx, my);
   }
@@ -246,12 +257,20 @@ export class TouchControls {
   private grabTo(p: Vector3, x: number, y: number): void {
     this.rayThrough(x, y, this.ray);
     const cam = this.player.position;
-    // Where the ray meets the level of p; near the horizon the reach is capped so the city doesn't fly off.
-    const drop = cam.y - p.y;
-    const reach = Math.max(this.horizontal(p) * 4, drop * 4, 200);
-    let t = this.ray.y < -1e-4 ? drop / -this.ray.y : Infinity;
-    const flat = Math.hypot(this.ray.x, this.ray.z) || 1e-6;
-    t = Math.min(t, reach / flat);
+    // A stand-in (or a grip let go of) stays at its distance along the ray: nothing to slide along, so the camera
+    // only follows the fingers' turn and can't run off.
+    let t = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
+    if (this.grounded) {
+      // Where the ray meets the level of p. Toward or above the horizon that's far off or nowhere: let go of the
+      // ground there and hold p at its distance instead. (Capping the reach let the camera run off: each frame's
+      // cap grew with the last frame's move, kilometers at a time.)
+      const drop = cam.y - p.y;
+      const reach = Math.max(this.horizontal(p) * 4, drop * 4, 200);
+      const flat = Math.hypot(this.ray.x, this.ray.z) || 1e-6;
+      const level = this.ray.y < -1e-4 ? drop / -this.ray.y : Infinity;
+      if (level > 0 && level * flat <= reach) t = level;
+      else this.grounded = false;
+    }
     if (!(t > 0) || !Number.isFinite(t)) return;
     cam.x += p.x - (cam.x + this.ray.x * t);
     cam.z += p.z - (cam.z + this.ray.z * t);
@@ -267,6 +286,18 @@ export class TouchControls {
     offset.multiplyScalar(next / Math.max(d, 1e-6));
     cam.copy(p).add(offset);
     this.keepAboveGround();
+  }
+
+  /** Turns the view where the camera stands, carrying the anchor round with it so it stays under the fingers. */
+  private turnInPlace(angle: number): void {
+    const cam = this.player.position;
+    const dx = this.anchor.x - cam.x;
+    const dz = this.anchor.z - cam.z;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    this.anchor.x = cam.x + dx * c + dz * s;
+    this.anchor.z = cam.z - dx * s + dz * c;
+    this.player.yaw += angle;
   }
 
   /** Turns the camera around the vertical line through p. */

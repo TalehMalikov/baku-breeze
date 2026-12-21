@@ -19,6 +19,7 @@ import { createHighlandSite, standOn } from './highlandSite';
 import { createMaidenTower } from './maidenTower';
 import { createMarriott } from './marriott';
 import { createMetroPyramid } from './metroPyramid';
+import { createMirvariCafe } from './mirvariCafe';
 import { createPortBaku, updatePortBaku } from './portBaku';
 import { createSahilGarden } from './sahilGarden';
 import { createSahilMetro } from './sahilMetro';
@@ -78,6 +79,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createPortBaku(data, terrain),
     createTvTower(terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
+    createMirvariCafe(terrain),
     ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),
   ]) {
     group.add(built.group);

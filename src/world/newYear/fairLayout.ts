@@ -1,3 +1,4 @@
+import type { PropsData } from '../../data/propsData';
 import { squareClear, squarePathDist } from '../landmarks/fountainSquare';
 import { rng } from '../treeCrowns';
 
@@ -95,6 +96,31 @@ const WALK = 2.4;
 
 let cached: FairLayout | null = null;
 
+/** The city's benches, lamps and trees on and round the square (x, z, radius kept clear), which the stalls keep off. */
+const furniture: number[] = [];
+
+/** Tells the fair where the city's benches, lamps and trees stand (before it's first laid out). */
+export function fairKeepsClearOf(props: Pick<PropsData, 'precision' | 'benches' | 'lamps' | 'trees'>): void {
+  const k = 1 / props.precision;
+  furniture.length = 0;
+  for (const [flat, stride, r] of [
+    [props.benches, 3, 1.15],
+    [props.lamps, 4, 0.45],
+    [props.trees, 4, 0.8],
+  ] as const) {
+    for (let i = 0; i < flat.length; i += stride) {
+      const x = flat[i] * k;
+      const z = flat[i + 1] * k;
+      if (x > -150 && x < 90 && z > -645 && z < -440) furniture.push(x, z, r);
+    }
+  }
+  cached = null;
+}
+const onFurniture = (x: number, z: number, margin: number): boolean => {
+  for (let i = 0; i < furniture.length; i += 3) if (Math.hypot(x - furniture[i], z - furniture[i + 1]) < furniture[i + 2] + margin) return true;
+  return false;
+};
+
 /** The fair's layout (empty while Fountain Square isn't laid out). */
 export function fairLayout(): FairLayout {
   if (cached) return cached;
@@ -133,7 +159,7 @@ export function fairLayout(): FairLayout {
         if (squarePathDist(px, pz) < keep) return false;
         if (reserved.some(([cx, cz, r]) => Math.hypot(px - cx, pz - cz) < r)) return false;
         if (rects.some((r) => inRect(r, px, pz))) return false;
-        if (!squareClear(px, pz, 0.3)) return false;
+        if (!squareClear(px, pz, 0.3) || onFurniture(px, pz, 0.15)) return false;
       }
     }
     return true;
@@ -181,19 +207,24 @@ export function fairLayout(): FairLayout {
     ].find(([fx, fz]) => fits(x, z, fx, fz, w, d, WALK - 0.4)) ?? [gx / gl, gz / gl];
     place('restaurant', x, z, facing[0], facing[1]);
   }
-  // The balloon house and two photo booths round the plaza inside the gate, facing into it.
-  for (const [a, kind] of [
+  // The balloon house and two photo booths round the plaza inside the gate, facing into it (the first
+  // direction round from the one given with room for them).
+  for (const [a0, kind] of [
     [-2.2, 'balloon'],
     [1.2, 'booth'],
     [1.75, 'booth'],
   ] as [number, StallKind][]) {
-    for (let extra = 0; extra < 6; extra += 0.5) {
-      const r = PLAZA.r + SIZE[kind][1] / 2 + 0.4 + extra;
-      const x = PLAZA.x + Math.cos(a) * r;
-      const z = PLAZA.z + Math.sin(a) * r;
-      if (fits(x, z, -Math.cos(a), -Math.sin(a), ...SIZE[kind])) {
-        place(kind, x, z, -Math.cos(a), -Math.sin(a));
-        break;
+    let done = false;
+    for (let turn = 0; turn < 12 && !done; turn++) {
+      const a = a0 + (turn % 2 ? 1 : -1) * Math.ceil(turn / 2) * 0.26;
+      for (let extra = 0; extra < 6 && !done; extra += 0.5) {
+        const r = PLAZA.r + SIZE[kind][1] / 2 + 0.4 + extra;
+        const x = PLAZA.x + Math.cos(a) * r;
+        const z = PLAZA.z + Math.sin(a) * r;
+        if (fits(x, z, -Math.cos(a), -Math.sin(a), ...SIZE[kind])) {
+          place(kind, x, z, -Math.cos(a), -Math.sin(a));
+          done = true;
+        }
       }
     }
   }
@@ -205,7 +236,7 @@ export function fairLayout(): FairLayout {
   // The streets: both sides, the kinds in turn, each stall as close to the walk as the beds and trees allow.
   const poles: [number, number, number][] = [];
   const poleAt = (x: number, z: number, h: number): boolean => {
-    if (!squareClear(x, z, 0.25) || squarePathDist(x, z) < WALK - 0.5 || rects.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
+    if (!squareClear(x, z, 0.25) || onFurniture(x, z, 0.1) || squarePathDist(x, z) < WALK - 0.5 || rects.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
     if (poles.some(([px, pz]) => Math.hypot(px - x, pz - z) < 3)) return false;
     poles.push([x, z, h]);
     rects.push(corners(x, z, 1, 0, 0.3, 0.3, 0.15));
@@ -332,7 +363,7 @@ export function fairLayout(): FairLayout {
       for (let s = start; s < start + 5.5; s += 0.2) {
         const x = a.x + rx * side * s;
         const z = a.z + rz * side * s;
-        if (!squareClear(x, z, 0.1) || squarePathDist(x, z) < 1.4 || rects.some((r) => inRect(r, x, z))) break;
+        if (!squareClear(x, z, 0.1) || onFurniture(x, z, 0.1) || squarePathDist(x, z) < 1.4 || rects.some((r) => inRect(r, x, z))) break;
         end = s;
       }
       if (end - start > 0.8) fences.push([a.x + rx * side * start, a.z + rz * side * start, a.x + rx * side * end, a.z + rz * side * end]);

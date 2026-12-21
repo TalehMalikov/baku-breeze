@@ -11,7 +11,7 @@ import { ledUniforms } from './leds';
  * couple of centimeters across (never under a pixel); far, where the strings
  * crowd under a pixel, the pattern fades into its average, so the band keeps
  * the same light from any distance and never shimmers. By day the same
- * pass draws the strings' dark cables as a thin veil over the frame.
+ * pass draws the strings' white cables as a pale veil over the frame.
  *
  * The geometry carries `curtain` = (meters along the band's top ring,
  * meters down the string): strings run down lines of constant azimuth.
@@ -66,7 +66,7 @@ let material: MeshBasicMaterial | null = null;
 
 /**
  * The strings, in one pass with premultiplied alpha: their cables cover what's
- * behind them (a thin dark veil by day), their bulbs add light on top (cool
+ * behind them (a pale veil in the sun, dark after dark), their bulbs add light on top (cool
  * white with the odd flashing one, faint by day, bright after dark).
  */
 export function curtainMaterial(): MeshBasicMaterial {
@@ -98,7 +98,7 @@ export function curtainMaterial(): MeshBasicMaterial {
 	float hw = max( 0.009, pu * 0.6 );
 	float line = ( 1.0 - smoothstep( hw - pu * 0.5, hw + pu * 0.5, abs( cx ) ) ) * 0.009 / hw;
 	float cover = mix( line, 2.0 * 0.009 / ${STRING_GAP.toFixed(3)}, smoothstep( 0.4, 1.0, pu / ${STRING_GAP.toFixed(3)} ) );
-	float alpha = min( cover * 2.4, 0.9 ) * ( 1.0 - 0.7 * night );
+	float alpha = min( cover * 3.0, 0.9 ) * ( 1.0 - 0.7 * night );
 	// The bulbs, every other string's half a step down, as the strings hang.
 	vec2 q = vec2( m.x / ${STRING_GAP.toFixed(3)}, m.y / ${BULB_GAP.toFixed(3)} );
 	q.y += 0.5 * mod( floor( q.x ), 2.0 );
@@ -116,7 +116,8 @@ export function curtainMaterial(): MeshBasicMaterial {
 	float k = 0.85 + 0.15 * sin( ledTime * ( 0.9 + 1.7 * h ) + h * 40.0 );
 	if ( h > 0.93 ) k = 0.45 + 3.0 * exp( - fract( ledTime / ( 1.4 + 1.6 * fract( h * 7.1 ) ) + h * 13.0 ) * 24.0 );
 	vec3 c = mix( vec3( 0.8, 0.9, 1.0 ), vec3( 1.0, 0.95, 0.86 ), step( 0.6, fract( h * 3.7 ) ) );
-	vec3 cable = vec3( 0.011, 0.013, 0.012 );
+	// White cable: a pale veil in the sun, dark against the night sky.
+	vec3 cable = mix( vec3( 0.62, 0.64, 0.66 ), vec3( 0.011, 0.013, 0.012 ), night );
 	gl_FragColor = vec4( cable * alpha + c * lit * k * mix( 0.012, 1.0, night ) * 10.0, alpha );
 }`,
     );

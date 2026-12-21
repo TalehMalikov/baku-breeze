@@ -93,8 +93,8 @@ export class Overlay {
     if (!this.calm) this.startSway();
   }
 
-  /** Story line `i` fades in `delay` seconds from now (and out at `outIn` seconds from now, if given). */
-  line(i: number, delay: number, outIn?: number): void {
+  /** Story line `i` fades in `delay` seconds from now (and out `hold` seconds after that, if given). */
+  line(i: number, delay: number, hold?: number): void {
     const el = this.lines[i];
     if (!el) return;
     const rise = this.calm ? 'none' : 'translateY(10px)';
@@ -105,7 +105,7 @@ export class Overlay {
       ],
       { duration: 2000, delay: delay * 1000, fill: 'both', easing: 'cubic-bezier(0.2, 0.6, 0.2, 1)' },
     );
-    if (outIn !== undefined) this.lineOut(i, outIn);
+    if (hold !== undefined) this.lineOut(i, delay + hold);
   }
 
   /** Story line `i` fades out `delay` seconds from now. */

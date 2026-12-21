@@ -5,10 +5,10 @@ import {
   MathUtils,
   Matrix4,
   Mesh,
+  PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
   Vector3,
-  type PerspectiveCamera,
   type Scene,
   type WebGLRenderer,
 } from 'three';
@@ -26,7 +26,7 @@ import { LAYER, SURFACE_Y, surfaceMaterial } from '../world/surfaces';
 import type { Terrain } from '../world/terrain';
 import { Avatar } from './avatar';
 import { createCarriage, type Carriage } from './carriage';
-import { ROOM, WINDOW } from './layout';
+import { LAMP_POWER, ROOM, SPILL, WINDOW } from './layout';
 import { WindowMagic } from './magic';
 import { Overlay } from './overlay';
 import { Soundtrack } from './sound';
@@ -69,8 +69,13 @@ const SPEED = { story: 6, drift: 1.6 } as const;
 /** Where the journey lands: on the Boulevard south of Deniz Mall, looking up at the Flame Towers. */
 const LANDING = { x: -40, z: 1000, yaw: MathUtils.degToRad(80), pitch: MathUtils.degToRad(6) } as const;
 
+/** The flight's arc: meters it climbs over the bay, and the height it comes in from over the water. */
+const FLIGHT = { rise: 70, approach: 34 } as const;
+
 /** The mist over the sea while the city is built, and the clear air it lifts to. */
 const MIST = 0.0034;
+/** Over the bay the air clears to a little better than the city's usual (back to normal on the way down). */
+const BAY_AIR = 0.55;
 
 /** Story timing, seconds after Begin. */
 const T = {
@@ -82,8 +87,8 @@ const T = {
   line2MinOut: 17.5,
   mistLift: 8.0, // seconds the mist takes to clear
   line3After: 2.2, // after line 2 has gone
-  line3Hold: 7.0,
-  inviteAfter: 4.6, // after line 3 appears
+  line3Hold: 5.6,
+  inviteAfter: 7.0, // after line 3 appears (it has faded by then: the invitation takes its place)
   lightsUp: 5.0, // the city lights come up over line 3
 } as const;
 
@@ -95,12 +100,12 @@ const F = {
   lean: [2.9, 4.9], // leaning in to the glass and through it
   dissolve: [3.7, 4.9],
   flow: [4.0, 7.0],
-  fly: 9.0, // the flight from the glass to the Boulevard
+  fly: 10.0, // the flight from the glass, up over the bay and down onto the Boulevard
 } as const;
 
 /** Camera poses in carriage space, for a wide screen and a tall one (blended by aspect). */
 const POSE = {
-  wide: { pos: new Vector3(-0.86, 1.6, -0.86), target: new Vector3(1.05, 1.36, 0.12), fov: 50 },
+  wide: { pos: new Vector3(-0.72, 1.33, -0.84), target: new Vector3(1.05, 1.42, 0.08), fov: 46 },
   tall: { pos: new Vector3(-0.78, 1.74, -0.52), target: new Vector3(1.05, 1.42, 0.04), fov: 74 },
 } as const;
 
@@ -154,6 +159,8 @@ export class Journey {
   private readonly magic: WindowMagic;
   private readonly steam = new Steam();
   private readonly pass: RenderPass;
+  /** The compartment's camera: the world camera's view with a near plane for things a hand's width away. */
+  private readonly innerCam = new PerspectiveCamera(50, 1, 0.02, 120);
   private readonly sea: Mesh;
   private readonly fog: FogExp2;
   private readonly clearAir: number;
@@ -163,6 +170,7 @@ export class Journey {
   /** Seconds since the page's intro started (animation clock) and since Begin (story clock). */
   private clock = 0;
   private story = -1;
+  /** performance.now() at Begin: the story runs on the wall clock, like the captions and the music. */
   private beganAt = 0;
   private startBuild: (() => void) | null = null;
   private city: IntroCity | null = null;
@@ -178,21 +186,25 @@ export class Journey {
   private speed: number = SPEED.story;
   private lastFrame = 0;
   private breathers: (() => void)[] = [];
+  /** Where the traveller mostly looks (head yaw, radians). */
+  private lookBias = -0.33;
 
   // Finale scratch.
   private readonly fromPos = new Vector3();
   private readonly fromQuat = new Quaternion();
-  private readonly flight = { p0: new Vector3(), p1: new Vector3(), p2: new Vector3(), p3: new Vector3(), q: new Quaternion(), length: 1, start: new Vector3() };
+  private readonly flight = { p0: new Vector3(), p1: new Vector3(), p2: new Vector3(), p3: new Vector3(), q: new Quaternion(), length: 1, from: new Vector3(), to: new Vector3() };
+  private readonly pos = new Vector3();
+  private readonly quat = new Quaternion();
   private readonly v1 = new Vector3();
   private readonly v2 = new Vector3();
   private readonly v3 = new Vector3();
   private readonly q1 = new Quaternion();
-  private readonly q2 = new Quaternion();
   private readonly m1 = new Matrix4();
   private readonly up = new Vector3(0, 1, 0);
 
   constructor(private readonly world: IntroWorld) {
     const { renderer, scene, camera, post, lighting } = world;
+    world.hud.setStatus(null); // the city's loading box: the story covers the load
     this.calm = this.overlay.reducedMotion;
     this.carriage = createCarriage(renderer);
     this.carriage.group.add(this.avatar.mesh, this.steam.mesh);
@@ -201,7 +213,7 @@ export class Journey {
     this.carriage.scene.traverse((o) => o.layers.enable(INTRO_LAYER));
 
     // The compartment is drawn after the city, over it, with the depth cleared: it's always nearer.
-    this.pass = new RenderPass(this.carriage.scene, camera);
+    this.pass = new RenderPass(this.carriage.scene, this.innerCam);
     this.pass.clear = false;
     this.pass.clearDepth = true;
     post.composer.insertPass(this.pass, 1);
@@ -232,7 +244,7 @@ export class Journey {
       if (this.stage === 'card') this.overlay.enableBegin(() => this.begin());
     });
 
-    if (import.meta.env.DEV) Object.assign(window, { bakuIntro: this });
+    if (import.meta.env.DEV) Object.assign(window, { bakuIntro: this, bakuIntroPose: POSE });
   }
 
   /** A sea for before the city exists: the city's own water material, out to the horizon. */
@@ -297,7 +309,7 @@ export class Journey {
     if (this.stage !== 'card') return;
     this.stage = 'story';
     this.story = 0;
-    this.beganAt = this.clock;
+    this.beganAt = performance.now();
     this.sound.start(T.line2);
     this.overlay.begun();
     this.overlay.line(0, T.line1, T.line1Out - T.line1);
@@ -346,7 +358,7 @@ export class Journey {
 
   private tick(dt: number): void {
     this.clock += dt;
-    if (this.story >= 0) this.story = this.clock - this.beganAt;
+    if (this.story >= 0) this.story = (performance.now() - this.beganAt) / 1000;
     const s = this.story;
 
     if (this.stage === 'story' || this.stage === 'reveal' || this.stage === 'invite') this.timeline(s);
@@ -369,7 +381,7 @@ export class Journey {
     if (this.revealAt >= 0) {
       const u = (s - this.revealAt) / T.mistLift;
       const k = smoother(u);
-      this.fog.density = Math.exp(Math.log(MIST) + (Math.log(this.clearAir) - Math.log(MIST)) * k);
+      this.fog.density = Math.exp(Math.log(MIST) + (Math.log(this.clearAir * BAY_AIR) - Math.log(MIST)) * k);
       if (this.line2OutAt >= 0 && s >= this.line2OutAt) {
         this.overlay.lineOut(1);
         this.line3At = s + T.line3After;
@@ -414,10 +426,12 @@ export class Journey {
     g.updateMatrixWorld(true);
 
     // The traveller looks out, turning now and then toward what's coming.
-    const look = 0.16 * Math.sin(t * 0.21 + 0.6) + 0.07 * Math.sin(t * 0.53);
-    this.avatar.update(t, this.stage === 'finale' ? look * Math.max(0, 1 - (this.story - this.finaleAt) / 1.5) : look, -roll * 0.6);
+    const look = this.lookBias + 0.1 * Math.sin(t * 0.21 + 0.6) + 0.05 * Math.sin(t * 0.53);
+    this.avatar.update(t, this.stage === 'finale' ? look * Math.max(0, 1 - (t - this.finaleAt) / 1.5) : look, -roll * 0.6);
     this.steam.update(t);
-    this.carriage.lamp.intensity = 2.4 * (1 + 0.015 * Math.sin(t * 13.1) * Math.sin(t * 3.7));
+    const flicker = 1 + 0.015 * Math.sin(t * 13.1) * Math.sin(t * 3.7);
+    this.carriage.lamps[0].intensity = LAMP_POWER * flicker;
+    this.carriage.lamps[1].intensity = LAMP_POWER * SPILL * flicker;
 
     // The window's magic and the camera.
     let magic = 0;
@@ -425,7 +439,8 @@ export class Journey {
     let gather = 0;
     let flow = 0;
     if (this.stage === 'finale' || this.stage === 'done') {
-      const f = this.story - this.finaleAt;
+      // On the animation clock: a hitch pauses the finale rather than jumping it.
+      const f = t - this.finaleAt;
       magic = smooth(F.magicIn[0], F.magicIn[1], f);
       dissolve = smooth(F.dissolve[0], F.dissolve[1], f);
       gather = smooth(F.gather[0], F.gather[1], f);
@@ -443,6 +458,7 @@ export class Journey {
     }
     const pixelScale = this.world.renderer.domElement.height / (2 * Math.tan(MathUtils.degToRad(camera.fov) / 2));
     this.magic.update(t, magic, dissolve, gather, flow, pixelScale);
+    this.syncInner();
     void dt;
   }
 
@@ -459,12 +475,14 @@ export class Journey {
   private chooseEyes(): void {
     if (this.stage !== 'invite') return;
     this.stage = 'finale';
-    this.finaleAt = this.story;
+    this.finaleAt = this.clock;
     this.overlay.chosen();
     this.sound.magic(F.magicIn[0] - 0.3);
+    // Where the camera starts, in the compartment (which keeps moving).
     const camera = this.world.camera;
-    this.fromPos.copy(camera.position);
-    this.fromQuat.copy(camera.quaternion);
+    const g = this.carriage.group;
+    this.fromPos.copy(camera.position).applyMatrix4(this.m1.copy(g.matrixWorld).invert());
+    this.fromQuat.copy(g.quaternion).invert().multiply(camera.quaternion);
     if (this.calm) {
       // Reduced motion: the window glows, the picture dips to dark and opens on the Boulevard.
       window.setTimeout(() => this.overlay.dark(true), 3200);
@@ -476,54 +494,61 @@ export class Journey {
   private finaleCamera(f: number): void {
     const camera = this.world.camera;
     const g = this.carriage.group;
-    // The eye line: from the traveller's eyes straight out of the window.
-    const eye = this.avatar.eye(this.v1).applyMatrix4(g.matrixWorld);
-    const outward = this.v2.set(1, 0.02, 0).transformDirection(g.matrixWorld);
-    const glass = this.v3.set(ROOM.halfX + 0.03, WINDOW.y - 0.02, this.avatar.eye(this.v3).z).applyMatrix4(g.matrixWorld);
-
     if (f < F.lean[1]) {
-      // Into the eye line, then leaning in to the glass and through it.
-      const a = smoother(f / F.toEye);
-      this.m1.lookAt(this.v1, this.v1.clone().add(outward), this.up);
+      // In the compartment: up beside the traveller's head into their eye line, then leaning in to the glass and through it.
+      const eye = this.avatar.eye(this.v1).add(this.v3.set(0, 0.05, -0.16));
+      const outward = this.v2.set(1, 0.015, 0).normalize();
+      this.m1.lookAt(eye, this.v3.copy(eye).add(outward), this.up);
       this.q1.setFromRotationMatrix(this.m1);
-      camera.position.lerpVectors(this.fromPos, eye, a);
-      camera.quaternion.slerpQuaternions(this.fromQuat, this.q1, a);
-      const lean = MathUtils.clamp((f - F.lean[0]) / (F.lean[1] - F.lean[0]), 0, 1);
+      const a = smoother(f / F.toEye);
+      this.pos.lerpVectors(this.fromPos, eye, a);
+      this.quat.slerpQuaternions(this.fromQuat, this.q1, a);
       // Slow at first, gathering speed toward the glass (a cubic ease-in): about 3 m/s at the pane.
-      camera.position.lerp(glass.clone().addScaledVector(outward, 0.02), lean * lean * lean);
+      const lean = MathUtils.clamp((f - F.lean[0]) / (F.lean[1] - F.lean[0]), 0, 1);
+      this.pos.lerp(this.v3.set(ROOM.halfX + 0.05, WINDOW.y - 0.04, eye.z + 0.04), lean * lean * lean);
+      camera.position.copy(this.pos).applyMatrix4(g.matrixWorld);
+      camera.quaternion.copy(g.quaternion).multiply(this.quat);
       this.setFov(MathUtils.lerp(this.restFov(), 58, a));
-      // The traveller's head leaves the frame as we take their place.
-      this.avatar.mesh.visible = camera.position.distanceTo(eye) > 0.5;
+      // The traveller stays beside us until we pass them.
+      this.avatar.mesh.visible = this.pos.x < eye.x + 0.12;
       if (f > F.lean[1] - 0.6 && !this.overlay.root.classList.contains('flying')) this.overlay.flying();
-      this.flight.start.copy(camera.position);
       return;
     }
-    if (!this.flightReady) this.planFlight(outward);
+    if (!this.flightReady) this.planFlight(this.v2.set(1, 0, 0).transformDirection(g.matrixWorld));
     const x = (f - F.lean[1]) / F.fly;
     const fl = this.flight;
     const u = flightCurve(x, (3 * F.fly) / fl.length);
-    // Cubic Bézier.
+    // Along a cubic Bezier: up and out over the bay, round and down onto the Boulevard.
     const p = camera.position;
     const iu = 1 - u;
     p.copy(fl.p0).multiplyScalar(iu * iu * iu);
     p.addScaledVector(fl.p1, 3 * iu * iu * u).addScaledVector(fl.p2, 3 * iu * u * u).addScaledVector(fl.p3, u * u * u);
-    // Look ahead along the path, then settle into the landing view.
-    const ahead = this.v3;
-    const u2 = Math.min(u + 0.04, 1);
-    const ju = 1 - u2;
-    ahead.copy(fl.p0).multiplyScalar(ju * ju * ju).addScaledVector(fl.p1, 3 * ju * ju * u2).addScaledVector(fl.p2, 3 * ju * u2 * u2).addScaledVector(fl.p3, u2 * u2 * u2);
-    if (ahead.distanceToSquared(p) > 1e-6) {
-      this.m1.lookAt(p, ahead, this.up);
-      this.q1.setFromRotationMatrix(this.m1);
-    }
-    this.q2.copy(fl.q);
-    camera.quaternion.slerpQuaternions(this.q1, this.q2, smooth(0.45, 0.97, u));
+    // Looking out ahead at first, then at the city in front of the landing, settling into the walking view.
+    const focus = this.v3.lerpVectors(fl.from, fl.to, smooth(0.08, 0.8, u));
+    this.m1.lookAt(p, focus, this.up);
+    this.q1.setFromRotationMatrix(this.m1);
+    camera.quaternion.slerpQuaternions(this.q1, fl.q, smooth(0.8, 1, u));
     this.setFov(MathUtils.lerp(58, this.city?.player.baseFov ?? 60, smooth(0.3, 1, u)));
+    this.fog.density = this.clearAir * MathUtils.lerp(BAY_AIR, 1, smooth(0.35, 1, u));
     this.avatar.mesh.visible = false;
     if (x >= 1) this.land(false);
   }
 
   private flightReady = false;
+
+  /** The compartment's camera follows the world camera. */
+  private syncInner(): void {
+    const c = this.world.camera;
+    const i = this.innerCam;
+    i.position.copy(c.position);
+    i.quaternion.copy(c.quaternion);
+    if (i.fov !== c.fov || i.aspect !== c.aspect) {
+      i.fov = c.fov;
+      i.aspect = c.aspect;
+      i.updateProjectionMatrix();
+    }
+    i.updateMatrixWorld();
+  }
 
   private restFov(): number {
     return this.restPose(new Vector3(), new Vector3());
@@ -534,20 +559,25 @@ export class Journey {
     this.flightReady = true;
     const fl = this.flight;
     const ground = this.city ? Math.max(this.city.terrain.heightAt(LANDING.x, LANDING.z), 0) : 2;
-    fl.p3.set(LANDING.x, ground + 1.7, LANDING.z);
+    const out = outward.setY(0).normalize();
+    const fwd = new Vector3(-Math.sin(LANDING.yaw), 0, -Math.cos(LANDING.yaw));
     fl.p0.copy(this.world.camera.position);
-    const span = fl.p0.distanceTo(fl.p3);
-    fl.p1.copy(fl.p0).addScaledVector(outward.setY(0).normalize(), span * 0.32);
-    fl.p1.y += 16;
-    const fwd = this.v1.set(-Math.sin(LANDING.yaw), 0, -Math.cos(LANDING.yaw));
-    fl.p2.copy(fl.p3).addScaledVector(fwd, -span * 0.3);
-    fl.p2.y += 9;
+    fl.p3.set(LANDING.x, ground + 1.7, LANDING.z);
+    const span = Math.hypot(fl.p3.x - fl.p0.x, fl.p3.z - fl.p0.z);
+    fl.p1.copy(fl.p0).addScaledVector(out, span * 0.3);
+    fl.p1.y += FLIGHT.rise;
+    fl.p2.copy(fl.p3).addScaledVector(fwd, -span * 0.42);
+    fl.p2.y += FLIGHT.approach;
+    // What the camera looks at: far out ahead of the window at first, then the city in front of the landing.
+    fl.from.copy(fl.p0).addScaledVector(out, 1500);
+    fl.to.copy(fl.p3).addScaledVector(fwd, 400);
+    fl.to.y += 400 * Math.tan(LANDING.pitch);
     // Rough length of the curve.
     let len = 0;
     const a = new Vector3().copy(fl.p0);
     const b = new Vector3();
-    for (let i = 1; i <= 24; i++) {
-      const u = i / 24;
+    for (let i = 1; i <= 32; i++) {
+      const u = i / 32;
       const iu = 1 - u;
       b.copy(fl.p0).multiplyScalar(iu * iu * iu).addScaledVector(fl.p1, 3 * iu * iu * u).addScaledVector(fl.p2, 3 * iu * u * u).addScaledVector(fl.p3, u * u * u);
       len += a.distanceTo(b);

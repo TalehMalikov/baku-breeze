@@ -1,7 +1,7 @@
 import { Color, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { packStyle, personGeometry, POSE, WEAR, type StyleField } from '../world/peopleBody';
 import { peopleMaterial } from '../world/peopleShading';
-import { BENCH } from './layout';
+import { BENCH, SEAT } from './layout';
 
 /*
  * The traveller: the owner's avatar, sitting on the bench and looking out of
@@ -17,7 +17,7 @@ export const AVATAR = {
   /** Height in meters (the people are modeled about 1.75 m tall). */
   height: 1.76,
   skin: '#c9a184',
-  hair: '#1c1512',
+  hair: '#2e1f16',
   /** 'short' (on the scalp), 'jaw', 'shoulders', 'long' (falling hair), 'ponytail' or 'bun'. */
   hairStyle: 'short' as 'short' | 'jaw' | 'shoulders' | 'long' | 'ponytail' | 'bun',
   /** 0 none, 1 stubble, 2 short beard, 3 moustache (seen from behind, it barely shows). */
@@ -31,8 +31,7 @@ export const AVATAR = {
   accent: '#9a7b58',
 } as const;
 
-/** Where the traveller sits on the bench (carriage space): the seat's surface under the hips. */
-export const SEAT_SPOT = { x: -0.09, y: BENCH.seat - 0.005, z: -0.24 } as const;
+const SEAT_SPOT = SEAT;
 
 const FABRIC = { wool: 0, down: 1, leather: 2, knit: 3 } as const;
 const LEGS = { trousers: 0, jeans: 1, skinny: 2, leggings: 3 } as const;

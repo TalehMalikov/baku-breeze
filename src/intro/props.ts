@@ -1,5 +1,5 @@
 import { BufferGeometry, CylinderGeometry, SphereGeometry } from 'three';
-import { BENCH, LAMP, PALETTE, ROOM, TABLE, TEA } from './layout';
+import { BENCH, LAMP, PALETTE, ROOM, SCONCE, TABLE, TEA } from './layout';
 import type { Kit } from './kit';
 
 /*
@@ -77,8 +77,16 @@ export function addProps(kit: Kit): void {
   kit.cylinder('brass', 0.0075, 0.0075, 0.22, P.brass, { at: [LAMP.x, base + 0.16, LAMP.z] }, 10);
   kit.lathe('brass', [[0, 0], [0.016, 0], [0.018, 0.012], [0.008, 0.02], [0, 0.02]], P.brass, { at: [LAMP.x, base + 0.26, LAMP.z] }, 16);
   const shade = pleatedShade(0.108, 0.066, 0.165, 12);
-  kit.add('glow', shade, '#ffb877', { at: [LAMP.x, LAMP.y + 0.035, LAMP.z] });
+  kit.add('glow', shade, '#c27a3a', { at: [LAMP.x, LAMP.y + 0.035, LAMP.z] });
   kit.lathe('brass', [[0.108, 0], [0.112, 0.004], [0.108, 0.008]], P.brass, { at: [LAMP.x, LAMP.y + 0.035 - 0.0825 - 0.004, LAMP.z] }, 32);
+
+  // --- A brass sconce on the panel left of the window: a round plate, a curled arm, a tulip of amber glass.
+  const sc = SCONCE;
+  kit.lathe('brass', [[0, 0], [0.042, 0], [0.047, 0.007], [0.032, 0.017], [0, 0.019]], P.brass, { at: [sc.x, sc.y, sc.z], rot: [0, 0, Math.PI / 2] }, 24);
+  kit.rod('brass', [sc.x - 0.015, sc.y, sc.z], [sc.x - 0.09, sc.y + 0.012, sc.z], 0.006, P.brass);
+  kit.rod('brass', [sc.x - 0.09, sc.y + 0.012, sc.z], [sc.x - 0.125, sc.y + 0.06, sc.z], 0.006, P.brass);
+  kit.lathe('brass', [[0, 0], [0.012, 0], [0.02, 0.012], [0.018, 0.016], [0, 0.016]], P.brass, { at: [sc.x - 0.125, sc.y + 0.058, sc.z] }, 16);
+  kit.lathe('glow', [[0, 0], [0.018, 0.002], [0.036, 0.03], [0.046, 0.066], [0.05, 0.098], [0.047, 0.104]], '#b06a32', { at: [sc.x - 0.125, sc.y + 0.07, sc.z] }, 24);
 
   // --- The luggage rack above the window: two brass rails on brackets, slats between, an old suitcase.
   const hx = ROOM.halfX;

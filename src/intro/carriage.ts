@@ -1,7 +1,6 @@
 import {
   BufferGeometry,
   Color,
-  DirectionalLight,
   ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
@@ -13,15 +12,17 @@ import {
   PlaneGeometry,
   PMREMGenerator,
   PointLight,
+  SpotLight,
   Scene,
   Shape,
+  ShapeGeometry,
   Vector2,
   type Material,
   type Texture,
   type WebGLRenderer,
 } from 'three';
 import { Kit, roundedRect } from './kit';
-import { BENCH, LAMP, PALETTE, ROOM, TABLE, WINDOW } from './layout';
+import { BENCH, LAMP, LAMP_POWER, PALETTE, ROOM, SCONCE, SEAT, SPILL, TABLE, WINDOW } from './layout';
 import { addProps } from './props';
 import { carpetTexture, frostTexture, roomTexture, upholsteryTexture, woodTexture } from './textures';
 
@@ -71,7 +72,7 @@ function materials(textures: { wood: Texture; uph: Texture; carpet: Texture; fro
     wood: new MeshPhysicalMaterial({ map: textures.wood, vertexColors: true, roughness: 0.48, clearcoat: 0.55, clearcoatRoughness: 0.22, envMapIntensity: 0.8 }),
     paint: new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, envMapIntensity: 0.5 }),
     fabric: new MeshPhysicalMaterial({ map: textures.uph, vertexColors: true, roughness: 0.92, sheen: 0.7, sheenRoughness: 0.5, sheenColor: new Color('#d08a6a'), envMapIntensity: 0.4 }),
-    velvet: new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.9, sheen: 1, sheenRoughness: 0.35, sheenColor: new Color('#7fb08f'), envMapIntensity: 0.4 }),
+    velvet: new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.9, sheen: 1, sheenRoughness: 0.35, sheenColor: new Color('#4e7a60'), envMapIntensity: 0.4 }),
     carpet: new MeshStandardMaterial({ map: textures.carpet, vertexColors: true, roughness: 0.96, envMapIntensity: 0.3 }),
     brass: new MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.3, envMapIntensity: 1.3 }),
     misc: new MeshStandardMaterial({ vertexColors: true, roughness: 0.55, envMapIntensity: 0.7 }),
@@ -146,7 +147,8 @@ export interface Carriage {
   /** Moves along the train's path (world space). */
   group: Group;
   materials: Material[];
-  lamp: PointLight;
+  /** The table lamp's spot and spill, at LAMP_POWER and LAMP_POWER * SPILL (flickered by the journey). */
+  lamps: [SpotLight, PointLight];
   dispose(): void;
 }
 
@@ -158,6 +160,7 @@ export function createCarriage(renderer: WebGLRenderer): Carriage {
   scene.add(group);
 
   const tex = { wood: woodTexture(), uph: upholsteryTexture(), carpet: carpetTexture(), frost: frostTexture() };
+  tex.uph.repeat.set(5, 5); // buta a hand's width tall
   const mats = materials(tex);
   const kit = new Kit(0.9, shade);
   const P = PALETTE;
@@ -201,11 +204,11 @@ export function createCarriage(renderer: WebGLRenderer): Carriage {
 
   // --- The other walls: panelled, with the sliding door in the front wall.
   kit.box('wood', WALL_T, H, hz * 2, P.mahogany, { at: [-hx - WALL_T / 2, H / 2, 0] }, [1, 6, 8]);
-  kit.box('wood', hx * 2, H, WALL_T, P.mahogany, { at: [0, H / 2, -hz - WALL_T / 2] }, [8, 6, 1]);
+  kit.box('wood', hx * 2 + WALL_T * 2, H, WALL_T, P.mahogany, { at: [0, H / 2, -hz - WALL_T / 2] }, [8, 6, 1]);
   // Front wall, round the door opening (x from DOOR.x0 to DOOR.x1, up to 1.95).
   const DOOR = { x0: -0.62, x1: 0.08, top: 1.95 };
-  kit.box('wood', DOOR.x0 + hx, H, WALL_T, P.mahogany, { at: [(-hx + DOOR.x0) / 2, H / 2, hz + WALL_T / 2] }, [2, 6, 1]);
-  kit.box('wood', hx - DOOR.x1, H, WALL_T, P.mahogany, { at: [(DOOR.x1 + hx) / 2, H / 2, hz + WALL_T / 2] }, [4, 6, 1]);
+  kit.box('wood', DOOR.x0 + hx + WALL_T, H, WALL_T, P.mahogany, { at: [(-hx - WALL_T + DOOR.x0) / 2, H / 2, hz + WALL_T / 2] }, [2, 6, 1]);
+  kit.box('wood', hx - DOOR.x1 + WALL_T, H, WALL_T, P.mahogany, { at: [(DOOR.x1 + hx + WALL_T) / 2, H / 2, hz + WALL_T / 2] }, [4, 6, 1]);
   kit.box('wood', DOOR.x1 - DOOR.x0, H - DOOR.top, WALL_T, P.mahogany, { at: [(DOOR.x0 + DOOR.x1) / 2, (H + DOOR.top) / 2, hz + WALL_T / 2] });
   // The door itself, a hand's width into its track: a panel with a frosted light, a brass pull and its frame.
   const doorW = DOOR.x1 - DOOR.x0;
@@ -214,7 +217,7 @@ export function createCarriage(renderer: WebGLRenderer): Carriage {
   kit.box('wood', doorW, 0.2, 0.035, P.frame, { at: [doorX, DOOR.top - 0.1, hz + 0.012] });
   kit.box('wood', 0.09, DOOR.top - 1.1, 0.035, P.frame, { at: [DOOR.x0 + 0.045, (DOOR.top + 0.9) / 2 - 0.05, hz + 0.012] });
   kit.box('wood', 0.09, DOOR.top - 1.1, 0.035, P.frame, { at: [DOOR.x1 - 0.045, (DOOR.top + 0.9) / 2 - 0.05, hz + 0.012] });
-  kit.add('frost', new PlaneGeometry(doorW - 0.18, DOOR.top - 1.1 - 0.1), '#ffffff', { at: [doorX, (DOOR.top + 0.9) / 2 - 0.05, hz + 0.02], rot: [0, Math.PI, 0] }, true);
+  kit.add('frost', new PlaneGeometry(doorW - 0.18, DOOR.top - 1.1 - 0.1), '#7a644a', { at: [doorX, (DOOR.top + 0.9) / 2 - 0.05, hz + 0.02], rot: [0, Math.PI, 0] }, true);
   kit.box('brass', 0.02, 0.22, 0.03, P.brass, { at: [DOOR.x1 - 0.12, 1.05, hz - 0.01] });
   kit.box('wood', 0.04, DOOR.top, 0.07, P.mahoganyDark, { at: [DOOR.x0 - 0.02, DOOR.top / 2, hz - 0.005] });
   kit.box('wood', 0.04, DOOR.top, 0.07, P.mahoganyDark, { at: [DOOR.x1 + 0.02, DOOR.top / 2, hz - 0.005] });
@@ -234,6 +237,18 @@ export function createCarriage(renderer: WebGLRenderer): Carriage {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2.5, uv.getY(i));
   kit.add('carpet', runner, '#ffffff', { at: [-0.32, 0.004, 0] }, true);
   kit.add('paint', ceiling(), P.ceiling);
+  // The end walls' arched tops, up to the ceiling.
+  for (const z of [-hz, hz]) {
+    const lun = new Shape();
+    lun.moveTo(-hx, H - 0.02);
+    for (let i = 0; i <= 16; i++) {
+      const x = -hx + (i / 16) * hx * 2;
+      lun.lineTo(x, H + ROOM.crown * (1 - (x / hx) ** 2) + 0.005);
+    }
+    lun.lineTo(hx, H - 0.02);
+    lun.closePath();
+    kit.add('wood', new ShapeGeometry(lun), P.mahogany, { at: [0, 0, z], rot: [0, z > 0 ? Math.PI : 0, 0] });
+  }
   for (const z of [-0.75, 0, 0.75]) {
     const rib = ceiling();
     rib.scale(1, 1, 0.03 / (hz * 2));
@@ -291,15 +306,27 @@ export function createCarriage(renderer: WebGLRenderer): Carriage {
   }
 
   // --- Light: the table lamp, the ceiling bowl, the night through the window, a little fill.
-  const lamp = new PointLight('#ffb064', 2.4, 0, 2);
-  lamp.position.set(LAMP.x, LAMP.y, LAMP.z);
-  const bowl = new PointLight('#ffcf94', 0.9, 0, 2);
+  // The shade sends most of the lamp's light down onto the table; a little spills round the room.
+  const lamp = new SpotLight('#ffb064', LAMP_POWER, 0, 1.15, 0.75, 2);
+  lamp.position.set(LAMP.x, LAMP.y + 0.08, LAMP.z);
+  lamp.target.position.set(LAMP.x - 0.25, TABLE.top, LAMP.z - 0.25);
+  const spill = new PointLight('#ffa65a', LAMP_POWER * SPILL, 0, 2);
+  spill.position.set(LAMP.x - 0.05, LAMP.y + 0.1, LAMP.z);
+  const sconce = new PointLight('#ffb36b', 0.06, 0, 2);
+  sconce.position.set(SCONCE.x - 0.12, SCONCE.y + 0.05, SCONCE.z);
+  // The sconce's glow catching the traveller's cheek, ear and shoulder (a narrow spot, so the walls by it stay dark).
+  const kicker = new SpotLight('#ffb46a', 0.8, 0, 0.3, 0.7, 2);
+  kicker.position.copy(sconce.position);
+  kicker.target.position.set(SEAT.x, SEAT.y + 0.78, SEAT.z);
+  const bowl = new PointLight('#ffcf94', 0.12, 0, 2);
   bowl.position.set(0, H + ROOM.crown - 0.2, 0);
-  const night = new DirectionalLight('#6d8cc8', 0.22);
-  night.position.set(hx + 3, WINDOW.y + 0.5, WINDOW.z - 0.4);
-  night.target.position.set(0, 1, 0);
-  const fill = new HemisphereLight('#3b3550', '#2b170e', 0.32);
-  group.add(lamp, bowl, night, night.target, fill);
+  // The night through the window on the traveller's face and the table: a spot from outside, so it
+  // never glints off the varnish by the camera.
+  const night = new SpotLight('#7d9ad6', 2.4, 0, 0.5, 0.8, 2);
+  night.position.set(hx + 1.4, WINDOW.y + 0.25, WINDOW.z - 0.15);
+  night.target.position.set(SEAT.x + 0.1, SEAT.y + 0.6, SEAT.z);
+  const fill = new HemisphereLight('#3b3550', '#2b170e', 0.1);
+  group.add(lamp, lamp.target, spill, sconce, kicker, kicker.target, bowl, night, night.target, fill);
 
   // Reflections in brass, glass and varnish: the little painted room.
   const pmrem = new PMREMGenerator(renderer);
@@ -308,14 +335,14 @@ export function createCarriage(renderer: WebGLRenderer): Carriage {
   room.dispose();
   pmrem.dispose();
   scene.environment = env;
-  scene.environmentIntensity = 0.55;
+  scene.environmentIntensity = 0.35;
 
   const all: Material[] = Object.values(mats);
   return {
     scene,
     group,
     materials: all,
-    lamp,
+    lamps: [lamp, spill],
     dispose() {
       group.traverse((o) => (o as Mesh).geometry?.dispose());
       for (const m of all) m.dispose();

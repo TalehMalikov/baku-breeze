@@ -38,7 +38,7 @@ function rng(seed: number): () => number {
 
 /**
  * Wood grain, near white with darker streaks (the parts' vertex colors give the
- * species): long fibers running along U, waving with the figure, tiling both ways.
+ * species): fine straight fibers along U with a soft ribbon figure, tiling both ways.
  */
 export function woodTexture(): Texture {
   const W = 512;
@@ -46,27 +46,32 @@ export function woodTexture(): Texture {
   const [c, ctx] = canvas(W, H);
   const img = ctx.createImageData(W, H);
   const r = rng(11);
-  // Periodic waves (integer periods across the tile) bend the fibers.
-  const waves = Array.from({ length: 5 }, (_, i) => ({ k: (i + 1) * (r() < 0.5 ? 1 : 2), a: (r() * 9) / (i + 1), p: r() * 6.28 }));
-  const rows = Array.from({ length: 6 }, (_, i) => ({ k: i + 2, a: r() * 0.6, p: r() * 6.28 }));
+  // Gentle periodic waves (integer periods across the tile) bend the fibers a little.
+  const waves = Array.from({ length: 4 }, (_, i) => ({ k: i + 1, a: (r() * 3) / (i + 1), p: r() * 6.28 }));
+  // Grain lines at a few spacings (whole periods per tile), mixed so the spacing looks irregular.
+  const grain = [37, 53, 71, 97].map((k) => ({ k, a: 0.5 + r() * 0.5, p: r() * 6.28 }));
+  // Per-row fibers: a random brightness for every pixel row, smoothed a little.
+  const fiber = new Float32Array(H);
+  for (let y = 0; y < H; y++) fiber[y] = r() - 0.5;
+  for (let pass = 0; pass < 2; pass++) for (let y = 0; y < H; y++) fiber[y] = (fiber[y] * 2 + fiber[(y + 1) % H] + fiber[(y + H - 1) % H]) / 4;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const u = (x / W) * Math.PI * 2;
       let bend = 0;
       for (const w of waves) bend += w.a * Math.sin(u * w.k + w.p);
       const yy = y + bend;
-      // Growth rings: bands of different widths, a sharper dark edge on one side.
-      const ring = yy * 0.11;
-      let g = Math.sin(ring) * 0.5 + 0.5;
-      g = g ** 3;
-      let fine = 0;
-      for (const w of rows) fine += w.a * Math.sin(((yy + w.k * 3.1) / H) * Math.PI * 2 * (w.k * 9) + w.p);
-      const pore = r() < 0.06 ? 0.12 : 0;
-      const v = 0.9 - 0.28 * g - 0.05 * fine - pore + (r() - 0.5) * 0.04;
+      const t = (yy / H) * Math.PI * 2;
+      let g = 0;
+      for (const w of grain) g += w.a * Math.sin(t * w.k + w.p);
+      g = Math.max(0, g / 2.4) ** 2; // thin dark lines
+      const ribbon = Math.sin(t * 3 + 1.3 + Math.sin(u * 2) * 0.4) * 0.5 + 0.5;
+      const f = fiber[((Math.round(yy) % H) + H) % H];
+      const pore = r() < 0.015 ? 0.08 : 0;
+      const v = 0.86 - 0.16 * g - 0.08 * ribbon + 0.16 * f - pore;
       const i = (y * W + x) * 4;
       img.data[i] = Math.max(0, Math.min(255, 255 * v));
-      img.data[i + 1] = Math.max(0, Math.min(255, 255 * (v * 0.94)));
-      img.data[i + 2] = Math.max(0, Math.min(255, 255 * (v * 0.88)));
+      img.data[i + 1] = Math.max(0, Math.min(255, 255 * (v * 0.95)));
+      img.data[i + 2] = Math.max(0, Math.min(255, 255 * (v * 0.9)));
       img.data[i + 3] = 255;
     }
   }

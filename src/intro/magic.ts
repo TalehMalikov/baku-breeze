@@ -62,9 +62,9 @@ void main() {
 	float along = max( dot( toLamp, dir ), 0.0 );
 	float perp = length( toLamp - dir * along );
 	vec3 warm = vec3( 1.0, 0.62, 0.3 );
-	vec3 col = warm * ( 0.55 * exp( - perp * perp / 0.0016 ) + 0.06 * exp( - perp * perp / 0.05 ) ) * uReflect;
+	vec3 col = warm * ( 0.16 * exp( - perp * perp / 0.0012 ) + 0.012 * exp( - perp * perp / 0.04 ) ) * uReflect;
 	// A faint warm sheen of the lit room, stronger toward the bottom and at grazing angles.
-	float sheen = 0.012 + 0.02 * smoothstep( 0.2, - 0.45, vPane.y );
+	float sheen = 0.003 + 0.006 * smoothstep( 0.2, - 0.45, vPane.y );
 	col += warm * sheen * uReflect;
 
 	float d = roundRect( vPane, uHalf, uRadius ); // < 0 inside the pane
@@ -76,13 +76,13 @@ void main() {
 		vec2 q = vPane * 3.2;
 		vec2 flow = vec2( mFbm( q + vec2( t * 0.22, - t * 0.15 ) ), mFbm( q + vec2( 4.3 - t * 0.18, 1.7 + t * 0.2 ) ) );
 		float veins = mFbm( q * 1.6 + flow * 2.4 + vec2( 0.0, t * 0.35 ) );
-		veins = pow( smoothstep( 0.35, 0.85, veins ), 1.6 );
-		float rim = exp( d / 0.035 ) * 1.6;
-		float sparkle = step( 0.985, mHash( floor( vPane * 140.0 ) + floor( t * 9.0 ) ) ) * 3.0;
+		veins = pow( smoothstep( 0.5, 0.85, veins ), 2.2 );
+		float rim = exp( d / 0.03 );
+		float sparkle = step( 0.988, mHash( floor( vPane * 160.0 ) + floor( t * 9.0 ) ) ) * 1.2;
 		vec3 gold = vec3( 1.0, 0.72, 0.36 );
 		vec3 white = vec3( 1.0, 0.93, 0.82 );
-		col += ( gold * ( veins * 1.6 + 0.12 ) + white * sparkle * veins ) * reach * uMagic * 1.4;
-		col += mix( gold, white, 0.4 ) * rim * uMagic * 2.0;
+		col += ( gold * ( veins * 0.32 + 0.008 ) + white * sparkle * ( 0.15 + veins ) ) * reach * uMagic;
+		col += mix( gold, white, 0.4 ) * rim * uMagic * 0.35;
 	}
 	if ( uDissolve > 0.0 ) {
 		// Burns away from the middle out, along a ragged glowing edge.
@@ -90,7 +90,7 @@ void main() {
 		float edge = uDissolve * 1.25 - n;
 		if ( edge > 0.04 ) discard;
 		float burn = exp( - abs( edge ) / 0.02 );
-		col += vec3( 1.0, 0.78, 0.45 ) * burn * 9.0 + vec3( 1.0, 0.95, 0.85 ) * pow( burn, 6.0 ) * 18.0;
+		col += vec3( 1.0, 0.72, 0.38 ) * burn * 1.1 + vec3( 1.0, 0.95, 0.85 ) * pow( burn, 6.0 ) * 2.4;
 	}
 	gl_FragColor = vec4( col, 1.0 );
 }`;
@@ -133,7 +133,7 @@ void main() {
 	float a = exp( - r * 3.5 ) * vAlpha;
 	if ( a < 0.003 ) discard;
 	vec3 col = mix( vec3( 1.0, 0.7, 0.32 ), vec3( 1.0, 0.95, 0.85 ), vHue );
-	gl_FragColor = vec4( col * a * 4.0, 1.0 );
+	gl_FragColor = vec4( col * a * 1.3, 1.0 );
 }`;
 
 const MOTES = 420;
@@ -228,7 +228,7 @@ export class WindowMagic {
     m.uFlow.value = flow;
     m.uScale.value = pixelScale;
     this.motes.visible = gather > 0.001 && flow < 1.25;
-    this.flood.intensity = 3.2 * magic * (1 - 0.6 * dissolve) + 6 * dissolve * (1 - dissolve);
+    this.flood.intensity = 0.9 * magic * (1 - 0.6 * dissolve) + 1.6 * dissolve * (1 - dissolve);
   }
 
   dispose(): void {

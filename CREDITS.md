@@ -104,6 +104,8 @@ The shapes, colours and lights were checked against these Wikimedia Commons phot
 - https://commons.wikimedia.org/wiki/File:Soyuq_%C9%99ll%C9%99r,_isti_%C3%BCr%C9%99k_yarmarkas%C4%B1n%C4%B1n_giri%C5%9Fi.jpg (Nemoralis, CC BY 4.0)
 - https://commons.wikimedia.org/wiki/Category:Fountains_Square_Christmas_Market: three "Cat in Fountains Square Christmas Market" photos (Aykhan Zayedzadeh, CC BY 4.0)
 
+The round 13 rebuild (2026-12-21) was also compared side by side with press photos, looked at for reference only (nothing from them is in the repository): Day.Az's gallery of the 2026–27 market's opening (28 November 2026, https://news.day.az/), AZƏRTAC's 2025 gallery of the Azneft tree going up (https://azertag.az/), Trend.az's New Year gallery of 30 December 2025 (https://www.trend.az/), Report.az, and the 1news.az gallery of 15 December 2025.
+
 Where Commons had nothing, these press and fund photo pages were looked at for reference only (nothing from them is in the repository): the Nargis Fund's 2026–27 opening gallery (https://nargisfund.com/az/fairs/soyuq-ll-r-i-sti-ur-k-2026-2027-acilis/), Day.Az (https://news.day.az/azerinews/1877756.html), AZƏRTAC (https://azertag.az/en/xeber/baku_on_new_years_eve_new_years_trees_lights_and_moments_of_joy-3928907, https://azertag.az/en/xeber/baku_prepares_for_arrival_of_the_new_year___photos-2870944) and 1news.az (https://1news.az/az/news/20251215125241713-Baki-yeni-ile-bele-hazirlashir-FOTO).
 
 ## Intro traveller (2026-12-21)

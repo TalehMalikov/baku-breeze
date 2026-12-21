@@ -456,8 +456,10 @@ export class Journey {
       dissolve = smooth(F.dissolve[0], F.dissolve[1], f);
       gather = smooth(F.gather[0], F.gather[1], f);
       flow = MathUtils.clamp((f - F.flow[0]) / (F.flow[1] - F.flow[0]), 0, 1.3);
-      if (this.stage === 'finale') this.finaleCamera(f);
-    } else {
+      if (this.stage === 'finale' && !this.calm) this.finaleCamera(f);
+    }
+    // At rest in the compartment (and there throughout the finale with reduced motion: the window glows, the picture dips).
+    if ((this.stage !== 'finale' && this.stage !== 'done') || (this.calm && this.stage === 'finale')) {
       const fov = this.restPose(this.v1, this.v2);
       this.v1.applyMatrix4(g.matrixWorld);
       this.v2.applyMatrix4(g.matrixWorld);

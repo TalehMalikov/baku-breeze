@@ -52,6 +52,7 @@ import { Traffic } from './world/traffic';
 import { BusStops } from './world/busStops';
 import { BoatTour } from './world/boatTour';
 import { Pedestrians } from './world/pedestrians';
+import { NewYear, setSeasonDate } from './world/newYear';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
@@ -175,6 +176,9 @@ if (busStops) scene.add(busStops.group);
 const boatTour = new BoatTour(terrain);
 boatTour.setTime(startTime.hours);
 scene.add(boatTour.group);
+// Baku's New Year: the tree at Azneft, the trees and lights on Fountain Square and Tarqovu (in season only).
+const newYear = new NewYear(terrain);
+scene.add(newYear.group);
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
@@ -220,12 +224,15 @@ district
 // The lighting first, so the shaders compile for the sky's reflections and the sun as they'll be drawn.
 lighting.update(performance.now(), camera.position);
 await warmUp(renderer, scene, camera);
+// Compiled and uploaded with the rest above; now shown only if it's the season on the clock.
+setSeasonDate(startTime);
 hud.setStatus(null);
 
 const timePanel = new TimePanel(startTime, (t) => {
   lighting.setTime(t);
   pedestrians.setTime(t.hours);
   boatTour.setTime(t.hours);
+  setSeasonDate(t);
 });
 const viewLink = new ViewLink(player, () => timePanel.value);
 // A phone's browser can drop the 3D context when memory runs short. three.js brings it back
@@ -252,7 +259,7 @@ new ContextMenu(renderer.domElement, {
 new Credits();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -301,6 +308,7 @@ renderer.setAnimationLoop((timestamp) => {
   lighting.atmosphere.update(timer.getElapsed(), camera.position);
   farShadow.update(sun.direction, sun.light.intensity > 0, camera);
   updateLandmarks(timer.getElapsed());
+  newYear.update(timer.getElapsed(), camera, renderer);
   updateTrees(camera, altitude);
   crossroads.update(dt, camera);
   traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);

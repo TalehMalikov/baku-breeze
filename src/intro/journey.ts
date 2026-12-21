@@ -213,7 +213,7 @@ export class Journey {
     world.hud.setStatus(null); // the city's loading box: the story covers the load
     this.calm = this.overlay.reducedMotion;
     this.carriage = createCarriage(renderer);
-    this.carriage.group.add(this.avatar.mesh, this.steam.mesh);
+    this.carriage.group.add(this.avatar.root, this.steam.mesh);
     this.magic = new WindowMagic(this.carriage.group);
     // Everything in the compartment is seen in both phases (intro layer before the city, layer 0 after).
     this.carriage.scene.traverse((o) => o.layers.enable(INTRO_LAYER));
@@ -530,7 +530,7 @@ export class Journey {
       camera.quaternion.copy(g.quaternion).multiply(this.quat);
       this.setFov(MathUtils.lerp(this.restFov(), 58, a));
       // The traveller stays beside us until we pass them.
-      this.avatar.mesh.visible = this.pos.x < eye.x + 0.12;
+      this.avatar.root.visible = this.pos.x < eye.x + 0.12;
       if (f > F.lean[1] - 0.6 && !this.overlay.root.classList.contains('flying')) this.overlay.flying();
       return;
     }
@@ -550,7 +550,7 @@ export class Journey {
     camera.quaternion.slerpQuaternions(this.q1, fl.q, smooth(0.8, 1, u));
     this.setFov(MathUtils.lerp(58, this.city?.player.baseFov ?? 60, smooth(0.3, 1, u)));
     this.fog.density = this.clearAir * MathUtils.lerp(BAY_AIR, 1, smooth(0.35, 1, u));
-    this.avatar.mesh.visible = false;
+    this.avatar.root.visible = false;
     if (x >= 1) this.land(false);
   }
 

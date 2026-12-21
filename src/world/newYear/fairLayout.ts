@@ -45,15 +45,19 @@ export interface FairLayout {
   canopy: number[];
   arches: { x: number; z: number; fx: number; fz: number; width: number }[];
   mascots: { x: number; z: number; fx: number; fz: number; kind: 'bear' | 'penguin' }[];
+  /** The blue picket fence either side of the main gate: runs from (ax, az) to (bx, bz). */
+  fences: [number, number, number, number][];
   /** Footprints people keep out of (stalls, poles, the tree): flat rings x0, z0, x1, z1, ... */
   footprints: number[][];
 }
 
 /** The tree, its foot in the open paving west of the balls, its door facing the walk from the main gate. */
 const TREE = { x: 8, z: -584, height: 18 };
+/** Where the fair's tree stands (for its music). */
+export const FAIR_TREE: { readonly x: number; readonly z: number } = TREE;
 /** The three two-storey restaurants, in the square's widest gaps (x, z, facing x, z). */
 const RESTAURANTS: [number, number, number, number][] = [
-  [-18, -496.5, 0.31, 0.95],
+  [-14, -530, 0.31, 0.95],
   [38.5, -537, -0.94, 0.33],
   [-14, -579.5, 0.1, -0.99],
 ];
@@ -62,14 +66,17 @@ const PLAZA = { x: 46, z: -609, r: 6.5 };
 
 /** The walks the stalls line (stretches of the square's mapped footpaths), and which kinds go where. */
 const STREETS: { pts: number[]; kinds: StallKind[] }[] = [
-  // From the main gate down the square's east side, and along its south side toward the Double Gates' walk.
-  { pts: [63.8, -612.1, 50.4, -573.9, 48.9, -570.2, 47.4, -566.3, 23.5, -503.6, 21.5, -500.2, 18.7, -498.2, -48.3, -476.5], kinds: ['chalet', 'chalet', 'chalet', 'kiosk', 'chalet', 'chalet', 'booth', 'chalet', 'chalet', 'kiosk'] },
   // Along the north side, inside the gate: the containers.
   { pts: [71.0, -624.7, 56.3, -619.3, 44.0, -614.8], kinds: ['container'] },
+  // From the main gate down the square's east side.
+  { pts: [63.8, -612.1, 50.4, -573.9, 48.9, -570.2, 47.4, -566.3, 23.5, -503.6], kinds: ['chalet', 'chalet', 'chalet', 'kiosk', 'chalet', 'chalet', 'booth', 'chalet', 'chalet', 'kiosk'] },
+  // The north walk on to the tree.
   { pts: [28.0, -609.4, 0.2, -600.3], kinds: ['container', 'container', 'kiosk'] },
   // The diagonal walk through the middle, past the tree, and its branch to the south.
   { pts: [22.2, -586.8, 13.7, -573.0, -27.5, -556.1, -25.0, -541.3, -45.4, -532.6], kinds: ['chalet', 'chalet', 'kiosk', 'chalet', 'chalet', 'container'] },
   { pts: [13.7, -573.0, 8.4, -560.1, 3.4, -555.2, -3.8, -551.1, -25.0, -541.3], kinds: ['chalet', 'kiosk', 'chalet', 'chalet'] },
+  // Along the south side toward the Double Gates' walk.
+  { pts: [23.5, -503.6, 21.5, -500.2, 18.7, -498.2, -48.3, -476.5], kinds: ['chalet', 'chalet', 'kiosk', 'chalet', 'container'] },
   // The north walk west of the tree.
   { pts: [-19.8, -593.8, -60.0, -580.6], kinds: ['chalet', 'chalet', 'kiosk', 'container'] },
 ];
@@ -88,7 +95,7 @@ const WALK = 2.4;
 
 let cached: FairLayout | null = null;
 
-/** The fair's layout (empty until Fountain Square is laid out). */
+/** The fair's layout (empty while Fountain Square isn't laid out). */
 export function fairLayout(): FairLayout {
   if (cached) return cached;
   const rand = rng(2627);
@@ -138,14 +145,41 @@ export function fairLayout(): FairLayout {
   };
 
   if (!squareClear(PLAZA.x, PLAZA.z, 0)) {
-    // The square isn't laid out (no landmarks): no fair.
-    cached = { stalls: [], poles: [], spans: [], tree: { ...TREE, fx: 1, fz: 0 }, canopy: [], arches: [], mascots: [], footprints: [] };
-    return cached;
+    // The square isn't laid out (yet, or without landmarks): no fair.
+    return { stalls: [], poles: [], spans: [], tree: { ...TREE, fx: 1, fz: 0 }, canopy: [], arches: [], mascots: [], fences: [], footprints: [] };
   }
 
-  for (const [x, z, fx, fz] of RESTAURANTS) {
-    const l = Math.hypot(fx, fz);
-    place('restaurant', x, z, fx / l, fz / l);
+  // The gates: the main one over the walk at the east corner, from Nizami Street, and the white one where the
+  // diagonal walk from the square's middle enters the fair. Their pillars are kept clear of the stalls.
+  const arches = [
+    { x: 66.0, z: -617.4, fx: -0.42, fz: 0.91, width: 6.4 },
+    { x: -21.3, z: -558.6, fx: 0.926, fz: -0.38, width: 6.4 },
+  ];
+  for (const a of arches) {
+    const l = Math.hypot(a.fx, a.fz);
+    a.fx /= l;
+    a.fz /= l;
+  }
+
+  for (const a of arches) {
+    for (const side of [-1, 1]) reserved.push([a.x + a.fz * side * (a.width / 2 + 0.45), a.z - a.fx * side * (a.width / 2 + 0.45), 1.0]);
+    // And the walk through it, a few meters either side.
+    for (const k of [-4, -1.5, 1.5, 4]) reserved.push([a.x + a.fx * k, a.z + a.fz * k, a.width / 2 - 0.4]);
+  }
+
+  for (const [x, z, gx, gz] of RESTAURANTS) {
+    // Its front to the nearest walk (down the slope of the distance to the footpaths), if it fits so; else as given.
+    const e = 0.5;
+    const ax = squarePathDist(x - e, z) - squarePathDist(x + e, z);
+    const az = squarePathDist(x, z - e) - squarePathDist(x, z + e);
+    const al = Math.hypot(ax, az) || 1;
+    const gl = Math.hypot(gx, gz);
+    const [w, d] = SIZE.restaurant;
+    const facing = [
+      [ax / al, az / al],
+      [gx / gl, gz / gl],
+    ].find(([fx, fz]) => fits(x, z, fx, fz, w, d, WALK - 0.4)) ?? [gx / gl, gz / gl];
+    place('restaurant', x, z, facing[0], facing[1]);
   }
   // The balloon house and two photo booths round the plaza inside the gate, facing into it.
   for (const [a, kind] of [
@@ -164,10 +198,14 @@ export function fairLayout(): FairLayout {
     }
   }
 
+  // As many as the fair has: 60 large houses and 20 small, 11 containers, 3 photo kiosks (with the plaza's).
+  const CAP: Record<StallKind, number> = { chalet: 60, kiosk: 20, container: 11, restaurant: 3, balloon: 1, booth: 3 };
+  const count = (kind: StallKind) => stalls.filter((s) => s.kind === kind).length;
+
   // The streets: both sides, the kinds in turn, each stall as close to the walk as the beds and trees allow.
   const poles: [number, number, number][] = [];
   const poleAt = (x: number, z: number, h: number): boolean => {
-    if (!squareClear(x, z, 0.25) || rects.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
+    if (!squareClear(x, z, 0.25) || squarePathDist(x, z) < WALK - 0.5 || rects.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
     if (poles.some(([px, pz]) => Math.hypot(px - x, pz - z) < 3)) return false;
     poles.push([x, z, h]);
     rects.push(corners(x, z, 1, 0, 0.3, 0.3, 0.15));
@@ -188,7 +226,15 @@ export function fairLayout(): FairLayout {
         let s = 0.5;
         let sincePole = 4;
         while (s < len - 0.5) {
-          const kind = street.kinds[turn % street.kinds.length];
+          let kind: StallKind | null = null;
+          for (let k = 0; k < street.kinds.length && !kind; k++) {
+            const next = street.kinds[(turn + k) % street.kinds.length];
+            if (count(next) < CAP[next]) {
+              kind = next;
+              turn += k;
+            }
+          }
+          if (!kind) break;
           const [w, d] = SIZE[kind];
           let done = false;
           for (const off of [WALK + 0.35, WALK + 0.9, WALK + 1.5]) {
@@ -225,24 +271,34 @@ export function fairLayout(): FairLayout {
     linked.add(k);
     spans.push([a, b, pennants]);
   };
-  for (const list of streetPoles) {
-    for (const a of list) {
-      const near = list
-        .filter((b) => b !== a)
-        .map((b) => [b, Math.hypot(poles[a][0] - poles[b][0], poles[a][1] - poles[b][1])])
-        .filter(([, dist]) => dist > 3 && dist < 13)
-        .sort((u, v) => u[1] - v[1]);
-      near.slice(0, 3).forEach(([b], k) => link(a, b, k % 2 === 0));
+  // Not over the restaurants, whose roofs stand higher than the cords.
+  const tall = stalls.filter((s) => s.kind === 'restaurant').map((s) => corners(s.x, s.z, s.fx, s.fz, s.w, s.d, 0.6));
+  const clearOfTall = (a: number, b: number): boolean => {
+    for (let t = 0; t <= 1; t += 0.05) {
+      const x = poles[a][0] + (poles[b][0] - poles[a][0]) * t;
+      const z = poles[a][1] + (poles[b][1] - poles[a][1]) * t;
+      if (tall.some((r) => inRect(r, x, z))) return false;
     }
+    return true;
+  };
+  const streetOf = new Map<number, number>();
+  streetPoles.forEach((list, k) => list.forEach((i) => streetOf.set(i, k)));
+  for (const a of streetOf.keys()) {
+    const near = [...streetOf.keys()]
+      .filter((b) => b !== a)
+      .map((b) => [b, Math.hypot(poles[a][0] - poles[b][0], poles[a][1] - poles[b][1])])
+      .filter(([b, dist]) => dist > 3 && dist < (streetOf.get(b) === streetOf.get(a) ? 13 : 9.5) && clearOfTall(a, b))
+      .sort((u, v) => u[1] - v[1]);
+    near.slice(0, 4).forEach(([b], k) => link(a, b, k % 2 === 0));
   }
 
   // The tree: the step-in house at its foot faces the gate's plaza; poles round it take its light strings.
   const tl = Math.hypot(PLAZA.x - TREE.x, PLAZA.z - TREE.z);
   const tree = { ...TREE, fx: (PLAZA.x - TREE.x) / tl, fz: (PLAZA.z - TREE.z) / tl };
   const canopy: number[] = [];
-  for (let k = 0; k < 14; k++) {
-    const a = (k / 14) * Math.PI * 2 + 0.2;
-    for (const r of [17, 15, 19.5, 13, 22]) {
+  for (let k = 0; k < 22; k++) {
+    const a = (k / 22) * Math.PI * 2 + 0.2;
+    for (const r of [17, 15, 19.5, 13, 22, 11.5, 24]) {
       const x = TREE.x + Math.cos(a) * r;
       const z = TREE.z + Math.sin(a) * r;
       // An existing pole close by will do.
@@ -258,17 +314,6 @@ export function fairLayout(): FairLayout {
     }
   }
 
-  // The gates: the main one over the walk at the east corner, from Nizami Street, and one on the walk from the Double Gates.
-  const arches = [
-    { x: 66.0, z: -617.4, fx: -0.42, fz: 0.91, width: 6.4 },
-    { x: -42.0, z: -478.4, fx: 0.95, fz: -0.31, width: 6.4 },
-  ];
-  for (const a of arches) {
-    const l = Math.hypot(a.fx, a.fz);
-    a.fx /= l;
-    a.fz /= l;
-  }
-
   // The mascots: the bear and the penguin greeting people inside the main gate and by the tree.
   const mascots: FairLayout['mascots'] = [
     { x: PLAZA.x + 2.2, z: PLAZA.z - 2.6, fx: 0.42, fz: -0.91, kind: 'bear' },
@@ -276,9 +321,33 @@ export function fairLayout(): FairLayout {
     { x: TREE.x + tree.fx * 7.2 - tree.fz * 1.4, z: TREE.z + tree.fz * 7.2 + tree.fx * 1.4, fx: tree.fx, fz: tree.fz, kind: 'penguin' },
   ];
 
+  // The fence: from each of the main gate's pillars out along the square's edge, as far as the paving is open.
+  const fences: [number, number, number, number][] = [];
+  {
+    const a = arches[0];
+    const [rx, rz] = [a.fz, -a.fx];
+    for (const side of [-1, 1]) {
+      const start = a.width / 2 + 0.95;
+      let end = start;
+      for (let s = start; s < start + 5.5; s += 0.2) {
+        const x = a.x + rx * side * s;
+        const z = a.z + rz * side * s;
+        if (!squareClear(x, z, 0.1) || squarePathDist(x, z) < 1.4 || rects.some((r) => inRect(r, x, z))) break;
+        end = s;
+      }
+      if (end - start > 0.8) fences.push([a.x + rx * side * start, a.z + rz * side * start, a.x + rx * side * end, a.z + rz * side * end]);
+    }
+  }
+
   const footprints = stalls.map((s) => corners(s.x, s.z, s.fx, s.fz, s.w, s.d, 0.15));
   for (const [x, z] of poles) footprints.push(corners(x, z, 1, 0, 0.3, 0.3, 0.05));
-  footprints.push(corners(TREE.x, TREE.z, 1, 0, 8.2, 8.2, 0));
+  // The tree's lowest boughs, and the house with its steps at its foot.
+  footprints.push(corners(TREE.x, TREE.z, 1, 0, 9.8, 9.8, 0));
+  footprints.push(corners(TREE.x + tree.fx * 4.8, TREE.z + tree.fz * 4.8, tree.fx, tree.fz, 2.8, 3.2, 0));
+  for (const [ax, az, bx, bz] of fences) {
+    const l = Math.hypot(bx - ax, bz - az);
+    footprints.push(corners((ax + bx) / 2, (az + bz) / 2, -(bz - az) / l, (bx - ax) / l, l + 0.2, 0.3, 0));
+  }
   for (const m of mascots) footprints.push(corners(m.x, m.z, 1, 0, 0.9, 0.9, 0));
   for (const a of arches) {
     // The arch's two pillars.
@@ -287,7 +356,7 @@ export function fairLayout(): FairLayout {
       footprints.push(corners(a.x + rx * side * (a.width / 2 + 0.45), a.z + rz * side * (a.width / 2 + 0.45), a.fx, a.fz, 0.9, 0.9, 0.1));
     }
   }
-  cached = { stalls, poles, spans, tree, canopy, arches, mascots, footprints };
+  cached = { stalls, poles, spans, tree, canopy, arches, mascots, fences, footprints };
   return cached;
 }
 

@@ -8,6 +8,7 @@ import type { Terrain } from '../terrain';
 import { buildFir, type FirSpec } from './firTree';
 import { LedBuilder, ledMaterial } from './leds';
 import { decorMaterial, firMaterial } from './materials';
+import { nearAround } from './near';
 
 /**
  * New Year on Fountain Square and Tarqovu: a decorated fir on the square, as
@@ -19,7 +20,7 @@ import { decorMaterial, firMaterial } from './materials';
  */
 
 /** The square's tree: in the open granite east of the big fountain, on the walk from the Double Gates. */
-export const FOUNTAIN_TREE = { x: -18, z: -566 } as const;
+export const FOUNTAIN_TREE = { x: -14, z: -533 } as const;
 /** Where Tarqovu's music plays from: the middle of its first run and of its last. */
 export const TARQOVU_MUSIC: readonly [number, number][] = [
   [216, -742],
@@ -35,12 +36,12 @@ const FOUNTAIN_FIR: FirSpec = {
   seed: 1893,
   strings: 44,
   ledSpacing: 0.16,
-  baubles: 0.65,
+  baubles: 0.45,
   baubleSize: [0.13, 0.21],
   swagEvery: 3,
   star: 1.25,
 };
-const FOUNTAIN_FIR_LOW: FirSpec = { ...FOUNTAIN_FIR, tiers: 8, bough: 1.5, strings: 0, baubles: 0, swagEvery: 0, star: 0 };
+const FOUNTAIN_FIR_LOW: FirSpec = { ...FOUNTAIN_FIR, tiers: 7, bough: 1.9, strings: 0, baubles: 0, swagEvery: 0, star: 0 };
 
 const PLANTER_AT = 9; // meters past each lamp to its planter (tarqovu/furniture.ts)
 
@@ -76,7 +77,7 @@ export function createStreetDecorations(terrain: Terrain): Group | null {
   foliage.position.copy(foot);
   foliage.castShadow = !low;
   foliage.receiveShadow = true;
-  group.add(nearOnly(foliage, 1500, 450));
+  group.add(nearAround(foliage, 1500, 450));
   const parts: BufferGeometry[] = [];
   if (fir.decor) parts.push(fir.decor.translate(foot.x, foot.y, foot.z));
   if (parts.length) {
@@ -84,10 +85,16 @@ export function createStreetDecorations(terrain: Terrain): Group | null {
     if (merged) {
       const decor = new Mesh(merged, decorMaterial());
       decor.name = 'fountain-tree-decor';
-      decor.castShadow = true;
       decor.receiveShadow = true;
-      group.add(nearOnly(decor, 350, 0));
+      group.add(nearOnly(decor, 320, 0));
     }
+  }
+  if (fir.star) {
+    const star = new Mesh(fir.star, decorMaterial());
+    star.name = 'fountain-tree-star';
+    star.position.copy(foot);
+    star.castShadow = true;
+    group.add(nearAround(star, 700, 0));
   }
   const treeLeds = leds.build();
   if (treeLeds) {

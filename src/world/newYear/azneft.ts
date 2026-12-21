@@ -6,12 +6,13 @@ import {
   CylinderGeometry,
   Float32BufferAttribute,
   Group,
+  LOD,
   Mesh,
   MeshBasicMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector3,
-  type Object3D,
+  Object3D,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
@@ -22,6 +23,7 @@ import type { Terrain } from '../terrain';
 import { buildFir, type FirSpec } from './firTree';
 import { LedBuilder, ledMaterial } from './leds';
 import { decorMaterial, decorPart, firMaterial } from './materials';
+import { nearAround } from './near';
 
 /**
  * Baku's main New Year tree on the island of the Azneft roundabout, where it
@@ -55,9 +57,13 @@ const TREE: FirSpec = {
   star: 2.3,
 };
 /** Phones: fewer, bigger boughs, a third of the bulbs and no decorations. */
-const TREE_LOW: FirSpec = { ...TREE, tiers: 10, bough: 2.0, strings: 28, ledSpacing: 0.42, baubles: 0, swagEvery: 0, star: 0 };
+const TREE_LOW: FirSpec = { ...TREE, tiers: 9, bough: 2.3, strings: 28, ledSpacing: 0.45, baubles: 0, swagEvery: 0, star: 0 };
+/** Desktops, from afar: the phone's coarser boughs, half the strings at twice the spacing, each bulb brighter. */
+const TREE_FAR: FirSpec = { ...TREE_LOW, strings: 36, ledSpacing: 0.4 };
+const FAR_LOD = 260;
+const FAR_GAIN = 3.6;
 
-const RED = new Color(0.42, 0.02, 0.03);
+const RED = new Color(0.3, 0.012, 0.02);
 const GOLD = new Color(1.0, 0.72, 0.33);
 const WHITE = new Color(0.9, 0.9, 0.88);
 const GRANITE = new Color(0.33, 0.31, 0.3);
@@ -65,29 +71,28 @@ const BLACK = new Color(0.04, 0.04, 0.045);
 
 /** Box wrappings and their ribbons. */
 const WRAPS: [Color, Color][] = [
-  [new Color(0.42, 0.025, 0.03), GOLD],
-  [GOLD.clone().multiplyScalar(0.85), new Color(0.42, 0.025, 0.03)],
-  [new Color(0.72, 0.72, 0.74), new Color(0.42, 0.025, 0.03)],
-  [new Color(0.04, 0.08, 0.28), new Color(0.75, 0.75, 0.78)],
-  [new Color(0.82, 0.8, 0.76), GOLD],
-  [new Color(0.42, 0.025, 0.03), new Color(0.82, 0.8, 0.76)],
+  [new Color(0.28, 0.015, 0.02), GOLD],
+  [GOLD.clone().multiplyScalar(0.75), new Color(0.28, 0.015, 0.02)],
+  [new Color(0.62, 0.62, 0.64), new Color(0.28, 0.015, 0.02)],
+  [new Color(0.03, 0.06, 0.2), new Color(0.7, 0.7, 0.72)],
+  [new Color(0.7, 0.68, 0.64), GOLD],
+  [new Color(0.28, 0.015, 0.02), new Color(0.7, 0.68, 0.64)],
 ];
 
 /** A gift box w x h x d with a ribbon round it both ways and a bow on top, its foot at the origin. */
 function giftBox(w: number, h: number, d: number, wrap: Color, ribbon: Color): BufferGeometry[] {
   const out: BufferGeometry[] = [];
-  out.push(decorPart(new BoxGeometry(w, h, d).translate(0, h / 2, 0), wrap, 0.62, 0));
+  out.push(decorPart(new BoxGeometry(w, h, d).translate(0, h / 2, 0), wrap, 0.5, 0));
   const rw = Math.min(w, d) * 0.12;
   out.push(decorPart(new BoxGeometry(w + 0.02, h + 0.02, rw).translate(0, h / 2, 0), ribbon, 0.7, 0));
   out.push(decorPart(new BoxGeometry(rw, h + 0.02, d + 0.02).translate(0, h / 2, 0), ribbon, 0.7, 0));
   // The bow: two loops and two tails.
-  const loop = Math.min(w, d) * 0.2;
+  const loop = Math.min(w, d) * 0.13;
   for (const side of [-1, 1]) {
-    const t = new TorusGeometry(loop, loop * 0.28, 6, 10);
-    t.scale(1, 0.75, 0.55);
-    t.rotateY(Math.PI / 2 + side * 0.5);
-    t.rotateZ(side * 0.5);
-    t.translate(side * loop * 0.75, h + loop * 0.55, 0);
+    const t = new TorusGeometry(loop, loop * 0.32, 6, 12);
+    t.scale(1, 0.8, 0.45);
+    t.rotateZ(side * 0.35);
+    t.translate(side * loop * 0.9, h + loop * 0.62, 0);
     out.push(decorPart(t, ribbon, 0.7, 0));
   }
   out.push(decorPart(new SphereGeometry(loop * 0.3, 8, 6).translate(0, h + loop * 0.2, 0), ribbon, 0.7, 0));
@@ -105,7 +110,6 @@ function carpetMaterial(): MeshBasicMaterial {
   const m = new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   patchMaterial(m, 'ny-carpet', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.uniforms.ledTime = { value: 0 };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vCarpet;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarpet = position.xz;');
@@ -177,7 +181,7 @@ function carpetGeometry(terrain: Terrain, y0: number): BufferGeometry {
 }
 
 /** The tree complex at Azneft, built at startup. */
-export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Mesh | null } {
+export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Object3D | null } {
   const group = new Group();
   group.name = 'new-year-azneft';
   const low = QUALITY.low;
@@ -198,6 +202,9 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Mesh
   foliage.position.copy(foot);
   foliage.castShadow = !low;
   foliage.receiveShadow = true;
+  // Desktops: from afar a coarser tree with a quarter of the bulbs, the same outline.
+  const farLeds = low ? null : new LedBuilder();
+  const far = farLeds ? buildFir(TREE_FAR, farLeds, foot) : null;
   const add = (o: Object3D) => group.add(o);
 
   const parts: BufferGeometry[] = [];
@@ -288,20 +295,60 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Mesh
       }
       for (let s = 0; s < len; s += 0.14) {
         const t = s / len;
-        leds.add(x + (x2 - x) * t, y + (y2 - y) * t + 0.99, z + (z2 - z) * t, 3, rand());
+        const seed = rand();
+        leds.add(x + (x2 - x) * t, y + (y2 - y) * t + 0.99, z + (z2 - z) * t, 3, seed);
+        farLeds?.add(x + (x2 - x) * t, y + (y2 - y) * t + 0.99, z + (z2 - z) * t, 3, seed);
       }
     }
   }
 
   // Into the scene: the tree always (it's a landmark across the bay at night), its trimmings near only.
-  if (low) add(nearOnly(foliage, 0, 650));
-  else add(foliage);
   const ledGeometry = leds.build();
-  if (ledGeometry) {
-    const bulbs = new Mesh(ledGeometry, ledMaterial());
+  const bulbs = ledGeometry ? new Mesh(ledGeometry, ledMaterial()) : null;
+  if (bulbs) {
     bulbs.name = 'azneft-tree-leds';
     bulbs.renderOrder = 2;
-    add(low ? nearOnly(bulbs, 0, 650) : bulbs);
+  }
+  if (low) {
+    add(nearAround(foliage, 0, 650));
+    if (bulbs) add(nearOnly(bulbs, 0, 650));
+  } else if (far && farLeds) {
+    // Near: the full tree and all its bulbs; beyond FAR_LOD meters the coarse one.
+    const lod = new LOD();
+    lod.name = 'azneft-tree-lod';
+    lod.position.copy(foot);
+    foliage.position.set(0, 0, 0);
+    const near = new Group();
+    near.add(foliage);
+    if (bulbs) {
+      bulbs.position.set(-foot.x, -foot.y, -foot.z);
+      near.add(bulbs);
+    }
+    const farGroup = new Group();
+    const farFoliage = new Mesh(far.foliage, foliage.material);
+    farFoliage.name = 'azneft-tree-foliage-far';
+    farFoliage.castShadow = true;
+    farFoliage.receiveShadow = true;
+    farGroup.add(farFoliage);
+    const farGeometry = farLeds.build();
+    if (farGeometry) {
+      const farBulbs = new Mesh(farGeometry, ledMaterial(FAR_GAIN));
+      farBulbs.name = 'azneft-tree-leds-far';
+      farBulbs.renderOrder = 2;
+      farBulbs.position.set(-foot.x, -foot.y, -foot.z);
+      farGroup.add(farBulbs);
+    }
+    lod.addLevel(near, 0);
+    lod.addLevel(farGroup, FAR_LOD);
+    add(lod);
+  }
+  if (tree.star) {
+    // The star, seen from across the bay.
+    const star = new Mesh(tree.star, decorMaterial());
+    star.name = 'azneft-tree-star';
+    star.position.copy(foot);
+    star.castShadow = !low;
+    add(star);
   }
   if (parts.length) {
     const merged = mergeGeometries(parts);
@@ -310,16 +357,21 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Mesh
       decor.name = 'azneft-tree-decor';
       decor.castShadow = true;
       decor.receiveShadow = true;
-      add(nearOnly(decor, 450, 0));
+      add(nearOnly(decor, 380, 0));
     }
   }
-  let carpet: Mesh | null = null;
+  let carpet: Object3D | null = null;
   if (!low) {
-    carpet = new Mesh(carpetGeometry(terrain, top), carpetMaterial());
-    carpet.name = 'azneft-net-lights';
-    carpet.position.copy(foot);
-    carpet.renderOrder = 1;
-    add(carpet);
+    const lawn = new Mesh(carpetGeometry(terrain, top), carpetMaterial());
+    lawn.name = 'azneft-net-lights';
+    lawn.renderOrder = 1;
+    const lod = new LOD();
+    lod.name = 'azneft-net-lights-near';
+    lod.position.copy(foot);
+    lod.addLevel(lawn, 0);
+    lod.addLevel(new Object3D(), ISLAND + 450);
+    carpet = lod;
+    add(lod);
   }
   return { group, carpet };
 }

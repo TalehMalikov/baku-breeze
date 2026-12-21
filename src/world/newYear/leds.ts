@@ -63,13 +63,17 @@ export class LedBuilder {
   }
 }
 
-let material: MeshBasicMaterial | null = null;
+const materials = new Map<number, MeshBasicMaterial>();
 
-/** The bulbs' shared material: additive glows, faint by day and bright after dark. */
-export function ledMaterial(): MeshBasicMaterial {
-  if (material) return material;
+/**
+ * The bulbs' shared material: additive glows, faint by day and bright after dark. `gain` brightens
+ * every bulb (a far, sparser copy of a tree's lights carries the light of all of them).
+ */
+export function ledMaterial(gain = 1): MeshBasicMaterial {
+  const cached = materials.get(gain);
+  if (cached) return cached;
   const m = new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false, toneMapped: false });
-  patchMaterial(m, 'ny-leds', (shader) => {
+  patchMaterial(m, `ny-leds-${gain}`, (shader) => {
     shader.uniforms.ledTime = ledUniforms.ledTime;
     shader.uniforms.ledPixel = ledUniforms.ledPixel;
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
@@ -120,7 +124,7 @@ varying vec3 vLedColor;`,
 		c = vec3( 1.0, 0.7, 0.4 );
 	}
 	// By day the bulbs barely show against the sunlit tree.
-	vLedColor = c * k * energy * mix( 0.02, 1.0, night ) * 5.0;
+	vLedColor = c * k * energy * mix( 0.02, 1.0, night ) * ${(5 * gain).toFixed(2)};
 	vCorner = corner;
 	mvPosition.xy += corner * grown;
 }
@@ -140,6 +144,6 @@ gl_Position = projectionMatrix * mvPosition;`,
 #include <opaque_fragment>`,
       );
   });
-  material = m;
+  materials.set(gain, m);
   return m;
 }

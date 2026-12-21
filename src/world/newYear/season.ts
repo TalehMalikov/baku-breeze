@@ -8,9 +8,13 @@ import type { LocalTime } from '../../render/solar';
  */
 export const SEASON = { from: { month: 12, day: 10 }, to: { month: 1, day: 14 } } as const;
 
+/** `?ny=0` leaves the New Year out altogether (to compare what it costs). */
+export const NEW_YEAR_ON = new URLSearchParams(location.search).get('ny') !== '0';
+
 /** Whether the date is in the New Year season. */
 export function inNewYearSeason(t: Pick<LocalTime, 'month' | 'day'>): boolean {
   const { from, to } = SEASON;
+  if (!NEW_YEAR_ON) return false;
   return (t.month === from.month && t.day >= from.day) || (t.month === to.month && t.day <= to.day);
 }
 

@@ -1,9 +1,9 @@
-import { Group, type Mesh, type PerspectiveCamera, type WebGLRenderer } from 'three';
+import { Group, type Object3D, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import { cityLightUniforms } from '../../render/patches';
 import type { Terrain } from '../terrain';
 import { AZNEFT, createAzneftTree } from './azneft';
 import { ledUniforms } from './leds';
-import { onSeason } from './season';
+import { NEW_YEAR_ON, onSeason } from './season';
 import { createStreetDecorations, FOUNTAIN_TREE, TARQOVU_MUSIC } from './streets';
 
 export { onSeason, setSeasonDate } from './season';
@@ -22,10 +22,14 @@ export const MUSIC_SPOTS: readonly { x: number; z: number; y: number }[] = [
  */
 export class NewYear {
   readonly group = new Group();
-  private readonly carpet: Mesh | null;
+  private readonly carpet: Object3D | null;
 
   constructor(terrain: Terrain) {
     this.group.name = 'new-year';
+    if (!NEW_YEAR_ON) {
+      this.carpet = null;
+      return;
+    }
     const azneft = createAzneftTree(terrain);
     this.group.add(azneft.group);
     this.carpet = azneft.carpet;

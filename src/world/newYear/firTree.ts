@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, Shape, SphereGeometry, TubeGeometry, CatmullRomCurve3, Vector2, Vector3, CylinderGeometry, TorusGeometry } from 'three';
+import { BufferGeometry, Color, ExtrudeGeometry, Float32BufferAttribute, LatheGeometry, Shape, SphereGeometry, TubeGeometry, CatmullRomCurve3, Vector2, Vector3, CylinderGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../treeCrowns';
 import { LedBuilder } from './leds';
@@ -41,6 +41,8 @@ export interface FirSpec {
 export interface FirParts {
   foliage: BufferGeometry;
   decor: BufferGeometry | null;
+  /** The star on top (for the decor material), apart so it can be shown from afar. */
+  star: BufferGeometry | null;
   /** The outline through the tier tips: radius at a height (for placing things on the tree). */
   envelope: (y: number) => number;
 }
@@ -85,6 +87,29 @@ export function starGeometry(height: number): BufferGeometry {
   g.scale(k, k, k);
   g.translate(0, outer * 0.81 * k, 0);
   return g;
+}
+
+/** A string of gold beads along the points: a thin tube pinched every 9 cm. */
+function beads(pts: Vector3[], span: number): BufferGeometry {
+  const segments = Math.max(8, Math.round((span * 1.15) / 0.06));
+  const radial = 3;
+  const tube = new TubeGeometry(new CatmullRomCurve3(pts), segments, 0.028, radial, false);
+  const p = tube.getAttribute('position');
+  const ring = radial + 1;
+  const c = new Vector3();
+  const v = new Vector3();
+  for (let i = 0; i <= segments; i++) {
+    c.set(0, 0, 0);
+    for (let k = 0; k < radial; k++) c.add(v.fromBufferAttribute(p, i * ring + k));
+    c.multiplyScalar(1 / radial);
+    const pinch = i % 2 ? 1 : 0.35;
+    for (let k = 0; k < ring; k++) {
+      v.fromBufferAttribute(p, i * ring + k).sub(c).multiplyScalar(pinch).add(c);
+      p.setXYZ(i * ring + k, v.x, v.y, v.z);
+    }
+  }
+  tube.computeVertexNormals();
+  return tube;
 }
 
 /** Builds the tree; LEDs go into `leds` (positions local to the tree, offset by `at`). */
@@ -286,8 +311,8 @@ export function buildFir(spec: FirSpec, leds: LedBuilder | null, at: Vector3): F
   // --- Decorations.
   const decor: BufferGeometry[] = [];
   if (spec.baubles > 0) {
-    const sphere = new SphereGeometry(1, 12, 8);
-    const cap = new CylinderGeometry(0.16, 0.2, 0.22, 8);
+    const sphere = new SphereGeometry(1, 9, 6);
+    const cap = new CylinderGeometry(0.16, 0.2, 0.22, 6, 1, true);
     for (const tip of outerTips) {
       if (rand() > spec.baubles) continue;
       const f = tip.tier / (tiers - 1);
@@ -327,22 +352,22 @@ export function buildFir(spec: FirSpec, leds: LedBuilder | null, at: Vector3): F
           const q = new Vector3().lerpVectors(pa, pb, t);
           // Bulging out a little round the tree, sagging in the middle.
           const rr = Math.hypot(q.x, q.z) || 1;
-          const bulge = 0.12 * span * 4 * t * (1 - t) * 0.25;
+          const bulge = 0.06 * span * 4 * t * (1 - t) * 0.25;
           q.x += (q.x / rr) * bulge;
           q.z += (q.z / rr) * bulge;
           q.y -= 0.22 * span * 4 * t * (1 - t);
           pts.push(q);
         }
-        decor.push(decorPart(new TubeGeometry(new CatmullRomCurve3(pts), 16, 0.035, 4, false), GOLD, 0.95, 0));
+        decor.push(decorPart(beads(pts, span), GOLD, 0.95, 0));
       }
     }
   }
+  let starGeo: BufferGeometry | null = null;
   if (spec.star > 0) {
     const star = starGeometry(spec.star);
     star.translate(0, height - 0.05, 0);
-    decor.push(decorPart(star, GOLD, 0.95, 1));
-    // The spire it stands on.
-    decor.push(decorPart(new CylinderGeometry(0.03, 0.09, 0.6, 8).translate(0, height - 0.2, 0), GOLD, 0.9, 0));
+    // With the spire it stands on.
+    starGeo = mergeGeometries([decorPart(star, GOLD, 0.95, 1), decorPart(new CylinderGeometry(0.03, 0.09, 0.6, 8).translate(0, height - 0.2, 0), GOLD, 0.9, 0)]);
     // A ring of bulbs round the star's points, lit with the tree.
     if (leds) {
       const outline: [number, number][] = [];
@@ -363,7 +388,6 @@ export function buildFir(spec: FirSpec, leds: LedBuilder | null, at: Vector3): F
       }
     }
   }
-  void TorusGeometry;
 
   // --- Drop lights: strings from under the star down over every tier tip.
   if (leds && spec.strings > 0) {
@@ -398,5 +422,5 @@ export function buildFir(spec: FirSpec, leds: LedBuilder | null, at: Vector3): F
 
   const decorGeometry = decor.length ? mergeGeometries(decor) : null;
   decorGeometry?.computeBoundingSphere();
-  return { foliage, decor: decorGeometry, envelope };
+  return { foliage, decor: decorGeometry, star: starGeo, envelope };
 }

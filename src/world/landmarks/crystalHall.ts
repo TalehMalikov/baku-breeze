@@ -38,7 +38,7 @@ export function createCrystalHall(hall: LandmarkData['crystalHall'], terrain: Te
   const crown = buildShell(mb, plan, y0, scale, low);
   buildEntrances(mb, plan, crown, y0, low);
   if (!low) buildSign(mb, plan, terrain);
-  const footprints = buildAnnex(mb, terrain);
+  const footprints = buildAnnex(mb, terrain, low);
   const material = crystalHallMaterial(plan.center, y0, PROFILE.peak.h * scale, MODULES, low);
   const mesh = new Mesh(mb.build(), material);
   mesh.name = 'Baku Crystal Hall';

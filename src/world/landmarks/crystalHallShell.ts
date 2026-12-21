@@ -113,13 +113,13 @@ export function buildShell(mb: CrystalBuilder, plan: HallPlan, y0: number, scale
     const f = plan.at(s, pr.foot.d);
     feet.push(f);
     const n = plan.normal(s);
-    mb.box(f[0] - n[0] * 0.25, f[1] - n[1] * 0.25, y0 - 0.3, y0 + 0.55, 1.9, 1.5, [-n[1], n[0]], C.footing);
+    if (!phone) mb.box(f[0] - n[0] * 0.25, f[1] - n[1] * 0.25, y0 - 0.3, y0 + 0.55, 1.9, 1.5, [-n[1], n[0]], C.footing);
     const doorAt = plan.at(sr, WALL.d);
     arches.push({ at: doorAt, out: plan.normal(sr), s: sr });
   }
 
-  // The wall behind the crown: red where the arches open on it, dark above.
-  const segs = MODULES * 4;
+  // The wall behind the crown: red where the arches open on it, dark above (and out of sight, mostly).
+  const segs = MODULES * (phone ? 2 : 4);
   const top = y0 + WALL.top * scale;
   const red = y0 + WALL.red * scale;
   for (let k = 0; k < segs; k++) {
@@ -128,23 +128,15 @@ export function buildShell(mb: CrystalBuilder, plan: HallPlan, y0: number, scale
     const p = plan.at(s0, WALL.d);
     const q = plan.at(s1, WALL.d);
     const out = plan.normal((s0 + s1) / 2);
-    mb.wall(p, q, y0 - 0.2, red, out, KIND.solid, C.red);
-    mb.wall(p, q, red, top, out, KIND.solid, C.wall);
+    // Phones: only the red, up to the arches' tops (the rest is behind the membrane).
+    mb.wall(p, q, y0 - 0.2, phone ? y0 + PROFILE.corner.h * scale : red, out, KIND.solid, C.red);
+    if (!phone) mb.wall(p, q, red, top, out, KIND.solid, C.wall);
   }
 
   // The roof: nearly flat, rising a little to its middle, edged by the backs of the peaks.
   const backRing: V3[] = [];
   for (let i = 0; i < MODULES; i++) backRing.push(P((i + 0.5) * step, pr.back));
-  // Between the wall's top and the back points, a ledge so no gap shows from above.
-  for (let k = 0; k < segs; k++) {
-    const s0 = (k / segs) * plan.perimeter;
-    const s1 = ((k + 1) / segs) * plan.perimeter;
-    const p = plan.at(s0, WALL.d);
-    const q = plan.at(s1, WALL.d);
-    const pi = plan.at(s0, pr.back.d);
-    const qi = plan.at(s1, pr.back.d);
-    mb.quad([p[0], top, p[1]], [q[0], top, q[1]], [qi[0], y0 + pr.back.h * scale, qi[1]], [pi[0], y0 + pr.back.h * scale, pi[1]], up, KIND.solid, C.wall);
-  }
+  // (The crown, its tents and gutters close the top between the facade and the roof, over the wall.)
   const edgeY = y0 + pr.back.h * scale;
   const [cx, cz] = plan.center;
   const mid: V3 = [cx, edgeY + ROOF_RISE, cz];

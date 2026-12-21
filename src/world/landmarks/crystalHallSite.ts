@@ -49,7 +49,7 @@ export function buildEntrances(mb: CrystalBuilder, plan: HallPlan, crown: Crown,
     const d = WALL.d - 0.12;
     const out = plan.normal(s);
     // Along the wall (which curves a little at the corners): split the bay into panels.
-    const panels = 6;
+    const panels = phone ? 1 : 6;
     for (let k = 0; k < panels; k++) {
       const p = plan.at(s - width / 2 + (k * width) / panels, d);
       const q = plan.at(s - width / 2 + ((k + 1) * width) / panels, d);
@@ -148,7 +148,7 @@ export function buildSign(mb: CrystalBuilder, plan: HallPlan, terrain: Terrain):
 }
 
 /** The modern buildings east of the hall: white bands and dark glass, flat roofs. Returns their footprints. */
-export function buildAnnex(mb: CrystalBuilder, terrain: Terrain): Footprint[] {
+export function buildAnnex(mb: CrystalBuilder, terrain: Terrain, phone: boolean): Footprint[] {
   const footprints: Footprint[] = [];
   for (const { ring: flat, h } of ANNEX) {
     let ring: V2[] = [];
@@ -157,7 +157,7 @@ export function buildAnnex(mb: CrystalBuilder, terrain: Terrain): Footprint[] {
     const y0 = terrain.minHeightUnder(flat) - 0.2;
     const top = y0 + 0.2 + h;
     // Bands up the walls: glass at the street, a white band, a ribbon of glass, the parapet.
-    const bands: [number, number, number, Color][] = h > 6
+    const bands: [number, number, number, Color][] = h > 6 && !phone
       ? [
           [y0, y0 + 3.8, KIND.glass, C.annexGlass],
           [y0 + 3.8, y0 + 4.9, KIND.solid, C.annexWall],

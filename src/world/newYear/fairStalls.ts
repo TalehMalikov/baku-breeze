@@ -30,8 +30,8 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
   b.box(0, (y1 + H) / 2, D / 2 - R / 2, W, H - y1, R, body, 0.25);
   for (const side of [-1, 1]) b.box(side * (ox + (W / 2 - ox) / 2), (y0 + y1) / 2, D / 2 - R / 2, W / 2 - ox, y1 - y0, R, body, 0.25);
   // The lit inside.
-  b.box(0, (y0 + y1) / 2, D / 2 - R + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.75);
-  b.box(0, y1 - 0.01, D / 2 - R / 2, ox * 2, 0.02, R, WARM, 0.2, 0.6);
+  b.box(0, (y0 + y1) / 2, D / 2 - R + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.32);
+  b.box(0, y1 - 0.01, D / 2 - R / 2, ox * 2, 0.02, R, WARM, 0.2, 0.55);
   if (!low) {
     // The boards' seams along the sides and the back, and white corner boards.
     const seam = body.clone().multiplyScalar(0.7);
@@ -48,10 +48,25 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
     for (const sy of [y0 + 0.34, y0 + 0.66]) {
       b.box(0, sy, D / 2 - R + 0.13, ox * 2 - 0.08, 0.03, 0.22, WOOD, 0.2, 0.25);
       for (let x = -ox + 0.1; x < ox - 0.15; ) {
-        const gw = 0.1 + rand() * 0.16;
-        const gh = 0.08 + rand() * 0.16;
-        b.box(x + gw / 2, sy + 0.015 + gh / 2, D / 2 - R + 0.12, gw, gh, 0.14, new Color().setHSL(rand(), 0.55, 0.55, SRGBColorSpace), 0.4, 0.3);
-        x += gw + 0.04 + rand() * 0.08;
+        // Boxes, jars and bottles (boxes all, to keep the triangles down), in the muted colors of real goods.
+        const pick = rand();
+        const tone = new Color().setHSL(rand(), 0.2 + rand() * 0.3, 0.2 + rand() * 0.25, SRGBColorSpace);
+        const z = D / 2 - R + 0.12;
+        let gw: number;
+        if (pick < 0.45) {
+          gw = 0.1 + rand() * 0.14;
+          const gh = 0.08 + rand() * 0.14;
+          b.box(x + gw / 2, sy + 0.015 + gh / 2, z, gw, gh, 0.13, tone, 0.3, 0.2);
+        } else if (pick < 0.8) {
+          gw = 0.09;
+          for (const k of [0, 1]) b.box(x + 0.045 + k * 0.1, sy + 0.075, z, 0.08, 0.12, 0.08, tone, 0.6, 0.2);
+          gw = 0.19;
+        } else {
+          gw = 0.05;
+          for (const k of [0, 1, 2]) b.box(x + 0.025 + k * 0.06, sy + 0.11, z, 0.042, 0.19 + 0.04 * k * (k - 1), 0.042, tone, 0.75, 0.25);
+          gw = 0.17;
+        }
+        x += gw + 0.03 + rand() * 0.06;
       }
     }
     // Goods on the counter, and the icing dripping off its edge.
@@ -69,6 +84,29 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
     const flakes = kiosk ? [0] : [-W * 0.26, W * 0.26];
     for (const fx of flakes) snowflake(b, fx, y0 * 0.45, D / 2 + 0.012, 0.22, balloon ? GOLD : ICING, 0.3);
     b.box(0, (y1 + H) / 2, D / 2 + 0.02, ox * 1.5, (H - y1) * 0.62, 0.03, SIGNS[Math.floor(rand() * SIGNS.length)], 0.3, 0.42);
+    if (!balloon && !kiosk) {
+      // A fir garland over the opening, dipping between its ends, with red and gold baubles and fairy lights
+      // (the Nargis Fund's photos of the 2026 houses).
+      const gz = D / 2 + 0.07;
+      const n = 10;
+      for (let i = 0; i < n; i++) {
+        const t0 = i / n;
+        const t1 = (i + 1) / n;
+        const at = (t: number): [number, number] => [-ox - 0.05 + (2 * ox + 0.1) * t, y1 + 0.02 - 0.13 * Math.sin(Math.PI * ((t * 2) % 1))];
+        const [ax, ay] = at(t0);
+        const [bx, by] = at(t1);
+        b.rod(ax, ay, gz, bx, by, gz, 0.055, GREEN, 0.1);
+        b.sphere(bx, by - 0.07, gz + 0.04, 0.045, 0.045, 0.045, i % 2 ? GOLD : DEEP_RED, 0.95, 0.15, 0, 0, 0, true);
+        if (L) L.at((ax + bx) / 2, (ay + by) / 2 + 0.03, gz + 0.06, 0);
+      }
+      for (const e of [-1, 1]) {
+        b.rod(e * (ox + 0.05), y1 + 0.02, gz, e * (ox + 0.07), y0 + 0.12, gz, 0.05, GREEN, 0.1);
+        for (let y = y0 + 0.25; y < y1; y += 0.3) {
+          b.sphere(e * (ox + 0.1), y, gz + 0.04, 0.04, 0.04, 0.04, y % 0.6 > 0.3 ? GOLD : DEEP_RED, 0.95, 0.15, 0, 0, 0, true);
+          if (L) L.at(e * (ox + 0.03), y + 0.15, gz + 0.06, 0);
+        }
+      }
+    }
     if (balloon) {
       // Green garlands with red and gold baubles round the opening.
       for (const [ax, ay, bx, by] of [

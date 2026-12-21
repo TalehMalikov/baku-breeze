@@ -5,7 +5,7 @@ import type { LedBuilder, LedKind } from './leds';
 /** The fair's palette and the parts its houses, gates and trees share (fair.ts). */
 
 export const hex = (h: number) => new Color(h);
-export const BOARDS = [hex(0x2b4580), hex(0x31497f), hex(0x263f78), hex(0x34518a)];
+export const BOARDS = [hex(0x415a8c), hex(0x465d8a), hex(0x3b5486), hex(0x4a6292)];
 export const SNOW = hex(0xeef2f6);
 export const ICING = hex(0xffffff);
 export const WARM = hex(0xf3d2a0);
@@ -57,7 +57,7 @@ export function waveBoard(waves: number, drop: number, depth: number): BufferGeo
   out.deleteAttribute('uv');
   return out;
 }
-export const WAVES = waveBoard(5, 0.2, 0.05);
+export const WAVES = waveBoard(5, 0.24, 0.08);
 
 const q = new Quaternion();
 const Z = new Vector3(0, 0, 1);
@@ -147,15 +147,15 @@ export function gableRoof(b: DecorBuilder, L: Lights | null, cx: number, cz: num
   // The wave-cut boards under the front edges, and the neon along their waves.
   const zf = cz + d / 2 + fo - 0.03;
   const eave = ridge - half * tan;
-  b.add(WAVES, boardMatrix(cx - half, eave, zf, pitch, slope), style.barge, 0.3, 0.25);
-  b.add(WAVES, boardMatrix(cx, ridge, zf, -pitch, slope), style.barge, 0.3, 0.25);
+  b.add(WAVES, boardMatrix(cx - half, eave, zf, pitch, slope), style.barge, 0.3, 0.32);
+  b.add(WAVES, boardMatrix(cx, ridge, zf, -pitch, slope), style.barge, 0.3, 0.32);
   if (L && style.led !== null) {
     const n = Math.max(6, Math.round(slope / 0.08));
     for (let i = 0; i <= n; i++) {
       const t = i / n;
       // Along the waves' lower edge: each wave's dip.
       const wave = Math.sin(Math.PI * ((t * 5) % 1));
-      const dip = 0.2 * (0.35 + 0.65 * wave) - 0.02;
+      const dip = 0.24 * (0.35 + 0.65 * wave) - 0.02;
       for (const side of [-1, 1]) {
         const ex = cx + side * half * (1 - t);
         const ey = eave + (ridge - eave) * t;

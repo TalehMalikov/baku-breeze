@@ -38,6 +38,8 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
     for (let y = 0.34; y < H - 0.1; y += 0.3) {
       for (const sx of [-1, 1]) b.panel(sx * (W / 2 + 0.004), y, -R / 2, D - R - 0.04, 0.025, seam, 0.2, 0, (sx * Math.PI) / 2);
       b.panel(0, y, -D / 2 - 0.004, W - 0.04, 0.025, seam, 0.2, 0, Math.PI);
+      // And across the front, below the counter and above the opening.
+      if (y < y0 - 0.1 || y > y1 + 0.05) b.panel(0, y, D / 2 + 0.004, W - 0.04, 0.025, seam, 0.2, 0);
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (W / 2 - 0.03), H / 2, sz * (D / 2 - 0.03), 0.08, H, 0.08, trim, 0.3, 0.05);
   }
@@ -96,13 +98,13 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
         const [ax, ay] = at(t0);
         const [bx, by] = at(t1);
         b.rod(ax, ay, gz, bx, by, gz, 0.055, GREEN, 0.1);
-        b.sphere(bx, by - 0.07, gz + 0.04, 0.045, 0.045, 0.045, i % 2 ? GOLD : DEEP_RED, 0.95, 0.15, 0, 0, 0, true);
+        b.bead(bx, by - 0.07, gz + 0.04, 0.045, i % 2 ? GOLD : DEEP_RED, 0.95, 0.15);
         if (L) L.at((ax + bx) / 2, (ay + by) / 2 + 0.03, gz + 0.06, 0);
       }
       for (const e of [-1, 1]) {
         b.rod(e * (ox + 0.05), y1 + 0.02, gz, e * (ox + 0.07), y0 + 0.12, gz, 0.05, GREEN, 0.1);
         for (let y = y0 + 0.25; y < y1; y += 0.3) {
-          b.sphere(e * (ox + 0.1), y, gz + 0.04, 0.04, 0.04, 0.04, y % 0.6 > 0.3 ? GOLD : DEEP_RED, 0.95, 0.15, 0, 0, 0, true);
+          b.bead(e * (ox + 0.1), y, gz + 0.04, 0.04, y % 0.6 > 0.3 ? GOLD : DEEP_RED, 0.95, 0.15);
           if (L) L.at(e * (ox + 0.03), y + 0.15, gz + 0.06, 0);
         }
       }

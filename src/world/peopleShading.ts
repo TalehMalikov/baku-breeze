@@ -24,9 +24,10 @@ const isRegion = (k: keyof typeof REGION) => `( abs( region - ${f(REGION[k])} ) 
  * in each of iColA (top, bottom, hair, accent) and iColB (shoes, skin, bag,
  * legwear under a skirt); iAnim (walk phase, pose, stride amplitude or the
  * seat's height, a running clock in seconds); iBody (wear mask, style bits,
- * girth, child 0..1).
+ * girth, child 0..1). Exported for the intro's traveller, whose hair and clothes
+ * are posed with the same code.
  */
-const PARS = /* glsl */ `
+export const PARS = /* glsl */ `
 attribute vec3 aPart;
 attribute vec4 iColA;
 attribute vec4 iColB;

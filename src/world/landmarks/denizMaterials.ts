@@ -42,7 +42,10 @@ export function shellMaterial(): MeshStandardMaterial {
 		float tipFade = 1.0 - 0.7 * smoothstep( 14.0, 46.0, vShellY );
 		float under = smoothstep( 0.05, -0.55, vShellUp );
 		float side = 1.0 - smoothstep( 0.2, 0.6, abs( vShellUp ) );
-		totalEmissiveRadiance += vec3( 1.0, 0.9, 0.76 ) * ( 0.32 * under + 0.07 * side + 0.006 ) * tipFade * cityLights;
+		// Floodlights on the bud wash the petals' tops, brightest near the middle (vShellUv.y is the
+		// distance from it on the petals), fading out toward the tips.
+		float top = smoothstep( 0.2, 0.6, vShellUp ) * mix( 0.2, 0.035, smoothstep( 16.0, 84.0, vShellUv.y ) );
+		totalEmissiveRadiance += vec3( 1.0, 0.9, 0.76 ) * ( ( 0.32 * under + 0.07 * side + 0.006 ) * tipFade + top ) * cityLights;
 	}`,
       );
   });
@@ -95,7 +98,11 @@ export function copperMaterial(): MeshStandardMaterial {
       .replace(
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
-	if ( cityLights > 0.0 ) totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.78, 0.55 ) * 0.22 * cityLights;`,
+	if ( cityLights > 0.0 ) {
+		// Floodlit softly: warm, and paler than the copper's own colour, so it reads bronze rather than flaming orange.
+		vec3 cLit = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), 0.35 );
+		totalEmissiveRadiance += cLit * vec3( 1.0, 0.82, 0.62 ) * 0.14 * cityLights;
+	}`,
       );
   });
   return material;
@@ -121,14 +128,43 @@ export function latticeMaterial(): MeshStandardMaterial {
  */
 export function mallGlass(
   key: string,
-  o: { tint: number; floor: number; slab: number; level: number; sea?: V2; band?: number; mullion?: number; frame?: [number, number, number]; metalness?: number; canopy?: boolean },
+  o: { tint: number; floor: number; slab: number; level: number; sea?: V2; band?: number; mullion?: number; frame?: [number, number, number]; metalness?: number; canopy?: boolean; diagrid?: boolean },
 ): MeshStandardMaterial {
   const material = glassMaterial({ tint: o.tint, floor: o.floor, occupancy: 1, warmth: 0.9, frame: o.frame ?? [0.42, 0.47, 0.48], band: o.band ?? 0.07, mullion: o.mullion ?? 0.03 });
   if (o.metalness !== undefined) material.metalness = o.metalness;
   if (o.sea) mirrorSurroundings(material, `deniz-${key}`, o.sea, o.slab);
+  if (o.diagrid) {
+    // The bud's steel cage: a diamond grid of silver tubes over the glass, closing up toward the top.
+    patchMaterial(material, `deniz-diagrid-${key}`, (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <alphamap_fragment>',
+        /* glsl */ `{
+		vec2 ddS = vec2( vFacade.x + vFacade.y / 2.4, vFacade.x - vFacade.y / 2.4 );
+		vec2 ddW = max( fwidth( ddS ), vec2( 1e-4 ) );
+		vec2 ddF = 0.5 - abs( fract( ddS ) - 0.5 );
+		float ddFar = smoothstep( 0.2, 0.6, max( ddW.x, ddW.y ) );
+		float ddL = max( 1.0 - smoothstep( 0.045, 0.045 + ddW.x * 1.5, ddF.x ), 1.0 - smoothstep( 0.045, 0.045 + ddW.y * 1.5, ddF.y ) );
+		ddL = mix( ddL, 0.3, ddFar );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.68, 0.7 ), ddL );
+		gFrame = max( gFrame, ddL );
+	}
+#include <alphamap_fragment>`,
+      );
+    });
+  }
   if (o.canopy) {
-    // Under the petals the glass mirrors their pale grey undersides, not the open sky.
+    // Under the petals the glass mirrors their pale grey undersides, not the open sky, and its
+    // thin mullions show much fainter than the transoms.
     patchMaterial(material, `deniz-canopy-${key}`, (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <alphamap_fragment>',
+        /* glsl */ `{
+		float dcM = gMull * ( 1.0 - gBand ) * ( 1.0 - gFar ) * 0.75;
+		diffuseColor.rgb = mix( diffuseColor.rgb, diffuse * mix( 1.0, 0.93 + 0.14 * gPane, 1.0 - gFar ), dcM );
+		gFrame *= 1.0 - dcM;
+	}
+#include <alphamap_fragment>`,
+      );
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_fragment_maps>',
         /* glsl */ `#include <lights_fragment_maps>

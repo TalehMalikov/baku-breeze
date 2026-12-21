@@ -65,7 +65,7 @@ The facade styles, roof and ground patterns, trees, street lamps, benches, fount
 
 ## Logo
 
-- The icon is the Baku skyline logo the owner made (2026-12-20), with its side margins trimmed. It is the owner's own work and covered by this project's LICENSE.
+- The logo (loading card, home-screen icon) is the Baku skyline logo the owner made (2026-12-20), with its side margins trimmed; the browser-tab icon is its three Flame Towers, cropped so they read at 16 px. It is the owner's own work and covered by this project's LICENSE.
 
 ## Fonts
 

@@ -139,8 +139,8 @@ const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
  * Triangles for the hall, with flat normals and the attributes its material
  * reads: a color (linear), `edge` (each corner's distance to the opposite
  * side, so the shader knows how far any point is from each side of its
- * triangle, in meters), and `info` (kind, meters along the stripes' side,
- * a random number per facet, and the facet's module index).
+ * triangle, in meters), and `info` (kind, which way the membrane's battens
+ * slope, a random number per facet, and the facet's module index).
  */
 export class CrystalBuilder {
   private readonly pos: number[] = [];
@@ -154,10 +154,11 @@ export class CrystalBuilder {
   }
 
   /**
-   * One triangle facing `facing`. For membrane, the stripes run parallel to
-   * side b-c (a is the corner across from it).
+   * One triangle facing `facing`. For membrane, `slope` says which way its
+   * battens fall, seen from the side it faces: +1 down to the right, -1 down
+   * to the left, 0 level.
    */
-  tri(a: V3, b: V3, c: V3, facing: V3, kind: number, color: Color, seed = 0, module = 0): void {
+  tri(a: V3, b: V3, c: V3, facing: V3, kind: number, color: Color, seed = 0, module = 0, slope = 0): void {
     let n = cross(sub(b, a), sub(c, a));
     const area2 = len(n);
     if (area2 < 1e-8) return;
@@ -170,10 +171,6 @@ export class CrystalBuilder {
     const ha = area2 / len(sub(c, b));
     const hb = area2 / len(sub(a, c));
     const hc = area2 / len(sub(b, a));
-    // Along side b-c: a's projection on it, 0 at b, |bc| at c.
-    const bc = sub(c, b);
-    const lbc = len(bc);
-    const along = [dot(sub(a, b), bc) / lbc, 0, lbc];
     const corners = [a, b, c];
     const edges = [
       [ha, 0, 0],
@@ -186,7 +183,7 @@ export class CrystalBuilder {
       this.nor.push(n[0], n[1], n[2]);
       this.col.push(color.r, color.g, color.b);
       this.edg.push(edges[k][0], edges[k][1], edges[k][2]);
-      this.inf.push(kind, along[k], seed, module);
+      this.inf.push(kind, slope, seed, module);
     }
   }
 

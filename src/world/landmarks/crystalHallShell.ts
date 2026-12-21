@@ -16,8 +16,10 @@ import type { V2, V3 } from './meshBuilder';
  * back down to the roof, so from across the roof the far peaks read as tents.
  *
  * Profile measured off a CC0 photo (Commons "Baku - Baku8423.jpg") against
- * the OSM outline: a module every ~17.5 m around a 560 m outline, peaks about
- * 5 m above a 24 m roof, the bulge at a little over a third of the height.
+ * the OSM outline: a module every ~17.5 m around a 560 m outline, the peaks
+ * about 1.4 modules high (the OSM height, 24 m), the valleys between them at
+ * four fifths of that and the corners where the diamonds meet at a third; the
+ * roof's edge is about 4 m under the peaks.
  */
 
 /** Diamonds around the hall. A multiple of 4, so the crown is symmetric about both axes. */
@@ -29,15 +31,15 @@ export const MODULES = 32;
  */
 export const PROFILE = {
   foot: { d: 4.4, h: 0 },
-  bulge: { d: 0, h: 10.6 },
-  corner: { d: 2.1, h: 11.6 },
-  valley: { d: 6.2, h: 22.0 },
-  peak: { d: 4.6, h: 29.0 },
+  bulge: { d: 0, h: 7.8 },
+  corner: { d: 2.1, h: 8.4 },
+  valley: { d: 6.2, h: 19.4 },
+  peak: { d: 4.6, h: 24.0 },
   /** Where the facets behind each peak meet the roof. */
-  back: { d: 11.5, h: 24.0 },
+  back: { d: 11.5, h: 20.4 },
 };
 /** The hall's wall behind the crown, and how high its red cladding goes. */
-export const WALL = { d: 9.0, top: 21.5, red: 10.5 };
+export const WALL = { d: 9.0, top: 18.3, red: 8.2 };
 const ROOF_RISE = 1.1; // the roof's middle above its edge
 
 /** Colors (sRGB in, linear out). */
@@ -92,20 +94,22 @@ export function buildShell(mb: CrystalBuilder, plan: HallPlan, y0: number, scale
     const backR = P(s + step, pr.back);
     const out = outAt(s);
     const seed = (k: number) => hash1(i * 17 + k * 3.1);
-    // The diamond: four facets about its bulge, stripes parallel to its outer sides.
-    mb.tri(bulge, peak, cl, outAt(s, 0.35), KIND.membrane, C.membrane, seed(0), i);
-    mb.tri(bulge, peak, cr, outAt(s, 0.35), KIND.membrane, C.membrane, seed(1), i);
-    mb.tri(bulge, cl, foot, outAt(s, -0.5), KIND.membrane, C.membrane, seed(2), i);
-    mb.tri(bulge, cr, foot, outAt(s, -0.5), KIND.membrane, C.membrane, seed(3), i);
-    // The V between this peak and the next, folded along its middle.
+    // The diamond: four facets about its bulge. Seen from outside, s runs to the left, so cl is on
+    // the right; the battens fall away from the diamond's middle on both sides, in chevrons.
+    mb.tri(bulge, peak, cl, outAt(s, 0.35), KIND.membrane, C.membrane, seed(0), i, 1);
+    mb.tri(bulge, peak, cr, outAt(s, 0.35), KIND.membrane, C.membrane, seed(1), i, -1);
+    mb.tri(bulge, cl, foot, outAt(s, -0.5), KIND.membrane, C.membrane, seed(2), i, 1);
+    mb.tri(bulge, cr, foot, outAt(s, -0.5), KIND.membrane, C.membrane, seed(3), i, -1);
+    // The V between this peak and the next, folded along its middle; its battens fall into it.
     const nextPeak = P(s + step, pr.peak);
-    mb.tri(vr, peak, cr, outAt(sr, 0.5), KIND.membrane, C.membrane, seed(4), i + 0.5);
-    mb.tri(vr, nextPeak, cr, outAt(sr, 0.5), KIND.membrane, C.membrane, seed(5), i + 0.5);
-    // Behind the peak, two facets down to the roof (the "tents" seen across the roof).
+    mb.tri(vr, peak, cr, outAt(sr, 0.5), KIND.membrane, C.membrane, seed(4), i + 0.5, -1);
+    mb.tri(vr, nextPeak, cr, outAt(sr, 0.5), KIND.membrane, C.membrane, seed(5), i + 0.5, 1);
+    // Behind the peak, two facets down to the roof (the "tents" seen across the roof); seen from the
+    // roof, vl is on the left.
     const vl = P(sl, pr.valley);
     const inward: V3 = [-out[0], 0.6, -out[2]];
-    mb.tri(peak, vl, back, inward, KIND.membrane, C.membrane, seed(6), i);
-    mb.tri(peak, vr, back, inward, KIND.membrane, C.membrane, seed(7), i);
+    mb.tri(peak, vl, back, inward, KIND.membrane, C.membrane, seed(6), i, -1);
+    mb.tri(peak, vr, back, inward, KIND.membrane, C.membrane, seed(7), i, 1);
     // The gutter from the valley up to the roof's edge.
     mb.tri(vr, back, backR, [-out[0], 1.5, -out[2]], KIND.solid, C.roof);
 

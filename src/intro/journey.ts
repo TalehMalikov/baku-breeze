@@ -108,7 +108,7 @@ const F = {
 /** Camera poses in carriage space, for a wide screen and a tall one (blended by aspect). */
 const POSE = {
   wide: { pos: new Vector3(-0.72, 1.33, -0.84), target: new Vector3(1.05, 1.42, 0.08), fov: 46 },
-  tall: { pos: new Vector3(-0.8, 1.45, -0.5), target: new Vector3(1.05, 1.38, 0.1), fov: 72 },
+  tall: { pos: new Vector3(-0.8, 1.45, -0.26), target: new Vector3(1.05, 1.38, 0.1), fov: 72 },
 } as const;
 
 export interface IntroWorld {

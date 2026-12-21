@@ -100,14 +100,14 @@ ROLE = {
     "elvs_hooded_sweat_jacket1": "hoodie",
 }
 
-# Seated on the bench, looking out of the window (Blender space: the figure faces -Y, Z up).
+# Seated on the bench, leaning back a little, looking out of the window (Blender space: the figure faces -Y, Z up).
 # Each entry aims a bone (its head to tail) along a direction (parents first).
 POSE = [
-    ("pelvis", (0, 0.06, 1)),
-    ("spine_01", (0, -0.1, 1)),
-    ("spine_02", (0, -0.12, 1)),
-    ("spine_03", (0, -0.05, 1)),
-    ("neck_01", (0, -0.32, 1)),
+    ("pelvis", (0, 0.2, 1)),
+    ("spine_01", (0, 0.12, 1)),
+    ("spine_02", (0, 0.1, 1)),
+    ("spine_03", (0, 0.12, 1)),
+    ("neck_01", (0, -0.08, 1)),
     ("head", (0, -0.06, 1)),
     ("thigh_l", (0.1, -1, -0.04)),
     ("thigh_r", (-0.1, -1, -0.04)),
@@ -115,8 +115,8 @@ POSE = [
     ("calf_r", (-0.03, -0.12, -1)),
     ("foot_l", (0.04, -1, -0.45)),
     ("foot_r", (-0.04, -1, -0.45)),
-    ("upperarm_l", (0.22, -0.28, -1)),
-    ("upperarm_r", (-0.22, -0.28, -1)),
+    ("upperarm_l", (0.22, -0.42, -1)),
+    ("upperarm_r", (-0.22, -0.42, -1)),
     ("lowerarm_l", (-0.12, -1, -0.32)),
     ("lowerarm_r", (0.12, -1, -0.32)),
     ("hand_l", (-0.12, -1, -0.45)),

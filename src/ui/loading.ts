@@ -33,7 +33,7 @@ export class LoadingCard {
       root.classList.add('landed');
       document.documentElement.classList.remove('intro-playing');
     }, 300);
-    window.setTimeout(() => root.classList.add('gone'), 2000);
+    window.setTimeout(() => root.classList.add('gone'), 2600);
   }
 
   /** The city couldn't load: the card goes, for the error message. */

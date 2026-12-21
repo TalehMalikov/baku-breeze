@@ -412,12 +412,14 @@ html[data-page] .toast:not(.visible) {
   transform-origin: left center;
   will-change: transform;
 }
-.intro-loading .intro-veil {
-  transition-duration: 1.4s;
-}
-.intro-loading.landed .intro-veil,
+/* On landing the logo goes first (its black ground only melts into the veil), then the veil lifts off the view. */
 .intro-loading.landed .intro-loader {
   opacity: 0;
+  transition-duration: 0.5s;
+}
+.intro-loading.landed .intro-veil {
+  opacity: 0;
+  transition: opacity 1.4s ease 0.45s;
 }
 
 /* Shown only if Skip is pressed before the city is ready. */

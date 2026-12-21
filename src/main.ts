@@ -52,7 +52,9 @@ import { Traffic } from './world/traffic';
 import { BusStops } from './world/busStops';
 import { BoatTour } from './world/boatTour';
 import { Pedestrians } from './world/pedestrians';
-import { NewYear, setSeasonDate } from './world/newYear';
+import { MUSIC_SPOTS, NewYear, onSeason, setSeasonDate } from './world/newYear';
+import { FestiveMusic } from './audio/festiveMusic';
+import { SoundButton } from './ui/soundButton';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
@@ -257,9 +259,16 @@ new ContextMenu(renderer.domElement, {
     ),
 });
 new Credits();
+// The New Year music from the tree at Azneft, Fountain Square and Tarqovu, after the first click or tap, in season.
+const music = new FestiveMusic(MUSIC_SPOTS.map((s) => ({ x: s.x, y: terrain.heightAt(s.x, s.z) + s.y, z: s.z })));
+const soundButton = new SoundButton(music);
+onSeason((on) => {
+  music.setSeason(on);
+  soundButton.setSeason(on);
+});
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -309,6 +318,7 @@ renderer.setAnimationLoop((timestamp) => {
   farShadow.update(sun.direction, sun.light.intensity > 0, camera);
   updateLandmarks(timer.getElapsed());
   newYear.update(timer.getElapsed(), camera, renderer);
+  music.update(dt, camera);
   updateTrees(camera, altitude);
   crossroads.update(dt, camera);
   traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);

@@ -127,6 +127,16 @@ kbd {
   opacity: 1;
 }
 
+.sound-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sound-button[hidden] {
+  display: none;
+}
+
 .credits-text {
   padding: 4px 10px;
   border-radius: 8px;

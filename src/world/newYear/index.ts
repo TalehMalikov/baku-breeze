@@ -6,7 +6,7 @@ import { ledUniforms } from './leds';
 import { onSeason } from './season';
 import { createStreetDecorations, FOUNTAIN_TREE, TARQOVU_MUSIC } from './streets';
 
-export { setSeasonDate } from './season';
+export { onSeason, setSeasonDate } from './season';
 
 /** Where the New Year music plays from (world x, height above the ground there, z). */
 export const MUSIC_SPOTS: readonly { x: number; z: number; y: number }[] = [

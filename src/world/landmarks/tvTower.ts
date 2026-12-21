@@ -67,6 +67,8 @@ export function createTvTower(terrain: Terrain): { group: Group; footprints: Foo
   const b = new MeshBuilder();
   b.floodlit = false;
   buildTower(b, g, low);
+  // Phones draw the obstruction lights in the tower's mesh; computers as points with a halo.
+  if (low) for (const l of lightSpots(g)) beacon(b, l, g);
   const site = buildTowerSite(b, terrain, g, low);
   const mesh = new Mesh(b.build(), material);
   mesh.name = 'tv-tower';
@@ -75,9 +77,11 @@ export function createTvTower(terrain: Terrain): { group: Group; footprints: Foo
   group.add(mesh);
   for (const o of site.extras) group.add(o);
 
-  // Shown until the first frame decides, so the warm-up compiles its shader too.
-  lights = aviationLights(lightSpots(g));
-  group.add(lights);
+  if (!low) {
+    // Shown until the first frame decides, so the warm-up compiles its shader too.
+    lights = aviationLights(lightSpots(g));
+    group.add(lights);
+  }
 
   return { group, footprints: site.footprints };
 }
@@ -186,6 +190,23 @@ function buildTower(b: MeshBuilder, g: number, low: boolean): void {
         const [x, , z] = at(r, a, 0);
         b.box(x, z, g + y0, g + y0 + 2.2, 0.42, 0.18, a + Math.PI / 2);
       }
+    }
+  }
+}
+
+/** An obstruction light as a small diamond in the tower's mesh (see the material's beacons). */
+function beacon(b: MeshBuilder, l: AviationLight, g: number): void {
+  const r = 0.45;
+  const c: V3 = [l.x, l.y, l.z];
+  b.tag = [l.flash ? TK.flasher : TK.beacon, l.x - TV.x, l.y - g, l.z - TV.z];
+  const tip = (dx: number, dy: number, dz: number): V3 => [c[0] + dx * r, c[1] + dy * r, c[2] + dz * r];
+  const ring: V3[] = [tip(1, 0, 0), tip(0, 0, 1), tip(-1, 0, 0), tip(0, 0, -1)];
+  for (let k = 0; k < 4; k++) {
+    const p = ring[k];
+    const q = ring[(k + 1) % 4];
+    for (const s of [1, -1]) {
+      const n: V3 = [(p[0] + q[0]) / 2 - c[0], s * r * 0.7, (p[2] + q[2]) / 2 - c[2]];
+      b.face([p, q, tip(0, s, 0)], n, [[0, 0], [1, 0], [0.5, 1]]);
     }
   }
 }

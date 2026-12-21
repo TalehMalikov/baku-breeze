@@ -39,6 +39,10 @@ export const TK = {
   paving: 11,
   /** A satellite dish's white face. */
   dish: 12,
+  /** An obstruction light burning steadily (phones: a, b, c are its middle from the tower's foot). */
+  beacon: 13,
+  /** An obstruction light flashing on the mast (phones). */
+  flasher: 14,
 } as const;
 
 /** Shared by the tower's material and its aviation lights; tvTime is set every frame. */
@@ -58,8 +62,8 @@ export function tvTowerMaterial(): MeshStandardMaterial {
     shader.uniforms.tvTime = tvUniforms.tvTime;
     shader.uniforms.tvAxis = tvUniforms.tvAxis;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 tag;\nvarying vec4 vTvTag;\nvarying vec2 vTvUv;\nvarying vec3 vTvW;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTvTag = tag;\nvTvUv = uv;\nvTvW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 tag;\nuniform vec3 tvAxis;\nuniform float cityLights;\nvarying vec4 vTvTag;\nvarying vec2 vTvUv;\nvarying vec3 vTvW;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${BEACON_VERTEX}\nvTvTag = tag;\nvTvUv = uv;\nvTvW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${COLOR}`)
@@ -74,6 +78,18 @@ export function tvTowerMaterial(): MeshStandardMaterial {
   shared = material;
   return material;
 }
+
+/**
+ * On phones the obstruction lights are little lamps in the tower's own mesh (no draw call of
+ * their own): after dark each grows with its distance from the camera, so it stays a dot a few
+ * pixels across however far off it is.
+ */
+const BEACON_VERTEX = /* glsl */ `
+if ( tag.x > 12.5 ) {
+	vec3 tvC = tvAxis + tag.yzw;
+	float tvS = 1.0 + cityLights * clamp( distance( cameraPosition, ( modelMatrix * vec4( tvC, 1.0 ) ).xyz ) / 200.0, 0.0, 40.0 );
+	transformed = tvC + ( transformed - tvC ) * tvS;
+}`;
 
 const GLSL = /* glsl */ `
 // (cityLights is declared by the floodlight patch.)
@@ -309,10 +325,18 @@ const COLOR = /* glsl */ `
 		float n = tvHash( floor( p / 0.6 ) );
 		tvCol = mix( vec3( 0.6, 0.58, 0.54 ), vec3( 0.46, 0.44, 0.41 ), course ) * ( 0.94 + 0.08 * n * ( 1.0 - far ) ) * ( 1.0 - 0.2 * joint );
 		tvRough = 0.9;
-	} else {
+	} else if ( tvKind < 12.5 ) {
 		tvCol = vec3( 0.84, 0.84, 0.82 );
 		tvRough = 0.35;
 		tvMetal = 0.1;
+	} else {
+		// An obstruction light's red lens: the mast's flash together, on a second and off a second.
+		float flash = step( 13.5, tvKind );
+		float f = fract( tvTime * 0.5 );
+		float blink = mix( 1.0, smoothstep( 0.0, 0.05, f ) * ( 1.0 - smoothstep( 0.45, 0.5, f ) ), flash );
+		tvCol = vec3( 0.3, 0.025, 0.02 );
+		tvRough = 0.3;
+		tvEmit = vec3( 1.0, 0.1, 0.04 ) * mix( 4.0, 9.0, flash ) * blink;
 	}
 	diffuseColor.rgb = tvCol;
 `;

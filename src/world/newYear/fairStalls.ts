@@ -30,8 +30,8 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
   b.box(0, (y1 + H) / 2, D / 2 - R / 2, W, H - y1, R, body, 0.25);
   for (const side of [-1, 1]) b.box(side * (ox + (W / 2 - ox) / 2), (y0 + y1) / 2, D / 2 - R / 2, W / 2 - ox, y1 - y0, R, body, 0.25);
   // The lit inside.
-  b.box(0, (y0 + y1) / 2, D / 2 - R + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.4);
-  b.box(0, y1 - 0.01, D / 2 - R / 2, ox * 2, 0.02, R, WARM, 0.2, 0.35);
+  b.box(0, (y0 + y1) / 2, D / 2 - R + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.75);
+  b.box(0, y1 - 0.01, D / 2 - R / 2, ox * 2, 0.02, R, WARM, 0.2, 0.6);
   if (!low) {
     // The boards' seams along the sides and the back, and white corner boards.
     const seam = body.clone().multiplyScalar(0.7);
@@ -83,6 +83,8 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
     }
   }
   if (L) {
+    // A string of warm bulbs along the top of the opening inside, lighting the goods.
+    L.line(-ox + 0.08, y1 - 0.05, D / 2 - R / 2, ox - 0.08, y1 - 0.05, D / 2 - R / 2, 0.16, 3);
     // The neon round the opening.
     L.line(-ox, y0 + 0.08, D / 2 + 0.01, -ox, y1, D / 2 + 0.01, 0.1, balloon ? 2 : 5);
     L.line(-ox, y1, D / 2 + 0.01, ox, y1, D / 2 + 0.01, 0.1, balloon ? 2 : 5);

@@ -145,14 +145,14 @@ varying float vGlare;`,
 		size = 0.008;
 	} else if ( kind < 6.5 ) {
 		// A festoon's big warm bulb: 45 mm of glass round a glowing filament.
-		k = 1.15 + 0.05 * sin( t * 0.7 + seed * 20.0 );
+		k = 1.0 + 0.04 * sin( t * 0.7 + seed * 20.0 );
 		c = vec3( 1.0, 0.72, 0.42 );
-		size = 0.03;
+		size = 0.024;
 	} else if ( kind < 7.5 ) {
 		// The canopy's mini globes: warm white, a little bigger than a fairy light.
 		k = 0.95 + 0.1 * sin( t * ( 0.8 + seed ) + seed * 30.0 );
 		c = mix( vec3( 1.0, 0.8, 0.56 ), vec3( 1.0, 0.86, 0.68 ), fract( seed * 5.1 ) );
-		size = 0.016;
+		size = 0.012;
 	} else {
 		// A sparkle: mostly a plain warm bulb, now and then flaring white for a moment.
 		float s = max( 0.0, sin( t * ( 0.5 + 1.3 * seed ) + seed * 50.0 ) );
@@ -164,12 +164,14 @@ varying float vGlare;`,
 	// the glare, a gaussian a few pixels wide whose light follows the light the core sends the camera.
 	float rc = size / px;
 	float core = max( rc, 0.8 );
-	float flux = min( rc * rc, 12.0 );
-	float sigma = 1.1 + 0.8 * sqrt( flux );
+	float flux = min( rc * rc, 4.0 );
+	float sigma = 1.0 + 0.45 * sqrt( flux );
 	float level = k * mix( 0.02, 1.0, night ) * ${(gain).toFixed(2)};
-	vCoreLight = level * 3.2 * min( 1.0, ( rc * rc ) / ( core * core ) );
-	vGlare = level * 0.9 * ( min( rc * rc, 12.0 ) + 0.06 ) / ( sigma * sigma );
-	float radius = max( core * 1.2, sigma * 2.6 );
+	// A near bulb's glass a little less bright than a far one's point, so it reads as a crisp lit disc
+	// rather than blooming into a blob; its glare no wider than a couple of pixels.
+	vCoreLight = level * clamp( 3.8 / ( rc * rc ), 1.6, 2.6 ) * min( 1.0, ( rc * rc ) / ( core * core ) );
+	vGlare = level * 0.5 * ( flux + 0.06 ) / ( sigma * sigma );
+	float radius = max( core * 1.25, sigma * 2.5 );
 	vShape = vec4( radius, core, 1.0 / ( sigma * sigma ), 0.0 );
 	vLedColor = c;
 	vCorner = corner;

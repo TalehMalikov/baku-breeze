@@ -68,7 +68,7 @@ export function decorMaterial(): MeshStandardMaterial {
 if ( cityLights > 0.0 ) {
 	float night = cityLights / 0.7;
 	// The glow from the lit tree round everything near it, and parts lit from within.
-	totalEmissiveRadiance += diffuseColor.rgb * ( 0.12 + vLit * 2.2 ) * night;
+	totalEmissiveRadiance += diffuseColor.rgb * ( 0.17 + vLit * 2.2 ) * night;
 }`,
       );
   });

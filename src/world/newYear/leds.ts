@@ -17,9 +17,10 @@ import { cityLightUniforms, patchMaterial } from '../../render/patches';
 
 /**
  * Kinds: 0 warm white, 1 cool flash, 2 gold (the star), 3 warm steady (rope lights), 4 magenta,
- * 5 cool white steady (neon outlines), 6 festoon (big warm bulbs), 7 mini globe (the canopy's warm-white strings).
+ * 5 cool white steady (neon outlines), 6 festoon (big warm bulbs), 7 mini globe (the canopy's warm-white strings),
+ * 8 sparkle (a drop string's bulb twinkling bright now and then, so a light cone glitters from afar).
  */
-export type LedKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type LedKind = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export const ledUniforms = {
   ledTime: { value: 0 },
@@ -147,11 +148,17 @@ varying float vGlare;`,
 		k = 1.15 + 0.05 * sin( t * 0.7 + seed * 20.0 );
 		c = vec3( 1.0, 0.72, 0.42 );
 		size = 0.03;
-	} else {
+	} else if ( kind < 7.5 ) {
 		// The canopy's mini globes: warm white, a little bigger than a fairy light.
 		k = 0.95 + 0.1 * sin( t * ( 0.8 + seed ) + seed * 30.0 );
 		c = mix( vec3( 1.0, 0.8, 0.56 ), vec3( 1.0, 0.86, 0.68 ), fract( seed * 5.1 ) );
 		size = 0.016;
+	} else {
+		// A sparkle: mostly a plain warm bulb, now and then flaring white for a moment.
+		float s = max( 0.0, sin( t * ( 0.5 + 1.3 * seed ) + seed * 50.0 ) );
+		k = 0.35 + 2.4 * pow( s, 14.0 );
+		c = mix( vec3( 1.0, 0.66, 0.34 ), vec3( 1.0, 0.9, 0.75 ), s * s );
+		size = 0.02;
 	}
 	// In pixels: the core's radius (at least about one, dimmed to keep its light when smaller), and
 	// the glare, a gaussian a few pixels wide whose light follows the light the core sends the camera.

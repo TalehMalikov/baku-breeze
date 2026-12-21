@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run typecheck && vite build",
+    "build": "npm run typecheck && vite build && vite build -c vite.intro.config.ts",
     "typecheck": "tsc && tsc -p scripts",
     "preview": "vite preview",
     "data:fetch": "node scripts/data/fetch.ts",

@@ -52,3 +52,7 @@ const flash = el('div', 'intro-flash');
 
 root.append(shield, vignette, veil, card, captions, through, status, controls, flash);
 document.body.append(root);
+
+// Then the city, which starts the journey. (Imported, not a second script tag: bundled, a static import
+// would run the whole city build, top-level awaits and all, before this card existed.)
+void import('../main');

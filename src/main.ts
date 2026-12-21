@@ -60,9 +60,9 @@ import { SoundButton } from './ui/soundButton';
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
 
 // The cinematic intro at /intro/ (intro/index.html): a night train into Baku while the city loads.
-// Its code is its own chunk, fetched only on that page.
-const INTRO = document.documentElement.dataset.page === 'intro';
-const introModule = INTRO ? await import('./intro/journey') : null;
+// It's built separately (vite.intro.config.ts); in the city's own build __INTRO__ is false and none of it is included.
+const INTRO = __INTRO__ && document.documentElement.dataset.page === 'intro';
+const introModule = __INTRO__ && INTRO ? await import('./intro/journey') : null;
 // The data folder: the intro page sits one folder down, so a relative base starts one level up.
 const ROOT = INTRO && !import.meta.env.BASE_URL.startsWith('/') ? `../${import.meta.env.BASE_URL}` : import.meta.env.BASE_URL;
 

@@ -25,6 +25,7 @@ import { createSahilGarden } from './sahilGarden';
 import { createSahilMetro } from './sahilMetro';
 import { createShirvanshahsPalace } from './shirvanshahs';
 import { createStNinaSchool } from './stNinaSchool';
+import { createTvTower, updateTvTower } from './tvTower';
 import { createSkyline } from './skyline';
 import { stoneMaterial } from './stone';
 import { createVictoryPark } from './victoryPark';
@@ -76,6 +77,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createAcademy(terrain),
     createStNinaSchool(terrain),
     createPortBaku(data, terrain),
+    createTvTower(terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
     createMirvariCafe(terrain),
     ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),
@@ -103,4 +105,5 @@ export function updateLandmarks(seconds: number): void {
   siteUniforms.siteTime.value = seconds;
   waterUniforms.waterTime.value = seconds;
   updatePortBaku();
+  updateTvTower(seconds);
 }

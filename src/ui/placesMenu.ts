@@ -18,6 +18,7 @@ export const PLACES: Place[] = [
   { name: 'Boat trip pier by the Sea Terminal (B for a ticket)', x: 1679, z: -757, eye: 1.7, yaw: -150, pitch: 0 },
   { name: 'Flame Towers', x: -900, z: 1180, eye: 70, yaw: 3, pitch: 10 },
   { name: "Highland Park and Martyrs' Lane", x: -640, z: 1240, eye: 60, yaw: 24, pitch: -25 },
+  { name: 'Baku TV Tower', x: -1000, z: 1840, eye: 30, yaw: 38, pitch: 22 },
   { name: 'Government House', x: 1335, z: -690, eye: 28, yaw: 8, pitch: 4 },
   { name: 'Crescent Hotel and the east seafront', x: 1500, z: -300, eye: 60, yaw: -35, pitch: 2 },
   { name: 'Port Baku Towers', x: 2030, z: -880, eye: 70, yaw: -40, pitch: 6 },

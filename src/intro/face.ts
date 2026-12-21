@@ -261,7 +261,7 @@ function tag(n: BufferGeometry, limb: number, wear: number, kind: number): Buffe
 
 /** The traveller's head, ears and neck in one geometry (coarser on phones). */
 export function faceGeometry(low: boolean): BufferGeometry {
-  const head = low ? headMesh(84, 64) : headMesh(120, 92);
+  const head = low ? headMesh(68, 52) : headMesh(120, 92);
   const parts = [
     tag(head, LIMB.head, 0, 0),
     tag(earMesh(1, !low), LIMB.head, -(WEAR.hoodUp + 1), 1),

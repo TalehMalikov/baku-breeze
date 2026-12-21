@@ -116,8 +116,8 @@ export class Avatar {
     const fract = (v: number) => v - Math.floor(v);
     this.seed = fract(colA[0] * 0.000731 + colB[1] * 0.000419 + body[0] * 0.00137);
 
-    // A little lighter on phones.
-    const look: typeof a.hair = QUALITY.low ? { ...a.hair, locks: Math.round(a.hair.locks * 0.65), sides: 5, step: 0.011 } : a.hair;
+    // A little lighter on phones (the hair and the head together no heavier than the people's head and the hair were).
+    const look: typeof a.hair = QUALITY.low ? { ...a.hair, locks: Math.round(a.hair.locks * 0.6), sides: 5, step: 0.011 } : a.hair;
     // What the hair's highlights and rims answer to: the sconce, the night at the window, the table lamp.
     const lights: HairLight[] = [
       { at: new Vector3(SCONCE.x - 0.12, SCONCE.y + 0.05, SCONCE.z), color: new Color('#ffb36b'), ...a.hairLight.sconce },

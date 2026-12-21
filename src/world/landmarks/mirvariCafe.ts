@@ -294,6 +294,10 @@ const mirvariFloorUniform = { value: 0 };
 function pebbleMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ color: 0x8c8172, roughness: 0.9, metalness: 0 });
   patchMaterial(material, 'mirvari-pebble', (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.86, 0.7 ) * 0.16 * cityLights;');
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vPebUv;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPebUv = uv;');
@@ -326,6 +330,24 @@ float pebHash( vec2 p ) {
   return material;
 }
 
+/** The terrace's polished white floor, lit warm under the shell after dark. */
+function floorMaterial(L: Layout): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.16, metalness: 0 });
+  patchMaterial(material, 'mirvari-floor', (shader) => {
+    shader.uniforms.cityLights = cityLightUniforms.cityLights;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vFloorXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFloorXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying vec2 vFloorXZ;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += vec3( 1.0, 0.84, 0.64 ) * 0.1 * ( 1.0 - smoothstep( 5.0, ${(TERRACE_R - 0.5).toFixed(1)}, distance( vFloorXZ, vec2( ${L.cx.toFixed(2)}, ${L.cz.toFixed(2)} ) ) ) ) * cityLights;`,
+      );
+  });
+  return material;
+}
+
 export function createMirvariCafe(terrain: Terrain): { group: Group; footprints: Footprint[] } {
   const L = layout(terrain);
   mirvariFloorUniform.value = L.y0 + TERRACE_H;
@@ -349,7 +371,7 @@ export function createMirvariCafe(terrain: Terrain): { group: Group; footprints:
     add('mirvari-terrace', mergeGeometries(parts) ?? t.sides, new MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.6, metalness: 0 }), false);
   } else {
     add('mirvari-terrace', t.sides, new MeshStandardMaterial({ color: 0xd6d2ca, roughness: 0.7, metalness: 0 }), false);
-    add('mirvari-floor', t.floor, new MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.16, metalness: 0 }), false);
+    add('mirvari-floor', t.floor, floorMaterial(L), false);
     add('mirvari-steps', t.steps, new MeshStandardMaterial({ color: 0x6a6462, roughness: 0.35, metalness: 0 }), false);
     add('mirvari-furniture', furnitureGeometry(L), new MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.45, metalness: 0.3 }), false);
   }

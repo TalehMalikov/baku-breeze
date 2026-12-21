@@ -49,9 +49,9 @@ export function shellMaterial(): MeshStandardMaterial {
   return material;
 }
 
-/** Dark gray metal panels of the podium's fascia. */
+/** Warm grey-brown metal panels of the podium's fascia, as in photos. */
 export function podiumMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({ color: 0x3e4146, roughness: 0.55, metalness: 0.25 });
+  return new MeshStandardMaterial({ color: 0x6f6a63, roughness: 0.5, metalness: 0.2 });
 }
 
 /** The podium's roof terrace: gray paving. */
@@ -70,7 +70,7 @@ export function stoneTrimMaterial(): MeshStandardMaterial {
 
 /** Copper cladding in fine vertical louvers with panel joints; floodlit orange after dark. */
 export function copperMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0xbc5c2e, roughness: 0.4, metalness: 0.35 });
+  const material = new MeshStandardMaterial({ color: 0xa8653c, roughness: 0.38, metalness: 0.5 });
   patchMaterial(material, 'deniz-copper', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
@@ -121,11 +121,25 @@ export function latticeMaterial(): MeshStandardMaterial {
  */
 export function mallGlass(
   key: string,
-  o: { tint: number; floor: number; slab: number; level: number; sea?: V2; band?: number; mullion?: number; frame?: [number, number, number]; metalness?: number },
+  o: { tint: number; floor: number; slab: number; level: number; sea?: V2; band?: number; mullion?: number; frame?: [number, number, number]; metalness?: number; canopy?: boolean },
 ): MeshStandardMaterial {
   const material = glassMaterial({ tint: o.tint, floor: o.floor, occupancy: 1, warmth: 0.9, frame: o.frame ?? [0.42, 0.47, 0.48], band: o.band ?? 0.07, mullion: o.mullion ?? 0.03 });
   if (o.metalness !== undefined) material.metalness = o.metalness;
   if (o.sea) mirrorSurroundings(material, `deniz-${key}`, o.sea, o.slab);
+  if (o.canopy) {
+    // Under the petals the glass mirrors their pale grey undersides, not the open sky.
+    patchMaterial(material, `deniz-canopy-${key}`, (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_fragment_maps>',
+        /* glsl */ `#include <lights_fragment_maps>
+	{
+		vec3 dcR = inverseTransformDirection( reflect( - geometryViewDir, normal ), viewMatrix );
+		float dcUp = smoothstep( -0.15, 0.3, dcR.y );
+		radiance = mix( radiance, iblIrradiance * RECIPROCAL_PI * 0.45, dcUp * 0.85 );
+	}`,
+      );
+    });
+  }
   patchMaterial(material, `deniz-night-${key}-${o.slab}-${o.level}`, (shader) => {
     // By day the floor slabs show through as darker bands behind the glass (after the glass's own frame lines).
     shader.fragmentShader = shader.fragmentShader.replace(

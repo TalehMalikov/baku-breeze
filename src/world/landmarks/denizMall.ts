@@ -58,10 +58,11 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   add('deniz-piers', piers.white, shell);
   const dark = darkMaterial();
   add('deniz-pier-slots', piers.dark, dark, false);
-  add('deniz-glass', walls.glass(), mallGlass('walls', { tint: 0x4a7f86, floor: 1.4, slab: 5.2, level: 0.13, band: 0.05, mullion: 0.01, frame: [0.52, 0.56, 0.57] }));
+  // Pale grey-green glass crossed by a light transom every 1.05 m (the walls' strong horizontal lines), thin mullions 3.6 m apart.
+  add('deniz-glass', walls.glass(), mallGlass('walls', { tint: 0x56655f, floor: 1.05, slab: 5.25, level: 0.13, band: 0.075, mullion: 0.002, frame: [0.7, 0.73, 0.72], metalness: 0.74, canopy: true }));
 
   const b = bud(L);
-  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x2b5966, floor: 2.1, slab: 4.2, level: 0.2, metalness: 0.62 }));
+  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x4f6069, floor: 2.1, slab: 4.2, level: 0.2, metalness: 0.7 }));
   add('deniz-bud-copper', b.copper, copperMaterial());
   add('deniz-bud-lattice', b.metal, latticeMaterial());
 
@@ -186,16 +187,17 @@ function podiumGeometry(
   // A plinth under the glass.
   band(panels, rShop + 0.15, -0.3, rShop + 0.15, 0.05, fixed(1, 0));
   band(panels, rShop + 0.15, 0.05, rShop, 0.05, fixed(0, 1));
-  // Vents along the fascia: dark slots every 6 m.
+  // Vents along the fascia: rows of small dark louvres every 3 m, in runs of seven with plain panels between.
   const fy = (f: number, a: number) => shopTop(a) + (PODIUM_TOP - shopTop(a)) * f;
   const fr = (f: number) => R + 0.3 - (FASCIA_BACK + 0.3) * f + 0.03;
-  const nv = Math.round((2 * Math.PI * R) / 6);
+  const nv = Math.round((2 * Math.PI * R) / 3);
   for (let k = 0; k < nv; k++) {
-    const a0 = L.phase + ((k + 0.2) / nv) * Math.PI * 2;
-    const a1 = L.phase + ((k + 0.75) / nv) * Math.PI * 2;
+    if (k % 12 >= 7) continue;
+    const a0 = L.phase + ((k + 0.12) / nv) * Math.PI * 2;
+    const a1 = L.phase + ((k + 0.88) / nv) * Math.PI * 2;
     const am = (a0 + a1) / 2;
     const [nr, ny] = fascia(am);
-    vents.flat([at(fr(0.35), a0, fy(0.35, a0)), at(fr(0.35), a1, fy(0.35, a1)), at(fr(0.62), a1, fy(0.62, a1)), at(fr(0.62), a0, fy(0.62, a0))], normalize([nr * Math.cos(am), ny, nr * Math.sin(am)]));
+    vents.flat([at(fr(0.5), a0, fy(0.5, a0)), at(fr(0.5), a1, fy(0.5, a1)), at(fr(0.66), a1, fy(0.66, a1)), at(fr(0.66), a0, fy(0.66, a0))], normalize([nr * Math.cos(am), ny, nr * Math.sin(am)]));
   }
 
   // The roof terrace: from the coping in to the glass walls' octagon.

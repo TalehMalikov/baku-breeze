@@ -1,6 +1,7 @@
 {
   "name": "baku-breeze",
   "private": true,
+  "license": "UNLICENSED",
   "version": "0.0.0",
   "description": "An explorable, close-to-real 3D Baku in the browser.",
   "type": "module",

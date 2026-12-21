@@ -1,6 +1,6 @@
 /**
  * The map credits behind a small ⓘ in the bottom-right corner: a click (or tap) shows the
- * OpenStreetMap and terrain attribution in small print; another click, or a click elsewhere, hides it.
+ * copyright notice and the OpenStreetMap and terrain attribution in small print; another click, or a click elsewhere, hides it.
  */
 export class Credits {
   constructor() {
@@ -10,6 +10,7 @@ export class Credits {
     text.className = 'credits-text';
     text.hidden = true;
     text.innerHTML =
+      '© 2026 Taleh Malikov. All rights reserved.<br>' +
       '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · ' +
       'terrain: SRTM, courtesy of the <a href="https://www.usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>';
     const button = document.createElement('button');

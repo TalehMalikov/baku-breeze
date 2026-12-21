@@ -18,7 +18,7 @@ import { mediaPlayback } from '../audio/session';
 
 const KEY = 'baku-music'; // the city's sound switch (FestiveMusic) is remembered under the same key
 const RATE = 22050;
-const VOLUME = 0.8;
+const VOLUME = 0.5;
 
 const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
 

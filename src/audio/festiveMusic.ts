@@ -18,7 +18,7 @@ const KEY = 'baku-music';
 const REF = 14; // meters: full loudness this close
 const FADE_FROM = 115; // meters: fading out from here...
 const SILENT = 190; // ...to nothing here
-const VOLUME = 0.55;
+const VOLUME = 0.3;
 
 export interface MusicSpot {
   x: number;

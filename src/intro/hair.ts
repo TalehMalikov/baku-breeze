@@ -150,7 +150,7 @@ interface Strip {
 /** Grows one lock (or a fine wisp over the locks) from a root direction on the scalp. */
 function grow(root: Vector3, look: HairLook, rand: () => number, whorl: Vector3, wisp: boolean): Strip {
   const ds = look.step;
-  const layer = wisp ? lerp(1.0, 1.28, rand()) : lerp(0.8, 1.12, rand());
+  const layer = wisp ? lerp(0.98, 1.18, rand()) : lerp(0.86, 1.1, rand());
   const h0 = 0.0015;
   const length = wisp ? lerp(0.06, 0.14, rand()) : lerp(0.08, 0.19, rand());
   const big = rand() < (wisp ? 0.25 : 0.2);
@@ -173,7 +173,8 @@ function grow(root: Vector3, look: HairLook, rand: () => number, whorl: Vector3,
     into.copy(pos).sub(whorl);
     into.addScaledVector(nrm, -into.dot(nrm));
     if (into.lengthSq() < 1e-10) into.set(0, 0, -1);
-    into.normalize();
+    // Behind the crown the hair simply falls (no parting down the back).
+    into.normalize().multiplyScalar(lerp(1, 0.2, smooth(whorl.z - 0.015, whorl.z + 0.035, pos.z)));
     g.set(0, -1, 0).addScaledVector(nrm, nrm.y);
     if (g.lengthSq() > 1e-8) into.addScaledVector(g.normalize(), 0.22 + 2.6 * (s / 0.08) ** 2);
     const side = Math.sign(pos.x - look.part);
@@ -279,7 +280,7 @@ function mass(look: HairLook): { pos: number[]; nor: number[]; tan: number[]; id
       }
       // Thinner toward the face's edge, so it tucks in under the hairline.
       const edge = eh + 0.06 > 0 ? smooth(0.98, 0.7, r) : 1;
-      project(p, volume(p, look) * 0.62 * edge, p, n);
+      project(p, volume(p, look) * 0.78 * edge, p, n);
       grid.push(p.clone());
       norms.push(n.clone());
     }
@@ -302,7 +303,8 @@ function mass(look: HairLook): { pos: number[]; nor: number[]; tan: number[]; id
         const b = k + 1;
         const c = k + cols + 1;
         const d = c + 1;
-        idx.push(k, c, b, b, c, d);
+        // Facing out.
+        idx.push(k, b, c, b, d, c);
       }
     }
   }
@@ -503,7 +505,8 @@ diffuseColor.rgb *= 0.7 + 0.6 * strand;`,
 	float shift = ( vLock.z - 0.5 ) * 0.3 + ( strand - 0.5 ) * 0.25;
 	vec3 T1 = normalize( T + Nm * ( 0.08 + shift ) );
 	vec3 T2 = normalize( T + Nm * ( - 0.12 + shift ) );
-	float edge = pow( 1.0 - clamp( dot( Nm, V ), 0.0, 1.0 ), 7.0 );
+	// Strongest right on the mass's outline (hair beyond it, seen past the head, fades again).
+	float edge = pow( 1.0 - min( abs( dot( Nm, V ) ) * 1.15, 1.0 ), 6.0 );
 	float ao = clamp( hairAO, 0.0, 1.5 );
 	vec3 tint = vec3( 0.55, 0.4, 0.3 );
 	vec3 sum = vec3( 0.0 );
@@ -514,7 +517,7 @@ diffuseColor.rgb *= 0.7 + 0.6 * strand;`,
 		float spec = hStrand( T1, H, 140.0 ) + 0.1 * hStrand( T2, H, 24.0 ) * ( 0.5 + strand );
 		// A rim where the light is behind the hair as we see it.
 		float rim = edge * smoothstep( - 0.25, 0.6, dot( Nm, L ) ) * smoothstep( 0.3, - 0.4, dot( L, V ) );
-		sum += uHairLightColor[ i ] * ( uHairLightK[ i ].x * spec * lit * mix( vec3( 1.0 ), tint, 0.4 ) + uHairLightK[ i ].y * rim * ( 0.15 + 1.7 * strand * strand ) );
+		sum += uHairLightColor[ i ] * ( uHairLightK[ i ].x * spec * lit * mix( vec3( 1.0 ), tint, 0.4 ) + uHairLightK[ i ].y * rim * ( 0.06 + 2.4 * strand * strand * strand ) );
 	}
 	// The plain specular off the locks' surfaces reads as a sheen on plastic: the strands' own take its place.
 	// (The mass under the locks only shows between them: it stays dim.)

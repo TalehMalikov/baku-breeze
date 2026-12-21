@@ -42,7 +42,7 @@ export const AVATAR = {
     seed: 20261220,
   } satisfies HairLook,
   /** How strongly the hair's strand highlights and outline rims answer each light. */
-  hairLight: { sconce: { spec: 0.045, rim: 0.12 }, window: { spec: 0.028, rim: 0.12 }, lamp: { spec: 0.03, rim: 0.08 } },
+  hairLight: { sconce: { spec: 0.045, rim: 0.45 }, window: { spec: 0.028, rim: 0.35 }, lamp: { spec: 0.03, rim: 0.7 } },
   /** The top: a black knit zip hoodie, open, with the hood down on the back. */
   top: { fabric: 'knit' as 'wool' | 'down' | 'leather' | 'knit', color: '#19191c', hood: true },
   /** Under it, a white crew-neck T-shirt; the hoodie's zip; the earbud. */

@@ -21,7 +21,7 @@ export interface BBox {
 /** World origin: the Maiden Tower. */
 export const ORIGIN: LatLon = { lat: 40.3661, lon: 49.8372 };
 
-/** Area A, the first build area (see README). */
+/** Area A, the first build area (see docs/CONTEXT.md). */
 export const AREA_A: BBox = { south: 40.354, west: 49.82, north: 40.375, east: 49.848 };
 
 /** Bayil, south of Area A along the bay: State Flag Square and Baku Crystal Hall. */

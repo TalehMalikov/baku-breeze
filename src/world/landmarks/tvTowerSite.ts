@@ -466,14 +466,14 @@ function treeSpots(ring: V2[]): TreeSpot[] {
   const apron = offsetRing(ring, 9);
   const clear = (x: number, z: number, road: number) =>
     lineDistance(x, z, LOOP) > road && lineDistance(x, z, SPUR) > road && !inside(x, z, apron) && lineDistance(x, z, FENCE) > 2.5;
-  // The woods: a jittered grid, 7.5 m apart.
+  // The woods: a jittered grid, 8.5 m apart.
   for (const wood of WOODS) {
     const xs = wood.map((p) => p[0]);
     const zs = wood.map((p) => p[1]);
-    for (let x = Math.min(...xs); x < Math.max(...xs); x += 7.5) {
-      for (let z = Math.min(...zs); z < Math.max(...zs); z += 7.5) {
-        const px = x + (rand() - 0.5) * 6;
-        const pz = z + (rand() - 0.5) * 6;
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += 8.5) {
+      for (let z = Math.min(...zs); z < Math.max(...zs); z += 8.5) {
+        const px = x + (rand() - 0.5) * 7;
+        const pz = z + (rand() - 0.5) * 7;
         const roll = rand();
         if (!inside(px, pz, wood) || !clear(px, pz, 5.5) || roll < 0.12) continue;
         const species = roll < 0.75 ? 'pine' : roll < 0.87 ? 'acacia' : roll < 0.95 ? 'olive' : 'cypress';

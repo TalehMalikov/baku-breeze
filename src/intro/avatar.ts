@@ -119,7 +119,9 @@ export class Avatar {
     };
     add('intro-avatar', personGeometry('close'), () => peopleMaterial());
     add('intro-avatar-outfit', outfitGeometry(a.outfit), () => outfitMaterial());
-    add('intro-avatar-hair', hairGeometry(look), (mesh) => hairMaterial(look, lights, mesh));
+    // The head's middle (seated: the pose is the shader's), for the hair to know when the camera comes close.
+    const head = this.eye(new Vector3()).add(new Vector3(-0.06, 0.02, 0));
+    add('intro-avatar-hair', hairGeometry(look), (mesh) => hairMaterial(look, lights, mesh, head));
     this.root.name = 'intro-traveller';
 
     // Facing the window (+X); the people are modeled facing -Z.

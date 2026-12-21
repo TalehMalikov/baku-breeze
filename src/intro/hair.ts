@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, MeshStandardMaterial, Vector3, type Camera, type Object3D } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, MathUtils, MeshStandardMaterial, Vector3, type Camera, type Object3D } from 'three';
 import { patchMaterial } from '../render/patches';
 import { HEAD, LIMB, REGION, headPoint } from '../world/peopleBody';
 import { PARS } from '../world/peopleShading';
@@ -436,18 +436,23 @@ export interface HairLight {
  * the locks (a sharp white one and a broad tinted one, shifted along the hair), and rims round the outline
  * of the whole mass. Posed with the head by the people's pose code.
  */
-export function hairMaterial(look: HairLook, lights: HairLight[], holder: Object3D): MeshStandardMaterial {
+export function hairMaterial(look: HairLook, lights: HairLight[], holder: Object3D, headAt: Vector3): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: look.color, vertexColors: true, roughness: 0.62, metalness: 0, envMapIntensity: 0.45 });
   const N = lights.length;
   const uniforms = {
     uHairLightPos: { value: lights.map(() => new Vector3()) },
     uHairLightColor: { value: lights.map((l) => l.color) },
     uHairLightK: { value: lights.map((l) => new Vector3(l.spec, l.rim, 0)) },
+    uHairNear: { value: 1 },
   };
   // The lights in view space, for this frame's camera.
   const v = new Vector3();
+  const head = new Vector3();
   holder.onBeforeRender = (_r, _s, camera: Camera) => {
     lights.forEach((l, i) => uniforms.uHairLightPos.value[i].copy(v.copy(l.at).applyMatrix4(holder.matrixWorld).applyMatrix4(camera.matrixWorldInverse)));
+    // A hand's width away (the finale passes beside the head), the strands' highlights and rims would glint silver: they fade.
+    head.copy(headAt).applyMatrix4(holder.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+    uniforms.uHairNear.value = MathUtils.smoothstep(head.length(), 0.25, 0.6);
   };
   m.userData.hair = uniforms;
   patchMaterial(m, 'intro-hair', (shader) => {
@@ -483,6 +488,7 @@ varying vec3 vHairN;
 uniform vec3 uHairLightPos[ ${N} ];
 uniform vec3 uHairLightColor[ ${N} ];
 uniform vec3 uHairLightK[ ${N} ];
+uniform float uHairNear;
 float hHash( float n ) { return fract( sin( n ) * 43758.5453 ); }
 float hNoise( float x ) { float i = floor( x ); float f = fract( x ); f = f * f * ( 3.0 - 2.0 * f ); return mix( hHash( i ), hHash( i + 1.0 ), f ); }
 float hStrand( vec3 T, vec3 H, float e ) { float th = dot( T, H ); return pow( sqrt( max( 1.0 - th * th, 0.0 ) ), e ) * smoothstep( - 1.0, 0.0, th ); }`,
@@ -521,8 +527,9 @@ diffuseColor.rgb *= 0.7 + 0.6 * strand;`,
 	}
 	// The plain specular off the locks' surfaces reads as a sheen on plastic: the strands' own take its place.
 	// (The mass under the locks only shows between them: it stays dim.)
-	reflectedLight.directSpecular = reflectedLight.directSpecular * 0.2 + sum * ao * ( 0.7 + 0.3 * vLock.x ) * ( 1.0 - 0.7 * vLock.w );
-	reflectedLight.indirectSpecular *= 0.2;
+	reflectedLight.directSpecular = reflectedLight.directSpecular * 0.2 * uHairNear + sum * ao * ( 0.7 + 0.3 * vLock.x ) * ( 1.0 - 0.7 * vLock.w ) * uHairNear;
+	// (Up close, at the grazing angles of the locks beside us, any sheen glints silver: it all fades.)
+	reflectedLight.indirectSpecular *= 0.2 * uHairNear;
 }`,
       );
   });

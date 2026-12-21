@@ -108,9 +108,9 @@ function cross(a: V3, b: V3): V3 {
 function shellGeometry(L: Layout, low: boolean): { shell: BufferGeometry; rim: BufferGeometry | null } {
   const shell = new SurfaceBuilder();
   const rim = low ? shell : new SurfaceBuilder();
-  const NS = low ? 8 : 18;
-  const NT = low ? 14 : 30;
-  const NR = low ? 3 : 6;
+  const NS = low ? 6 : 18;
+  const NT = low ? 10 : 30;
+  const NR = low ? 2 : 6;
   const e = 1e-3;
   for (let k = 0; k < LOBES; k++) {
     const P = (s: number, t: number) => shellPoint(L, k, s, t);

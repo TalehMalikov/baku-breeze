@@ -281,15 +281,21 @@ export function buildTowerSite(b: MeshBuilder, terrain: Terrain, g: number, low:
     b.cap(r, y + 3.4, true);
     footprints.push(footprintFromRing(r));
   }
-  // The restaurant pavilion: one tall glazed storey under a white roof slab, its floor stepping down the slope.
+  // The restaurant pavilion: one glazed storey under a white roof slab on a terrace.
   {
     const r = ccw(RESTAURANT);
     const hs = r.map(([x, z]) => terrain.heightAt(x, z));
     const lo = Math.min(...hs);
     const top = Math.max(...hs) + 4.4;
     b.ground = lo;
+    // A limestone terrace wall where the slope falls away, the glazed dining room on it.
+    b.floodlit = false;
+    b.tag = [TK.plain, 0.6, 0.53, 0.42];
+    b.prism(r, lo - 0.6, top - 4.4);
+    b.floodlit = true;
+    b.ground = top - 4.4;
     b.tag = [TK.building, -1, 4.4, top - 4.4 - g];
-    b.prism(r, lo - 0.6, top - 0.6);
+    b.prism(r, top - 4.4, top - 0.6);
     const roof = offsetRing(r, 0.9);
     b.tag = [TK.plain, 0.8, 0.8, 0.78];
     b.prism(roof, top - 0.6, top + 0.3);

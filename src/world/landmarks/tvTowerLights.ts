@@ -38,6 +38,7 @@ uniform float pixelRatio;
 uniform float tvTime;
 attribute float flash;
 varying float vOn;
+varying float vFlash;
 void main() {
 	vec4 mv = modelViewMatrix * vec4( position, 1.0 );
 	float d = max( - mv.z, 1.0 );
@@ -45,19 +46,22 @@ void main() {
 	float f = fract( tvTime * 0.5 );
 	float blink = smoothstep( 0.0, 0.05, f ) * ( 1.0 - smoothstep( 0.45, 0.5, f ) );
 	vOn = mix( 1.0, blink, flash );
-	gl_PointSize = clamp( 3200.0 / d, 2.6, 9.0 ) * pixelRatio * mix( 0.8, 1.0, flash );
+	vFlash = flash;
+	// The steady lamps lower down are the small, dim kind; the mast's flashing beacons brighter.
+	gl_PointSize = clamp( 3200.0 / d, 2.4, mix( 5.0, 8.0, flash ) ) * pixelRatio;
 	gl_Position = projectionMatrix * mv;
 }`,
     fragmentShader: /* glsl */ `
 uniform float cityLights;
 varying float vOn;
+varying float vFlash;
 void main() {
 	if ( vOn < 0.01 ) discard;
 	float r = length( gl_PointCoord - 0.5 ) * 2.0;
 	float core = 1.0 - smoothstep( 0.0, 0.5, r );
 	float halo = 1.0 - smoothstep( 0.25, 1.0, r );
 	float a = min( core + halo * 0.45, 1.0 ) * vOn * min( cityLights * 1.6, 1.0 );
-	gl_FragColor = vec4( vec3( 1.0, 0.1, 0.04 ) * 2.2 + vec3( 1.0, 0.55, 0.4 ) * core * 1.5, a );
+	gl_FragColor = vec4( ( vec3( 1.0, 0.1, 0.04 ) * 2.2 + vec3( 1.0, 0.55, 0.4 ) * core * 1.5 ) * mix( 0.45, 1.0, vFlash ), a );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`,

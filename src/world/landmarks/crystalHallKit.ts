@@ -9,7 +9,7 @@ import type { V2, V3 } from './meshBuilder';
  */
 
 /** What a triangle is made of, for the hall's material (crystalHallMaterial.ts). */
-export const KIND = { solid: 0, membrane: 1, glass: 2, lamp: 3 } as const;
+export const KIND = { solid: 0, membrane: 1, glass: 2, lamp: 3, louvre: 4 } as const;
 
 /**
  * The hall's plan: a rounded rectangle, `a` by `b` meters from its middle to

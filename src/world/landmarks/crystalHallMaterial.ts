@@ -94,6 +94,16 @@ vec3 crystalShow( float around, float up, float module, float facet, vec2 cell, 
 	float cMembrane = 1.0 - step( 0.5, abs( cKind - 1.0 ) );
 	float cGlass = 1.0 - step( 0.5, abs( cKind - 2.0 ) );
 	float cLamp = 1.0 - step( 0.5, abs( cKind - 3.0 ) );
+	// Glass behind horizontal white louvres, 22 cm in every 75 (the annex).
+	float cLouvre = 1.0 - step( 0.5, abs( cKind - 4.0 ) );
+	if ( cLouvre > 0.5 ) {
+		float ly = vCrystalWorld.y / 0.75;
+		float lw = max( fwidth( ly ), 1e-4 );
+		float slat = smoothstep( 0.71 - lw * 2.0, 0.71 + lw * 2.0, abs( fract( ly ) - 0.5 ) * 2.0 );
+		slat = mix( slat, 0.3, smoothstep( 0.3, 0.7, lw ) );
+		diffuseColor.rgb = mix( vec3( 0.06, 0.075, 0.085 ), vec3( 0.72, 0.72, 0.7 ), slat );
+		cGlass = 1.0 - slat;
+	}
 	float cSteel = 0.0;
 	float cBatten = 0.0;
 	float cFar = 1.0;
@@ -110,23 +120,21 @@ vec3 crystalShow( float around, float up, float module, float facet, vec2 cell, 
 		cFar = smoothstep( 0.25, 0.6, uw );
 		float bu = abs( fract( u + 0.5 ) - 0.5 );
 		cBatten = ( 1.0 - smoothstep( 0.033 - uw, 0.033 + uw, bu ) ) * ( 1.0 - cFar );`}
-		// Seen from afar the battens blend into the fabric, which reads lighter.
-		vec3 fabric = diffuseColor.rgb * ( 0.94 + 0.12 * vInfo.z );
-		fabric = mix( fabric, mix( fabric, vec3( 0.75, 0.74, 0.71 ), 0.07 ), cFar );
+		vec3 fabric = diffuseColor.rgb * ( 0.92 + 0.16 * vInfo.z );
 		diffuseColor.rgb = mix( fabric, vec3( 0.74, 0.73, 0.7 ), max( cSteel, cBatten * 0.65 ) );
 	}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         /* glsl */ `#include <roughnessmap_fragment>
-	roughnessFactor = mix( roughnessFactor, mix( 0.5, 0.32, max( cSteel, cBatten ) ), cMembrane );
-	roughnessFactor = mix( roughnessFactor, 0.06, cGlass );`,
+	roughnessFactor = mix( roughnessFactor, mix( 0.55, 0.32, max( cSteel, cBatten ) ), cMembrane );
+	roughnessFactor = mix( roughnessFactor, 0.08, cGlass );`,
       )
       .replace(
         '#include <metalnessmap_fragment>',
         /* glsl */ `#include <metalnessmap_fragment>
-	metalnessFactor = mix( metalnessFactor, mix( 0.3, 0.55, max( cSteel, cBatten ) ), cMembrane );
-	metalnessFactor = mix( metalnessFactor, 0.9, cGlass );`,
+	metalnessFactor = mix( metalnessFactor, mix( 0.18, 0.55, max( cSteel, cBatten ) ), cMembrane );
+	metalnessFactor = mix( metalnessFactor, 0.7, cGlass );`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -139,27 +147,31 @@ vec3 crystalShow( float around, float up, float module, float facet, vec2 cell, 
 			float up = clamp( hUp / ${f(height)}, 0.0, 1.0 );
 			${low
               ? /* glsl */ `vec2 cell = floor( vCrystalWorld.xz * 0.8 );
-			float led = 0.55;`
+			float led = 0.17;`
               : /* glsl */ `float u = vEdge.x / ${f(STRIPE)};
 			float row = floor( u + 0.5 );
 			float al = vInfo.y / ${f(LED_STEP)} + 0.5 * mod( row, 2.0 );
 			vec2 cell = vec2( row, floor( al + 0.5 ) ) + vInfo.z * 131.0;
 			vec2 q = vec2( ( fract( u + 0.5 ) - 0.5 ) * ${f(STRIPE)}, ( fract( al + 0.5 ) - 0.5 ) * ${f(LED_STEP)} );
 			vec2 qw = max( vec2( fwidth( u ) * ${f(STRIPE)}, fwidth( al ) * ${f(LED_STEP)} ), vec2( 1e-4 ) );
-			float r = length( q );
 			float px = max( qw.x, qw.y );
-			float pt = 1.0 - smoothstep( 0.07, 0.07 + px * 1.5, r );
-			// Sub-pixel points blend into the glow they average to.
-			float far = smoothstep( 0.05, 0.25, px );
-			float led = mix( pt * 3.2 + 0.32, 0.55, far );`}
+			// Points of light along the battens on a faint glow through the fabric. Farther off, where the
+			// points along a batten blur together, each batten is a line of light; farther still, where the
+			// battens do, an even glow: each stage averages to what the nearer one does.
+			float pt = 1.0 - smoothstep( 0.07, 0.07 + px * 1.5, length( q ) );
+			float line = ( 1.0 - smoothstep( 0.07, 0.07 + qw.x * 1.5, abs( q.x ) ) ) * 0.65;
+			float led = mix( pt * 4.5, line, smoothstep( 0.04, 0.16, qw.y ) );
+			led = mix( led, 0.1, smoothstep( 0.2, 0.6, qw.x ) ) + 0.07;`}
 			vec3 show = crystalShow( around, up, vInfo.w, vInfo.z, cell, crystalTime );
-			// The steel frame stays darker: the LEDs are on the battens.
-			totalEmissiveRadiance += show * led * ( 1.0 - 0.7 * cSteel ) * cityLights * 1.6;
+			// Each facet a little brighter or dimmer than its neighbors, so the crown reads as cut crystal;
+			// the steel frame stays dark: the LEDs are on the battens.
+			float facetGain = 0.68 + 0.32 * fract( vInfo.z * 7.31 );
+			totalEmissiveRadiance += show * led * facetGain * ( 1.0 - 0.8 * cSteel ) * cityLights * 1.7;
 		}
-		totalEmissiveRadiance += vec3( 1.0, 0.78, 0.5 ) * 0.9 * cGlass * cityLights;
+		totalEmissiveRadiance += vec3( 1.0, 0.78, 0.5 ) * ( 0.9 - 0.5 * cLouvre ) * cGlass * cityLights;
 		// The red cladding and the footings, washed with warm light from the arches' downlights.
 		float solid = 1.0 - step( 0.5, cKind );
-		totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.8, 0.6 ) * 1.1 * solid * exp( - max( hUp, 0.0 ) / 5.0 ) * cityLights;
+		totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.8, 0.6 ) * 0.7 * solid * exp( - max( hUp, 0.0 ) / 5.0 ) * cityLights;
 	}`,
       );
   });

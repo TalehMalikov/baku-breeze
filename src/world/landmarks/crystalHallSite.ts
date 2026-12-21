@@ -38,6 +38,7 @@ const C = {
   letters: new Color(0xd9d9d6),
   annexWall: new Color(0xd9d6cf),
   annexRoof: new Color(0xb8b4ac),
+  annexGlass: new Color(0x51606c),
 };
 
 /** Glass doors in every arch: a glazed bay with slim white mullions under a white transom beam. */
@@ -158,13 +159,13 @@ export function buildAnnex(mb: CrystalBuilder, terrain: Terrain): Footprint[] {
     // Bands up the walls: glass at the street, a white band, a ribbon of glass, the parapet.
     const bands: [number, number, number, Color][] = h > 6
       ? [
-          [y0, y0 + 3.8, KIND.glass, HALL_COLORS.glass],
+          [y0, y0 + 3.8, KIND.glass, C.annexGlass],
           [y0 + 3.8, y0 + 4.9, KIND.solid, C.annexWall],
-          [y0 + 4.9, top - 1.3, KIND.glass, HALL_COLORS.glass],
+          [y0 + 4.9, top - 1.3, KIND.louvre, HALL_COLORS.glass],
           [top - 1.3, top, KIND.solid, C.annexWall],
         ]
       : [
-          [y0, y0 + 3.0, KIND.glass, HALL_COLORS.glass],
+          [y0, y0 + 3.0, KIND.glass, C.annexGlass],
           [y0 + 3.0, top, KIND.solid, C.annexWall],
         ];
     for (let i = 0; i < ring.length; i++) {
@@ -217,7 +218,7 @@ export function createApron(plan: HallPlan, terrain: Terrain): Mesh {
 	// Darker bands of slabs every 6 m both ways.
 	vec2 band = step( abs( mod( q + 3.0, 6.0 ) - 3.0 ), vec2( 0.3 ) );
 	float dark = max( band.x, band.y );
-	vec3 stone = mix( vec3( 0.5, 0.44, 0.39 ), vec3( 0.33, 0.29, 0.27 ), dark );
+	vec3 stone = mix( vec3( 0.5, 0.45, 0.4 ), vec3( 0.41, 0.36, 0.33 ), dark );
 	stone *= 0.94 + 0.1 * sHash( floor( cell ) ) * ( 1.0 - far );
 	stone *= 1.0 - 0.18 * joint * ( 1.0 - far );
 	stone *= 0.95 + 0.07 * sNoise( q * 0.3 );

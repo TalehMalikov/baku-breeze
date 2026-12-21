@@ -42,7 +42,7 @@ const ROOF_RISE = 1.1; // the roof's middle above its edge
 
 /** Colors (sRGB in, linear out). */
 export const HALL_COLORS = {
-  membrane: new Color(0x7e7a73),
+  membrane: new Color(0x76726b),
   roof: new Color(0xd8d2c4),
   roofUnit: new Color(0xe4e0d8),
   roofDuct: new Color(0xb9b6b0),

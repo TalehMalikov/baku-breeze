@@ -80,7 +80,7 @@ A night train home, at `/intro/`; the city at `/` doesn't load or change because
 
 - **The compartment:** after Begin, you sit behind a traveller in an original wood-panelled night compartment. It has a brass rack with an old suitcase and a kalaghayi scarf, green curtains, a sconce and a table lamp, and an armudu glass of tea with sugar and a pomegranate.
 - **The view:** the real city is outside the window, about 500 m offshore at 17:50, blue hour. A sea mist hides it while it builds, then clears.
-- **The story:** three caption lines appear one at a time, in Cormorant Garamond. The text is in `src/intro/story.ts`.
+- **The story:** three plain caption lines appear one at a time, in Cormorant Garamond. The text is in `src/intro/story.ts`.
 - **The finale:** "See Baku through my eyes" moves the camera into the traveller's eye line. Golden threads spread over the glass and burn it away, and the camera flies out over the bay past Deniz Mall to land in walk mode by the Boulevard's sea railing.
 - **Sound:** synthesized (rails, a pad with a bell melody, the khazri gust, a chime). It shares the city music's mute.
 - **Escape hatches:** Esc lands at once, and reduced motion keeps the camera still.

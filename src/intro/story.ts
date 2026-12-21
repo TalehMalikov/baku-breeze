@@ -9,9 +9,9 @@ export const STORY = {
   begin: 'Begin',
   hint: 'Best with sound',
   lines: [
-    'I left Baku to study abroad, and I miss it more than I expected.',
-    'Some nights I can almost hear the khazri wind off the Caspian.',
-    'So I started building it again, street by street, until it felt like home.',
+    'I left Baku to study abroad.',
+    "I didn't think I'd miss it this much.",
+    'So I started building it, street by street.',
   ],
   through: 'See Baku through my eyes',
   skip: 'Skip',

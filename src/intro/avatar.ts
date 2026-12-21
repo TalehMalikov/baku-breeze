@@ -249,7 +249,7 @@ export class Avatar {
         case 'hair': {
           // Three passes: the clumps' solid middles first into depth only (a plain shader), then shaded
           // where they are the nearest (so each pixel is lit once, not once per layer of locks), then
-          // their soft strand edges blended over (not on phones).
+          // their soft strand edges blended over. Phones draw the shaded middles alone, writing their own depth.
           looks(mesh.geometry);
           const strands = (cut: boolean) =>
             hairMaterial(
@@ -261,7 +261,7 @@ export class Avatar {
                 side: DoubleSide,
                 alphaTest: cut ? 0.5 : 0.03,
                 transparent: !cut,
-                depthWrite: false,
+                depthWrite: cut && QUALITY.low,
                 depthFunc: LessEqualDepth,
               }),
               this.hairUniforms,
@@ -278,8 +278,10 @@ export class Avatar {
             extra.push([mesh, p]);
           };
           // (Pushed back a hair's breadth, so the shaded pass's own fragments always pass the depth test.)
-          pass(new MeshBasicMaterial({ map: base.map, alphaTest: 0.5, side: DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), 'traveller-hair-depth', -1);
-          if (!QUALITY.low) pass(strands(false), 'traveller-hair-soft', 2);
+          if (!QUALITY.low) {
+            pass(new MeshBasicMaterial({ map: base.map, alphaTest: 0.5, side: DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), 'traveller-hair-depth', -1);
+            pass(strands(false), 'traveller-hair-soft', 2);
+          }
           break;
         }
         case 'hairbase':

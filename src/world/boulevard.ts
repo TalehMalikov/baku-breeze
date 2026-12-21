@@ -4,6 +4,7 @@ import { addLampLight } from '../render/lampLight';
 import type { Footprint } from './buildings';
 import { DrapeBuilder } from './drape';
 import { addGroundDetail, GROUND_KIND } from './groundDetail';
+import { propCleared } from './propClearings';
 import { DRAPE_LIFT, surfaceMaterial, surfaceMesh } from './surfaces';
 import type { Terrain } from './terrain';
 
@@ -387,7 +388,11 @@ export function buildPromenade(runs: readonly TerraceRun[], site: PromenadeSite 
 
     const place = (s: number, kind: PromenadeKind, inset: number, turn = 0) => {
       const p = at(list, s);
-      items.push({ x: p.x + p.nx * inset, z: p.z + p.nz * inset, heading: (Math.atan2(-p.nx, -p.nz) * 180) / Math.PI + turn, kind });
+      const x = p.x + p.nx * inset;
+      const z = p.z + p.nz * inset;
+      // Not where a landmark lays out its own ground (the Baku Eye's station).
+      if (propCleared(x, z, 'promenade')) return;
+      items.push({ x, z, heading: (Math.atan2(-p.nx, -p.nz) * 180) / Math.PI + turn, kind });
     };
     // Is a mapped path crossing the shore-wise line `inset` meters inland, within `half` meters of s?
     // Keeps the furniture out of the mouths of park paths and the roots of piers.

@@ -19,4 +19,4 @@ npm run dev
 
 ---
 
-<sub>Map data © OpenStreetMap contributors (ODbL). The streets round Government House come from Fuad Ismayil's [DriveAtBaku](https://www.driveatbaku.games/), used with his permission. Other sources are in [CREDITS.md](CREDITS.md), and the technical notes are in [docs/CONTEXT.md](docs/CONTEXT.md).</sub>
+<sub>© 2026 Taleh Malikov. All rights reserved: the code is public to read, not to reuse (see [LICENSE](LICENSE)).<br>Map data © OpenStreetMap contributors (ODbL). The streets round Government House come from Fuad Ismayil's [DriveAtBaku](https://www.driveatbaku.games/), used with his permission. Other sources are in [CREDITS.md](CREDITS.md), and the technical notes are in [docs/CONTEXT.md](docs/CONTEXT.md).</sub>

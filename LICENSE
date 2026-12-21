@@ -1,0 +1,14 @@
+Copyright © 2026 Taleh Malikov. All rights reserved.
+
+Baku Breeze is the work of Taleh Malikov. That includes the source code, the 3D models, textures, sounds and other content made for the project, and the city it renders.
+
+The source is public so that people can read it. No license is granted to copy, modify, publish, distribute, sublicense, sell or host this work or any part of it, or to use it in another product, without prior written permission from the copyright holder.
+
+GitHub users may view and fork this repository on GitHub, as GitHub's Terms of Service allow. That grants no other right.
+
+Third-party material keeps its own terms, listed in CREDITS.md. In particular:
+
+- Map data © OpenStreetMap contributors. The processed map data in public/data/ (except public/data/dab/) is a derived database, available under the Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/
+- The streets round Government House (public/data/dab/) come from DriveAtBaku by Fuad Ismayil and are used with his permission. This project does not license them to you.
+
+For permission, contact the copyright holder through https://github.com/TalehMalikov.

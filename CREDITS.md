@@ -63,6 +63,10 @@ All three are modeled in code (`src/world/landmarks/maidenTower*.ts`, `shirvansh
 
 The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves, the Boulevard's stepped terraces, rocks and railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.
 
+## Logo
+
+- The logo (loading card, home-screen icon) is the Baku skyline logo the owner made (2026-12-20), with its side margins trimmed; the browser-tab icon is its three Flame Towers, cropped so they read at 16 px. It is the owner's own work and covered by this project's LICENSE.
+
 ## Fonts
 
 - Cormorant Garamond (the intro's captions and title): https://github.com/CatharsisFonts/Cormorant, © 2015 The Cormorant Project Authors, SIL Open Font License 1.1. Self-hosted from the npm package `@fontsource/cormorant-garamond` 5.3.1 (weights 300, 300 italic and 500, Latin and Latin Extended subsets). The files and the license text (`OFL.txt`) are in `src/intro/fonts/`.

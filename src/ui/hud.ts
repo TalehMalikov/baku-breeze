@@ -6,6 +6,8 @@ export interface HudState {
 }
 
 const INTRO = 'Right-click for places, modes and controls';
+/** While the city loads, only the logo shows (the words stay for screen readers); other messages, such as errors, show in a box. */
+const LOADING = 'Loading Baku…';
 const INTRO_SECONDS = 6;
 const TOAST_SECONDS = 1.8;
 const TOUCH_HINT = 'Drag to move · pinch to zoom · twist to turn · two fingers up or down to tilt · hold for the menu';
@@ -31,12 +33,14 @@ export class Hud {
     this.toast.className = 'toast';
     this.status = document.createElement('div');
     this.status.className = 'status';
+    this.status.setAttribute('role', 'status');
     document.body.append(this.toast, this.status);
   }
 
   setStatus(text: string | null): void {
     this.status.textContent = text ?? '';
     this.status.hidden = !text;
+    this.status.classList.toggle('status-loading', text === LOADING);
     if (!text && !this.touch) this.show(INTRO, INTRO_SECONDS);
   }
 

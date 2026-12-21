@@ -58,6 +58,27 @@ const HUTS: V2[][] = [
   [[-1131.4, 1680.6], [-1119.8, 1684.2], [-1121.2, 1688.6], [-1132.8, 1685.0]],
 ];
 
+/** North of the compound: the restaurant pavilion by the viewpoint (way 249230214), its square (1080382806), car park (1080382805) and access road (249230193). */
+const RESTAURANT: V2[] = [
+  [-1174.4, 1514.0], [-1173.9, 1502.6], [-1168.9, 1502.8], [-1166.8, 1501.2], [-1150.3, 1505.0], [-1149.5, 1502.6], [-1143.2, 1505.1], [-1131.9, 1509.5],
+  [-1122.1, 1493.4], [-1108.2, 1502.1], [-1099.6, 1508.5], [-1092.0, 1515.6], [-1103.5, 1528.4], [-1100.0, 1532.0], [-1109.0, 1541.6], [-1117.3, 1534.4],
+  [-1127.9, 1527.6], [-1142.7, 1520.9], [-1156.4, 1517.0],
+];
+const SQUARE: V2[] = [
+  [-1115.2, 1482.0], [-1128.5, 1475.7], [-1146.2, 1469.5], [-1162.6, 1466.3], [-1175.5, 1465.7], [-1175.2, 1478.9], [-1159.9, 1480.2], [-1146.9, 1483.3],
+  [-1134.5, 1487.5], [-1136.1, 1491.1], [-1149.5, 1502.6], [-1143.2, 1505.1], [-1131.9, 1509.5], [-1122.1, 1493.4], [-1108.2, 1502.1], [-1099.6, 1508.5],
+  [-1092.0, 1515.6], [-1085.9, 1521.7], [-1075.0, 1512.7], [-1086.7, 1501.6], [-1101.3, 1490.6],
+];
+const PARKING: V2[] = [
+  [-1175.2, 1478.9], [-1173.9, 1502.6], [-1168.9, 1502.8], [-1166.8, 1501.2], [-1150.3, 1505.0], [-1149.5, 1502.6], [-1136.1, 1491.1], [-1134.5, 1487.5],
+  [-1146.9, 1483.3], [-1159.9, 1480.2],
+];
+const ACCESS: V2[] = [
+  [-1214.4, 1436.0], [-1203.6, 1445.5], [-1194.9, 1451.2], [-1184.7, 1455.8], [-1167.2, 1460.3], [-1147.8, 1465.1], [-1134.3, 1469.2], [-1109.5, 1479.4],
+  [-1093.9, 1488.6], [-1078.7, 1501.3], [-1061.8, 1518.6], [-1060.6, 1522.7], [-1060.4, 1528.2], [-1064.0, 1530.9], [-1069.8, 1531.8], [-1082.0, 1530.1],
+  [-1088.8, 1527.7], [-1093.5, 1525.4],
+];
+
 /** The ground is leveled within FLAT meters of the pad (the base and its forecourt), blending back over BLEND. */
 const FLAT = 36;
 const BLEND = 40;
@@ -240,7 +261,7 @@ export function buildTowerSite(b: MeshBuilder, terrain: Terrain, g: number, low:
   for (const [x, z, w, d, h] of [[-1167, 1640, 3.2, 2.2, 1.6], [-1182, 1646, 2.4, 2.4, 1.3], [-1176, 1632, 4.0, 1.6, 1.2]]) b.box(x, z, g + 9.5, g + 9.5 + h, w, d, 0);
   // The entrance at the south end: a glazed lobby under a canopy on two columns.
   const ex = -1174.35;
-  b.tag = [TK.building, 1, 4.2, 1];
+  b.tag = [TK.building, -1, 4.2, 0];
   b.box(ex, 1657.0, g - 0.2, g + 3.9, 10, 1.3, 0);
   b.tag = [TK.plain, 0.82, 0.82, 0.8];
   b.box(ex, 1660.6, g + 4.05, g + 4.5, 14, 8.2, 0, true);
@@ -254,10 +275,27 @@ export function buildTowerSite(b: MeshBuilder, terrain: Terrain, g: number, low:
     const r = ccw(hut);
     const y = Math.min(...r.map(([x, z]) => terrain.heightAt(x, z)));
     b.ground = y;
-    b.tag = [TK.building, 1, 3.4, 0];
+    b.tag = [TK.building, 1, 3.4, y - g];
     b.prism(r, y - 0.5, y + 3.4);
     b.tag = [TK.roof, 0, 0, 0];
     b.cap(r, y + 3.4, true);
+    footprints.push(footprintFromRing(r));
+  }
+  // The restaurant pavilion: one tall glazed storey under a white roof slab, its floor stepping down the slope.
+  {
+    const r = ccw(RESTAURANT);
+    const hs = r.map(([x, z]) => terrain.heightAt(x, z));
+    const lo = Math.min(...hs);
+    const top = Math.max(...hs) + 4.4;
+    b.ground = lo;
+    b.tag = [TK.building, -1, 4.4, top - 4.4 - g];
+    b.prism(r, lo - 0.6, top - 0.6);
+    const roof = offsetRing(r, 0.9);
+    b.tag = [TK.plain, 0.8, 0.8, 0.78];
+    b.prism(roof, top - 0.6, top + 0.3);
+    b.cap(roof, top - 0.6, false);
+    b.tag = [TK.roof, 0, 0, 0];
+    b.cap(roof, top + 0.3, true);
     footprints.push(footprintFromRing(r));
   }
   b.floodlit = false;
@@ -323,8 +361,11 @@ function groundsMesh(terrain: Terrain, ring: V2[]): Mesh {
   builder.setSurface(GROUND_KIND.plaza);
   builder.setColor(new Color('#bcb5a6'));
   fill(builder, offsetRing(ring, 7));
+  fill(builder, SQUARE);
   builder.setColor(new Color('#6a6c70'));
-  for (const [line, half] of [[LOOP, 2.75], [SPUR, 3.2]] as const) {
+  builder.setSurface(GROUND_KIND.service, 20);
+  fill(builder, PARKING);
+  for (const [line, half] of [[LOOP, 2.75], [SPUR, 3.2], [ACCESS, 3.5]] as const) {
     builder.setSurface(GROUND_KIND.service, half);
     roadStrip(builder, line, half);
   }
@@ -464,8 +505,16 @@ function treeSpots(ring: V2[]): TreeSpot[] {
   const rand = random(1996);
   const spots: TreeSpot[] = [];
   const apron = offsetRing(ring, 9);
+  const pavilion = offsetRing(ccw(RESTAURANT), 3);
   const clear = (x: number, z: number, road: number) =>
-    lineDistance(x, z, LOOP) > road && lineDistance(x, z, SPUR) > road && !inside(x, z, apron) && lineDistance(x, z, FENCE) > 2.5;
+    lineDistance(x, z, LOOP) > road &&
+    lineDistance(x, z, SPUR) > road &&
+    lineDistance(x, z, ACCESS) > road &&
+    !inside(x, z, apron) &&
+    !inside(x, z, SQUARE) &&
+    !inside(x, z, PARKING) &&
+    !inside(x, z, pavilion) &&
+    lineDistance(x, z, FENCE) > 2.5;
   // The woods: a jittered grid, 8.5 m apart.
   for (const wood of WOODS) {
     const xs = wood.map((p) => p[0]);

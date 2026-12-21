@@ -23,7 +23,7 @@ export const TK = {
   fascia: 3,
   /** The steel mast in red and white bands. */
   mast: 4,
-  /** The base building's walls in bands of windows (a: storeys, b: storey height, c: 1 for the glazed south end). */
+  /** Walls in bands of windows (a: storeys, negative where glazed floor to ceiling; b: storey height; c: the floor's height above the tower's foot). */
   building: 5,
   /** Galvanized steel (a: 0 dark gray .. 1 white). */
   steel: 6,
@@ -225,16 +225,17 @@ const COLOR = /* glsl */ `
 		tvEmit = mix( white, c, 0.5 ) * tvLedC * 0.42;
 	} else if ( tvKind < 5.5 ) {
 		// The base building: cream render in bands of windows, a storey to each.
-		float storeys = vTvTag.y;
+		float storeys = abs( vTvTag.y );
+		float glazed = step( vTvTag.y, 0.0 );
 		float sh = vTvTag.z;
-		float fy = tvH / sh;
+		float fy = ( tvH - vTvTag.w ) / sh;
 		float fl = floor( fy );
 		float fr = fract( fy );
 		float fwy = tvFwH / sh;
 		float bay = vTvUv.x / 1.6;
 		float far = smoothstep( 0.15, 0.6, max( fwy, tvFw.x / 1.6 ) );
 		float band = tvBand( fr, 0.28, 0.82, fwy * 1.5 ) * step( fy, storeys ) * step( 0.0, fy );
-		if ( vTvTag.w > 0.5 ) band = step( fy, storeys ) * tvBand( fr, 0.02, 0.92, fwy * 1.5 );
+		if ( glazed > 0.5 ) band = step( fy, storeys ) * step( 0.0, fy ) * tvBand( fr, 0.02, 0.92, fwy * 1.5 );
 		float mull = tvLine( bay, 0.03, tvFw.x / 1.6 * 1.5 ) * ( 1.0 - far );
 		float h = tvHash( vec2( floor( bay / 3.0 ), fl ) );
 		vec3 wall = vec3( 0.74, 0.71, 0.64 ) * ( 0.95 + 0.07 * tvHash( floor( vTvUv * vec2( 0.25, 0.5 ) ) ) * ( 1.0 - far ) );
@@ -242,7 +243,7 @@ const COLOR = /* glsl */ `
 		tvCol = mix( wall, glass, band );
 		tvRough = mix( 0.85, mix( 0.08, 0.5, mull ), band );
 		tvMetal = 0.45 * band * ( 1.0 - mull );
-		float lit = step( 0.45, h ) + vTvTag.w;
+		float lit = step( 0.45, h ) + glazed;
 		tvEmit = vec3( 1.0, 0.8, 0.58 ) * band * ( 1.0 - mull ) * min( lit, 1.0 ) * ( 0.35 + 0.4 * fract( h * 7.1 ) );
 	} else if ( tvKind < 6.5 ) {
 		tvCol = mix( vec3( 0.2, 0.205, 0.21 ), vec3( 0.8, 0.8, 0.78 ), vTvTag.y );
@@ -269,27 +270,30 @@ const COLOR = /* glsl */ `
 		tvRough = 0.7;
 		tvEmit = tvCol * tvLedC * 0.55 + vec3( 1.0, 0.92, 0.8 ) * lamp * 4.0;
 	} else if ( tvKind < 9.5 ) {
-		// Glazing: dark glass in narrow panes; warm light inside after dark (the restaurant brightest).
+		// Glazing: dark glass in narrow panes; the restaurant's in white frames 0.75 m apart under a
+		// valance of brown drapes (photo of its dining room). Warm light inside after dark.
 		float rest = vTvTag.w;
-		float n = mix( 64.0, 96.0, rest );
+		float n = mix( 64.0, 144.0, rest );
 		float x = ( tvA + 3.14159 ) / 6.2832 * n;
-		float mull = tvLine( x, mix( 0.04, 0.025, rest ), tvFa / 6.2832 * n * 1.5 );
+		float mull = tvLine( x, mix( 0.04, 0.06, rest ), tvFa / 6.2832 * n * 1.5 );
 		float v = ( tvH - vTvTag.y ) / max( vTvTag.z - vTvTag.y, 0.1 );
 		float fwv = tvFwH / max( vTvTag.z - vTvTag.y, 0.1 );
 		mull = max( mull, tvLine( v, 0.04, fwv * 1.5 ) );
 		float far = smoothstep( 0.2, 0.7, tvFa / 6.2832 * n );
-		mull = mix( mull, 0.25, far );
+		mull = mix( mull, mix( 0.25, 0.15, rest ), far );
+		float drape = rest * smoothstep( 0.78 - fwv, 0.78 + fwv, v );
 		float h = tvHash( vec2( floor( x / 3.0 ), floor( vTvTag.y ) ) );
-		tvCol = mix( vec3( 0.025, 0.035, 0.045 ), vec3( 0.2, 0.2, 0.2 ), mull );
+		vec3 frame = mix( vec3( 0.2 ), vec3( 0.72, 0.72, 0.7 ), rest );
+		tvCol = mix( mix( vec3( 0.025, 0.035, 0.045 ), vec3( 0.06, 0.04, 0.03 ), drape * 0.6 ), frame, mull );
 		tvRough = mix( 0.05, 0.5, mull );
-		tvMetal = mix( 0.6, 0.3, mull );
-		// Inside: the restaurant's warm light, brightest at table height, varying a little from bay to
-		// bay; the technical floors mostly dark with a few cool lit rooms.
+		tvMetal = mix( 0.6, 0.2, mull );
+		// Inside: the restaurant's warm light, brightest at table height, the drapes dim above; the
+		// technical floors mostly dark with a few cool lit rooms.
 		float tables = 0.7 + 0.3 * tvBand( v, 0.15, 0.55, fwv * 2.0 );
-		vec3 warm = vec3( 1.0, 0.72, 0.42 ) * ( 0.8 + 0.2 * h ) * mix( tables, 0.8, far );
+		vec3 warm = vec3( 1.0, 0.72, 0.42 ) * ( 0.8 + 0.2 * h ) * mix( tables, 0.8, far ) * ( 1.0 - 0.75 * drape );
 		vec3 cool = vec3( 0.78, 0.86, 1.0 ) * step( 0.68, h ) * ( 0.25 + 0.2 * fract( h * 9.7 ) );
 		tvEmit = mix( cool, warm * 0.8, rest ) * ( 1.0 - mull );
-		tvDay = vec3( 0.9, 0.75, 0.55 ) * 0.02 * rest * ( 1.0 - mull );
+		tvDay = vec3( 0.9, 0.75, 0.55 ) * 0.02 * rest * ( 1.0 - mull ) * ( 1.0 - drape );
 	} else if ( tvKind < 10.5 ) {
 		// Flat roofs: gray membrane in strips, a little patchy.
 		float n = tvHash( floor( vTvW.xz / 3.0 ) );

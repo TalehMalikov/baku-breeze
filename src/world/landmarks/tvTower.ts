@@ -75,8 +75,8 @@ export function createTvTower(terrain: Terrain): { group: Group; footprints: Foo
   group.add(mesh);
   for (const o of site.extras) group.add(o);
 
+  // Shown until the first frame decides, so the warm-up compiles its shader too.
   lights = aviationLights(lightSpots(g));
-  lights.visible = false;
   group.add(lights);
 
   return { group, footprints: site.footprints };

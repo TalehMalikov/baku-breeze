@@ -61,10 +61,10 @@ export function cord(b: DecorBuilder, leds: LedBuilder, A: Vector3, B: Vector3, 
       const c = sagAt(A, B, sag, t1, new Vector3());
       const tip = sagAt(A, B, sag, (t0 + t1) / 2, new Vector3()).addScaledVector(side, (rand() - 0.5) * 0.1);
       tip.y -= 0.3 + rand() * 0.03;
-      b.triangle(a, c, tip, PENNANTS[(i + colorShift) % 2], 0.08, 0.3);
+      b.triangle(a, c, tip, PENNANTS[(i + colorShift) % 2], 0.08, 0.1);
     }
   } else {
-    const n = Math.max(2, Math.floor(len / 0.4));
+    const n = Math.max(2, Math.floor(len / 0.5));
     for (let i = 1; i < n; i++) {
       sagAt(A, B, sag, i / n, p);
       leds.add(p.x, p.y - 0.07, p.z, 6, rand());
@@ -72,8 +72,11 @@ export function cord(b: DecorBuilder, leds: LedBuilder, A: Vector3, B: Vector3, 
   }
 }
 
-/** The canopy over every walk of the fair. */
-export function walkCanopy(b: DecorBuilder, leds: LedBuilder, layout: FairLayout, tops: Vector3[], rand: () => number): void {
+/**
+ * The canopy over every walk of the fair. `anchors` are more points the cables may start from where a
+ * walk ends (the main gate's shoulders), so the canopy runs on from the gate itself.
+ */
+export function walkCanopy(b: DecorBuilder, leds: LedBuilder, layout: FairLayout, tops: Vector3[], rand: () => number, anchors: readonly Vector3[] = []): void {
   const clear = (P: Vector3, Q: Vector3): boolean => {
     for (let t = 0; t <= 1; t += 0.1) {
       const x = P.x + (Q.x - P.x) * t;
@@ -109,6 +112,21 @@ export function walkCanopy(b: DecorBuilder, leds: LedBuilder, layout: FairLayout
       }
       if (best < 4) sides[side].push({ s, top: tops[pi].clone().setY(tops[pi].y - 0.15) });
     }
+    // An anchor just off either end of the walk, on the line of it carried on.
+    for (const A of anchors) {
+      const ends = [
+        { g: segs[0], u: (A.x - segs[0].ax) * segs[0].dx + (A.z - segs[0].az) * segs[0].dz, s0: 0 },
+        { g: segs[segs.length - 1], u: (A.x - segs[segs.length - 1].ax) * segs[segs.length - 1].dx + (A.z - segs[segs.length - 1].az) * segs[segs.length - 1].dz, s0: segs[segs.length - 1].s0 },
+      ];
+      for (const { g, u, s0 } of ends) {
+        const s = s0 + u;
+        if ((s > -9 && s < 1.5) || (s > total - 1.5 && s < total + 9)) {
+          const d = Math.hypot(g.ax + g.dx * u - A.x, g.az + g.dz * u - A.z);
+          if (d < 4.6 && d > 1.2) sides[g.dx * (A.z - g.az) - g.dz * (A.x - g.ax) > 0 ? 1 : -1].push({ s, top: A.clone() });
+          break;
+        }
+      }
+    }
     for (const k of [1, -1]) sides[k].sort((u, v) => u.s - v.s);
     // The cable along each side, and where it hangs at a distance s along the walk (null where it doesn't run).
     const railAt = (side: 1 | -1, s: number): Vector3 | null => {
@@ -141,7 +159,9 @@ export function walkCanopy(b: DecorBuilder, leds: LedBuilder, layout: FairLayout
     }
     // The cords across, pennants and bulbs by turns, and a slanting pair every few meters.
     let k = 0;
-    for (let s = STEP * 0.5; s < total; s += STEP, k++) {
+    const start = Math.min(STEP * 0.5, ...sides[1].map((q) => q.s), ...sides[-1].map((q) => q.s));
+    const end = Math.max(total, ...sides[1].map((q) => q.s), ...sides[-1].map((q) => q.s));
+    for (let s = start; s < end; s += STEP, k++) {
       const L = railAt(1, s);
       const R = railAt(-1, s + (rand() - 0.5) * 0.12);
       if (!L || !R) continue;

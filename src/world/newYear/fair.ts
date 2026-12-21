@@ -35,7 +35,7 @@ import { nearAround } from './near';
 /** The fair's tree: a dense fir about 18 m to its star, as on the square every winter. */
 const FAIR_FIR: FirSpec = {
   height: 17,
-  radius: 4.3,
+  radius: 3.9,
   skirt: 0.9,
   tiers: 21,
   bough: 1.3,
@@ -145,10 +145,10 @@ export function createFair(terrain: Terrain): Fair | null {
       } else if (pick === 2) {
         // A snowflake of white LED tubes.
         const rr = 0.27 * size;
-        snowflake(b, 0, 0, 0, rr, ICING, 0.9);
+        snowflake(b, 0, 0, 0, rr, ICING, 0.5);
         for (let arm = 0; arm < 6; arm++) {
           const aa = (arm * Math.PI) / 3;
-          for (let i = 1; i <= 3; i++) leds.add(...toWorld(b.frame, Math.cos(aa) * rr * (i / 3), Math.sin(aa) * rr * (i / 3), 0.03), 5, rand());
+          for (let i = 1; i <= 2; i++) leds.add(...toWorld(b.frame, Math.cos(aa) * rr * (i / 2.2), Math.sin(aa) * rr * (i / 2.2), 0.03), 5, rand());
         }
       } else {
         // A red bottle hung on the boughs.
@@ -210,7 +210,11 @@ export function createFair(terrain: Terrain): Fair | null {
       b.sphere(x, tops[i].y + 0.06, z, 0.07, 0.07, 0.07, POLE, 0.6, 0, 0, 0, 0, true);
     });
     // The canopy of cords over the walks: pennants and festoon bulbs.
-    walkCanopy(b, leds, layout, tops, rand);
+    const gate = layout.arches[0];
+    const gateFrame = frameAt(gate.x, ground(gate.x, gate.z) - 0.02, gate.z, gate.fx, gate.fz);
+    const R = gate.width / 2 + 0.45;
+    const shoulders = [-1, 1].map((sd) => new Vector3(sd * R * Math.cos(0.5), 3.3 + R * Math.sin(0.5), 0.47).applyMatrix4(gateFrame));
+    walkCanopy(b, leds, layout, tops, rand, shoulders);
     const p = new Vector3();
 
     // The light strings fanning from the star to the poles round the tree, and the cords between those poles.

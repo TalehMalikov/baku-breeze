@@ -269,8 +269,8 @@ export function restaurant(b: DecorBuilder, L: Lights | null, s: Stall, rand: ()
 export function booth(b: DecorBuilder, L: Lights | null, s: Stall, low: boolean): void {
   const { w: W, d: D } = s;
   b.box(0, 0.45, 0, W, 0.9, D, NAVY, 0.3);
-  b.box(0, 1.55, 0, W, 1.3, D, ICING, 0.35, 0.1);
-  b.box(0, 1.5, D / 2 + 0.01, W - 0.4, 0.95, 0.02, LIGHT_BLUE, 0.6, 0.9);
+  b.box(0, 1.55, 0, W, 1.3, D, ICING, 0.35, 0.02);
+  b.box(0, 1.5, D / 2 + 0.01, W - 0.4, 0.95, 0.02, LIGHT_BLUE, 0.6, 0.5);
   b.box(0, 2.27, 0, W + 0.16, 0.14, D + 0.16, NAVY, 0.3);
   if (low) return;
   b.frame = b.frame!.clone().multiply(new Matrix4().makeTranslation(0, 2.75, 0));

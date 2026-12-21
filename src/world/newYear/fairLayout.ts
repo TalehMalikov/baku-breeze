@@ -131,6 +131,7 @@ export function fairLayout(): FairLayout {
   const rand = rng(2627);
   const stalls: Stall[] = [];
   const rects: number[][] = []; // footprints placed so far, with their gap
+  const bodies: number[][] = []; // the stalls' own footprints, a hand's width round
   const reserved: [number, number, number][] = [
     [TREE.x, TREE.z, 5.6],
     [PLAZA.x, PLAZA.z, PLAZA.r],
@@ -172,6 +173,7 @@ export function fairLayout(): FairLayout {
     const [w, d] = SIZE[kind];
     stalls.push({ kind, x, z, fx, fz, w, d, seed: rand() });
     rects.push(corners(x, z, fx, fz, w, d, 0.35));
+    bodies.push(corners(x, z, fx, fz, w, d, 0.08));
   };
 
   if (!squareClear(PLAZA.x, PLAZA.z, 0)) {
@@ -240,7 +242,8 @@ export function fairLayout(): FairLayout {
   // The streets: both sides, the kinds in turn, each stall as close to the walk as the beds and trees allow.
   const poles: [number, number, number][] = [];
   const poleAt = (x: number, z: number, h: number): boolean => {
-    if (!squareClear(x, z, 0.25) || onFurniture(x, z, 0.1) || squarePathDist(x, z) < WALK - 0.5 || rects.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
+    // Right in front of the stalls, as the fair's poles stand, but not in one.
+    if (!squareClear(x, z, 0.25) || onFurniture(x, z, 0.1) || squarePathDist(x, z) < WALK - 0.5 || bodies.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
     if (poles.some(([px, pz]) => Math.hypot(px - x, pz - z) < 3)) return false;
     poles.push([x, z, h]);
     rects.push(corners(x, z, 1, 0, 0.3, 0.3, 0.15));

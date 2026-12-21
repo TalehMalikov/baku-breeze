@@ -144,14 +144,14 @@ varying float vGlare;`,
 		size = 0.008;
 	} else if ( kind < 6.5 ) {
 		// A festoon's big warm bulb: 45 mm of glass round a glowing filament.
-		k = 1.2 + 0.06 * sin( t * 0.7 + seed * 20.0 );
-		c = vec3( 1.0, 0.68, 0.36 );
-		size = 0.02;
+		k = 1.15 + 0.05 * sin( t * 0.7 + seed * 20.0 );
+		c = vec3( 1.0, 0.72, 0.42 );
+		size = 0.03;
 	} else {
 		// The canopy's mini globes: warm white, a little bigger than a fairy light.
 		k = 0.95 + 0.1 * sin( t * ( 0.8 + seed ) + seed * 30.0 );
 		c = mix( vec3( 1.0, 0.8, 0.56 ), vec3( 1.0, 0.86, 0.68 ), fract( seed * 5.1 ) );
-		size = 0.012;
+		size = 0.016;
 	}
 	// In pixels: the core's radius (at least about one, dimmed to keep its light when smaller), and
 	// the glare, a gaussian a few pixels wide whose light follows the light the core sends the camera.

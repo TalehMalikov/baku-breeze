@@ -98,7 +98,7 @@ export function glowMaterial(): MeshBasicMaterial {
 	}
 	// Brighter under each cross cord's bulbs, a little patchy.
 	float mottle = 0.85 + 0.15 * sin( vGlowAt.x * 1.7 + vGlowAt.y * 0.9 ) * sin( vGlowAt.y * 1.3 - vGlowAt.x * 0.6 );
-	outgoingLight = vec3( 1.0, 0.68, 0.38 ) * ( 0.055 * k * mottle * night );
+	outgoingLight = vec3( 1.0, 0.68, 0.38 ) * ( 0.16 * k * mottle * night );
 }
 #include <opaque_fragment>`,
     );

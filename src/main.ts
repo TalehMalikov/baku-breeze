@@ -151,6 +151,8 @@ try {
   loader?.fail();
   throw err;
 }
+// With the city's own data in, start on the district's big model while the title card is up.
+if (DAB_ON) DriveAtBaku.prefetch(`${ROOT}data/dab/`);
 // The intro builds the city only once the journey has begun (the build holds up the page for seconds).
 if (intro) await intro.begun;
 else await breathe(0.62, 5);
@@ -318,6 +320,14 @@ const governor = new FrameGovernor(
   new URLSearchParams(window.location.search).get('smooth') !== '0',
   TOUCH_FIRST ? 0.75 : 0.5,
 );
+// Not while the district is still arriving in the background (its uploads and compiles take the GPU's time for
+// seconds), nor for a moment after: judged then, even a fast GPU looked slow and the city stayed blurry for minutes.
+governor.hold(Infinity);
+const settled = () => governor.hold(3000, true);
+if (districtLoading) {
+  void districtLoading.then(settled, settled);
+  window.setTimeout(settled, 30000);
+} else settled();
 if (import.meta.env.DEV) (window as unknown as { baku: Record<string, unknown> }).baku.governor = governor;
 
 renderer.setAnimationLoop((timestamp) => {

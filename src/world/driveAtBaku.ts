@@ -49,6 +49,9 @@ export const DAB_THEIR_GOVERNMENT_HOUSE = params.get('dab-gh') === '1';
 /** Whose trees stand in the district: ours (default) or theirs (`?dab-trees=theirs`). */
 export const DAB_TREES: 'ours' | 'theirs' = params.get('dab-trees') === 'theirs' ? 'theirs' : 'ours';
 
+/** District models already downloading (DriveAtBaku.prefetch), by URL. */
+const prefetched = new Map<string, Promise<ArrayBuffer>>();
+
 let area: DabArea | null = null;
 /** The district's outline, cut into indexed triangles on first use. Azadliq Square, ours, is a hole in it. */
 export function dabArea(): DabArea {
@@ -389,6 +392,22 @@ export class DriveAtBaku {
    * thread; laying it onto the terrain, compiling its shaders and uploading
    * its textures and geometry are spread over frames.
    */
+  /**
+   * Starts downloading the district's model (14.7 MB on desktop) right away, while the intro's title
+   * card is up, so it's on hand when the city is built: fetched only then, on a first visit the
+   * mist waited for it, holding up the story's lines.
+   */
+  static prefetch(base: string): void {
+    const url = `${base}district${DAB_SMALL ? '-low' : ''}.glb`;
+    if (prefetched.has(url)) return;
+    const early = fetch(url).then((res) => {
+      if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);
+      return res.arrayBuffer();
+    });
+    early.catch(() => undefined); // load() falls back to fetching it again
+    prefetched.set(url, early);
+  }
+
   async load(
     base: string,
     terrain: Terrain,
@@ -406,8 +425,11 @@ export class DriveAtBaku {
     MeshoptDecoder.useWorkers(2);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     // Their Government House is a file of its own, fetched only when it's shown.
+    const url = `${base}district${suffix}.glb`;
+    const early = prefetched.get(url);
+    prefetched.delete(url);
     const [gltf, relief, theirs] = await Promise.all([
-      loader.loadAsync(`${base}district${suffix}.glb`),
+      early ? early.then((buffer) => loader.parseAsync(buffer, base), () => loader.loadAsync(url)) : loader.loadAsync(url),
       loadRelief(`${base}relief${suffix}.png`, info.relief),
       DAB_THEIR_GOVERNMENT_HOUSE ? loader.loadAsync(`${base}district-gh.glb`).catch(() => null) : null,
     ]);

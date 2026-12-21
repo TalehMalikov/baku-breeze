@@ -68,9 +68,9 @@ export class Atmosphere {
   constructor(private readonly renderer: WebGLRenderer) {
     const material = this.sky.material;
     const u = material.uniforms;
-    u.turbidity.value = 4;
+    u.turbidity.value = 2.2;
     u.rayleigh.value = 1.2;
-    u.mieCoefficient.value = 0.0024;
+    u.mieCoefficient.value = 0.0015;
     u.mieDirectionalG.value = 0.76;
     u.cloudCoverage.value = 0.3;
     u.cloudDensity.value = 0.35;

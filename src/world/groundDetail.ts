@@ -294,8 +294,9 @@ if ( gKind == ${TARQOVU_KIND.toFixed(1)} ) {
 	vec2 s = gSlabs( gp, gw, vec2( 0.4, 0.4 ), 0.01 );
 	vec3 paving = mix( vec3( 0.47, 0.42, 0.35 ), vec3( 0.56, 0.5, 0.42 ), s.y ) * ( 0.9 + 0.15 * gFine + 0.1 * gMid );
 	paving = mix( paving * 0.7, paving, s.x );
-	vec3 soil = mix( vec3( 0.36, 0.3, 0.21 ), vec3( 0.44, 0.38, 0.27 ), gMid );
-	soil = mix( soil, vec3( 0.17, 0.17, 0.09 ), smoothstep( 0.55, 0.75, gNoise( gp * 0.02 + 1.7 ) * 0.7 + gMid * 0.3 ) * 0.7 );
+	// Gray-brown rather than sandy: from the air a sandy plain beyond the city read as dust.
+	vec3 soil = mix( vec3( 0.29, 0.275, 0.24 ), vec3( 0.36, 0.34, 0.3 ), gMid );
+	soil = mix( soil, vec3( 0.15, 0.16, 0.11 ), smoothstep( 0.55, 0.75, gNoise( gp * 0.02 + 1.7 ) * 0.7 + gMid * 0.3 ) * 0.7 );
 	float town = 1.0 - smoothstep( 250.0, 1100.0, cityDistance( gp ) );
 	gc = mix( soil, paving, town ) * ( 0.85 + 0.3 * gBig );
 	gRough = 0.9;

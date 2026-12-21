@@ -8,7 +8,7 @@ import { Sun, sunDirection } from './sun';
 
 const DEG = Math.PI / 180;
 const BAKE_INTERVAL = 80; // ms between sky re-bakes while the time is being scrubbed
-const HAZE_DENSITY = 0.000103; // with the linear part (patches.ts): a tenth gone by 1 km, a third by 3.5 km
+const HAZE_DENSITY = 0.00004; // with the linear part (patches.ts): a tenth gone by 2 km, a third by 6 km (clear winter air)
 
 // Direct sunlight: the look was tuned at 24 degrees elevation with intensity 7.
 const SUN_REFERENCE = { elevation: 24, intensity: 7 };
@@ -150,7 +150,7 @@ export class Lighting {
     );
     this.scene.environment = this.atmosphere.setSunDirection(this.sunDir);
     // Skylight matters more when the sun is low; at night it is all there is.
-    this.scene.environmentIntensity = 0.32 * (1 + 0.6 * ramp(el, 12, 0)) * (1 + NIGHT_SKYLIGHT * night + TWILIGHT_SKYLIGHT * twilight);
+    this.scene.environmentIntensity = 0.28 * (1 + 0.6 * ramp(el, 12, 0)) * (1 + NIGHT_SKYLIGHT * night + TWILIGHT_SKYLIGHT * twilight);
     (this.scene.fog as FogExp2).color.copy(this.atmosphere.horizonAverage);
 
     // Direct light: the sun while it is up, then the moon, or a faint glow from overhead.
@@ -161,7 +161,7 @@ export class Lighting {
       transmittance(el, this.color);
       const lum = luminance(this.color);
       // Normalized, with a little white mixed in: pure transmittance reads too red on screen.
-      light.color.copy(this.color).multiplyScalar(1 / Math.max(this.color.r, this.color.g, this.color.b)).lerp(WHITE, 0.2);
+      light.color.copy(this.color).multiplyScalar(1 / Math.max(this.color.r, this.color.g, this.color.b)).lerp(WHITE, 0.4);
       // Compressed: eyes and cameras adapt, so low sun looks dimmer but not ten times dimmer.
       light.intensity = SUN_REFERENCE.intensity * (lum / this.referenceLuminance) ** 0.35 * ramp(el, -2.5, 1.5);
     } else if (m.elevation > 0) {

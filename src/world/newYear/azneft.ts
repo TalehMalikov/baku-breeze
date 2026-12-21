@@ -31,16 +31,16 @@ const TREE: LightConeSpec = {
   radius: CONE,
   ribs: 16,
   rings: [0.35, 6.6, 12.3, 17.5, 22.2, 26.5, 30.3, 33.6],
-  skirt: 0.74,
+  strings: 240,
+  sparkle: 9,
   segments: 96,
-  baubles: 24,
-  diamonds: 6,
+  baubles: 14,
   rope: 0.32,
   star: 3.4,
   seed: 1939,
 };
 /** Phones: fewer ribs and segments, coarser tubes, fewer baubles, and no bulbs but the strings' (no rope lights, diamonds or star bulbs). */
-const TREE_LOW: LightConeSpec = { ...TREE, ribs: 12, segments: 48, baubles: 10, diamonds: 0, rope: 0, coarse: true };
+const TREE_LOW: LightConeSpec = { ...TREE, ribs: 12, segments: 48, baubles: 10, sparkle: 0, rope: 0, coarse: true };
 /** Phones draw the tree within this many meters of it (computers always: it's seen across the bay). */
 const PHONE_NEAR = 650;
 

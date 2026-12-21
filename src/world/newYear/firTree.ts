@@ -38,6 +38,8 @@ export interface FirSpec {
   swagEvery: number;
   /** The star's height in meters (0: none). */
   star: number;
+  /** The baubles' colors and their shares (else red, gold, champagne and the odd blue). */
+  palette?: [Color, number][];
 }
 
 export interface FirParts {
@@ -60,13 +62,13 @@ const BAUBLES: [Color, number][] = [
 ];
 const GOLD = new Color(1.0, 0.72, 0.33);
 
-function pick(r: number): Color {
+function pick(r: number, palette: [Color, number][] = BAUBLES): Color {
   let acc = 0;
-  for (const [c, w] of BAUBLES) {
+  for (const [c, w] of palette) {
     acc += w;
     if (r < acc) return c;
   }
-  return BAUBLES[0][0];
+  return palette[0][0];
 }
 
 /** The five-pointed star with a beveled, faceted face, standing in the xy plane, its foot at the origin. */
@@ -320,7 +322,7 @@ export function buildFir(spec: FirSpec, leds: LedBuilder | null, at: Vector3): F
       const f = tip.tier / (tiers - 1);
       const [s0, s1] = spec.baubleSize;
       const r = (s0 + (s1 - s0) * rand()) * (1 - 0.35 * f);
-      const c = pick(rand());
+      const c = pick(rand(), spec.palette);
       // Hung just in from the tip, half in among the needles.
       const out = -0.1 - r * 0.5;
       const bx = tip.x + Math.cos(tip.a) * out;

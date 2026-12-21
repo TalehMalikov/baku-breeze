@@ -187,6 +187,44 @@ export function mainGate(b: DecorBuilder, L: Lights | null, signs: SignQuads | n
       for (const s of [-1, 1]) for (const e of [-1, 1]) L.line(s * R + e * 0.41, 0.2, zz, s * R + e * 0.41, yc, zz, 0.08, 5);
     }
   }
+  // The light-blue cloud hung in the arch's crown with a white polar bear on it, rimmed in white neon
+  // (Day.Az's photos of the gate, 2026).
+  const cy = yc + R - band / 2 - 0.78;
+  const puffs: [number, number, number][] = [
+    [-0.66, -0.06, 0.3],
+    [-0.3, 0.13, 0.38],
+    [0.14, 0.19, 0.4],
+    [0.56, 0.02, 0.32],
+    [0.0, -0.13, 0.34],
+    [-0.38, -0.16, 0.27],
+    [0.36, -0.17, 0.27],
+  ];
+  const CLOUD = hex(0x8fd8f2);
+  for (const sx of [-0.45, 0.45]) b.rod(sx, cy + 0.3, 0, sx, yc + R - band / 2 + 0.02, 0, 0.012, DARK, 0.5);
+  for (const [x, y, r] of puffs) {
+    b.cylinder(x, cy + y, 0, r + 0.05, 0.07, ICING, 0.3, 0.3, 10, Math.PI / 2);
+    b.cylinder(x, cy + y, 0, r, 0.13, CLOUD, 0.35, 0.16, 10, Math.PI / 2);
+  }
+  for (const z of [0.075, -0.075]) {
+    const e = Math.sign(z);
+    b.sphere(-0.04, cy - 0.04, z, 0.3, 0.15, 0.02, ICING, 0.3, 0.35);
+    b.sphere(e * 0.28, cy + 0.05, z, 0.13, 0.1, 0.02, ICING, 0.3, 0.35);
+    b.sphere(e * 0.22, cy + 0.15, z, 0.035, 0.035, 0.015, ICING, 0.3, 0.35);
+    for (const lx of [-0.24, -0.1, 0.06, 0.18]) b.box(lx, cy - 0.21, z, 0.07, 0.14, 0.02, ICING, 0.3, 0.35);
+  }
+  if (L) {
+    // Neon round the cloud's outline, both faces.
+    for (const [x, y, r] of puffs) {
+      const n = Math.round((2 * Math.PI * r) / 0.06);
+      for (let i = 0; i < n; i++) {
+        const a = (2 * Math.PI * i) / n;
+        const px = x + Math.cos(a) * (r + 0.05);
+        const py = y + Math.sin(a) * (r + 0.05);
+        if (puffs.some(([qx, qy, qr]) => (qx !== x || qy !== y) && Math.hypot(px - qx, py - qy) < qr + 0.03)) continue;
+        for (const z of [0.05, -0.05]) L.at(px, cy + py, z, 5);
+      }
+    }
+  }
   if (signs) {
     // The name along the arc on both faces, read left to right from either side.
     const a0 = (20 * Math.PI) / 180;

@@ -50,6 +50,10 @@ export interface FairLayout {
   fences: [number, number, number, number][];
   /** Footprints people keep out of (stalls, poles, the tree): flat rings x0, z0, x1, z1, ... */
   footprints: number[][];
+  /** The walks the stalls line (center lines, flat x, z, ...), and the poles along each, for the canopy of cords over them. */
+  walks: { pts: readonly number[]; poles: number[] }[];
+  /** Footprints the canopy's cords keep off (the two-storey restaurants, which stand higher). */
+  tall: number[][];
 }
 
 /** The tree, its foot in the open paving west of the balls, its door facing the walk from the main gate. */
@@ -127,6 +131,7 @@ export function fairLayout(): FairLayout {
   const rand = rng(2627);
   const stalls: Stall[] = [];
   const rects: number[][] = []; // footprints placed so far, with their gap
+  const bodies: number[][] = []; // the stalls' own footprints, a hand's width round
   const reserved: [number, number, number][] = [
     [TREE.x, TREE.z, 5.6],
     [PLAZA.x, PLAZA.z, PLAZA.r],
@@ -168,11 +173,12 @@ export function fairLayout(): FairLayout {
     const [w, d] = SIZE[kind];
     stalls.push({ kind, x, z, fx, fz, w, d, seed: rand() });
     rects.push(corners(x, z, fx, fz, w, d, 0.35));
+    bodies.push(corners(x, z, fx, fz, w, d, 0.08));
   };
 
   if (!squareClear(PLAZA.x, PLAZA.z, 0)) {
     // The square isn't laid out (yet, or without landmarks): no fair.
-    return { stalls: [], poles: [], spans: [], tree: { ...TREE, fx: 1, fz: 0 }, canopy: [], arches: [], mascots: [], fences: [], footprints: [] };
+    return { stalls: [], poles: [], spans: [], tree: { ...TREE, fx: 1, fz: 0 }, canopy: [], arches: [], mascots: [], fences: [], footprints: [], walks: [], tall: [] };
   }
 
   // The gates: the main one over the walk at the east corner, from Nizami Street, and the white one where the
@@ -236,7 +242,8 @@ export function fairLayout(): FairLayout {
   // The streets: both sides, the kinds in turn, each stall as close to the walk as the beds and trees allow.
   const poles: [number, number, number][] = [];
   const poleAt = (x: number, z: number, h: number): boolean => {
-    if (!squareClear(x, z, 0.25) || onFurniture(x, z, 0.1) || squarePathDist(x, z) < WALK - 0.5 || rects.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
+    // Right in front of the stalls, as the fair's poles stand, but not in one.
+    if (!squareClear(x, z, 0.25) || onFurniture(x, z, 0.1) || squarePathDist(x, z) < WALK - 0.5 || bodies.some((r) => inRect(r, x, z)) || reserved.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r * 0.8)) return false;
     if (poles.some(([px, pz]) => Math.hypot(px - x, pz - z) < 3)) return false;
     poles.push([x, z, h]);
     rects.push(corners(x, z, 1, 0, 0.3, 0.3, 0.15));
@@ -387,7 +394,8 @@ export function fairLayout(): FairLayout {
       footprints.push(corners(a.x + rx * side * (a.width / 2 + 0.45), a.z + rz * side * (a.width / 2 + 0.45), a.fx, a.fz, 0.9, 0.9, 0.1));
     }
   }
-  cached = { stalls, poles, spans, tree, canopy, arches, mascots, fences, footprints };
+  const walks = STREETS.map((st, k) => ({ pts: st.pts, poles: streetPoles[k] }));
+  cached = { stalls, poles, spans, tree, canopy, arches, mascots, fences, footprints, walks, tall };
   return cached;
 }
 

@@ -56,10 +56,27 @@ export function decorMaterial(): MeshStandardMaterial {
   patchMaterial(m, 'ny-decor', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float shine;\nattribute float lit;\nvarying float vShine;\nvarying float vLit;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShine = shine;\nvLit = lit;');
+      .replace('#include <common>', '#include <common>\nattribute float shine;\nattribute float lit;\nvarying float vShine;\nvarying float vLit;\nvarying float vBoards;\nvarying vec3 vBoardAt;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvBoards = step( 1.5, shine );\nvShine = shine - 2.0 * vBoards;\nvLit = lit;\nvBoardAt = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;',
+      );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying float vShine;\nvarying float vLit;')
+      .replace('#include <common>', '#include <common>\nuniform float cityLights;\nvarying float vShine;\nvarying float vLit;\nvarying float vBoards;\nvarying vec3 vBoardAt;')
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+if ( vBoards > 0.5 ) {
+	// Painted boards: planks 14 cm high, a dark groove between them, each plank its own tone.
+	float yy = vBoardAt.y / 0.14;
+	float g = fract( yy );
+	float groove = smoothstep( 0.0, 0.07, g ) * smoothstep( 1.0, 0.93, g );
+	float run = floor( ( vBoardAt.x + vBoardAt.z ) / 2.4 );
+	float tone = 0.9 + 0.16 * fract( sin( floor( yy ) * 12.9898 + run * 78.233 ) * 43758.5453 );
+	float shade = tone * mix( 0.5, 1.0, groove );
+	diffuseColor.rgb *= mix( shade, 0.93, smoothstep( 0.35, 0.9, fwidth( yy ) ) );
+}`,
+      )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix( 0.85, 0.16, vShine );')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = smoothstep( 0.45, 0.85, vShine );')
       .replace(
@@ -68,7 +85,7 @@ export function decorMaterial(): MeshStandardMaterial {
 if ( cityLights > 0.0 ) {
 	float night = cityLights / 0.7;
 	// The glow from the lit tree round everything near it, and parts lit from within.
-	totalEmissiveRadiance += diffuseColor.rgb * ( 0.12 + vLit * 2.2 ) * night;
+	totalEmissiveRadiance += diffuseColor.rgb * ( 0.17 + vLit * 2.2 ) * night;
 }`,
       );
   });

@@ -13,6 +13,7 @@ const CYL6 = new CylinderGeometry(0.5, 0.5, 1, 6).toNonIndexed();
 const CYL10 = new CylinderGeometry(0.5, 0.5, 1, 10).toNonIndexed();
 const SPHERE = new SphereGeometry(0.5, 10, 7).toNonIndexed();
 const SPHERE_LOW = new SphereGeometry(0.5, 7, 5).toNonIndexed();
+const BEAD = new SphereGeometry(0.5, 6, 3).toNonIndexed();
 /** One-sided unit square facing +z (decals on walls), and open tubes for rods and cords. */
 const PLANE = new PlaneGeometry(1, 1).toNonIndexed();
 const TUBE4 = new CylinderGeometry(0.5, 0.5, 1, 4, 1, true).toNonIndexed();
@@ -79,6 +80,11 @@ export class DecorBuilder {
   /** An ellipsoid centered at (x, y, z) with radii rx, ry, rz, turned by yaw / pitch / roll. */
   sphere(x: number, y: number, z: number, rx: number, ry: number, rz: number, color: Color, shine = 0.3, lit = 0, yaw = 0, pitch = 0, roll = 0, low = false): void {
     this.place(low ? SPHERE_LOW : SPHERE, x, y, z, rx * 2, ry * 2, rz * 2, pitch, yaw, roll, color, shine, lit);
+  }
+
+  /** A small bead or bauble (a few centimeters): a coarse sphere of radius r. */
+  bead(x: number, y: number, z: number, r: number, color: Color, shine = 0.9, lit = 0): void {
+    this.place(BEAD, x, y, z, r * 2, r * 2, r * 2, 0, 0, 0, color, shine, lit);
   }
 
   /** A rod (an open tube: 4-sided when thin, else 6) from a to b. */

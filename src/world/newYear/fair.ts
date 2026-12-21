@@ -1,13 +1,15 @@
-import { BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { BufferGeometry, Color, Group, Matrix4, Mesh, MeshBasicMaterial, type Object3D, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { QUALITY } from '../../render/quality';
 import { nearOnly } from '../landmarks/nearOnly';
 import { rng } from '../treeCrowns';
 import type { Terrain } from '../terrain';
 import { DecorBuilder, frameAt } from './decorBuilder';
+import { sagAt, walkCanopy } from './fairCanopy';
+import { glowGeometry, glowMaterial } from './fairGlow';
 import { mainGate, mascot, paintSigns, phoneFir, SignQuads, stepHouse, whiteGate } from './fairFeatures';
 import { fairLayout, type FairLayout } from './fairLayout';
-import { DARK, DEEP_RED, GOLD, ICING, Lights, PENNANTS, POLE, hex, snowflake, star5 } from './fairParts';
+import { GOLD, ICING, Lights, POLE, hex, snowflake, star5 } from './fairParts';
 import { booth, chalet, container, restaurant } from './fairStalls';
 import { buildFir, type FirSpec } from './firTree';
 import { LedBuilder, ledMaterial } from './leds';
@@ -33,28 +35,36 @@ import { nearAround } from './near';
 /** The fair's tree: a dense fir about 18 m to its star, as on the square every winter. */
 const FAIR_FIR: FirSpec = {
   height: 17,
-  radius: 4.7,
-  skirt: 1.0,
-  tiers: 15,
-  bough: 1.5,
+  radius: 3.9,
+  skirt: 0.9,
+  tiers: 21,
+  bough: 1.3,
   seed: 2627,
-  strings: 96,
+  strings: 0,
   ledSpacing: 0.18,
-  baubles: 0.5,
-  baubleSize: [0.2, 0.34],
+  baubles: 0.16,
+  baubleSize: [0.16, 0.26],
+  palette: [
+    [new Color(0.5, 0.02, 0.03), 0.7],
+    [new Color(1.0, 0.7, 0.3), 0.3],
+  ],
   swagEvery: 0,
   star: 1.8,
 };
 
-/** A cord between two pole tops, sagging: the point a share t along it. */
-function sagAt(a: Vector3, bb: Vector3, sag: number, t: number, out: Vector3): Vector3 {
-  out.lerpVectors(a, bb, t);
-  out.y -= sag * 4 * t * (1 - t);
-  return out;
+const BOW_RED = new Color(0.55, 0.012, 0.02);
+
+/** A point in a frame, in world coordinates. */
+function toWorld(f: Matrix4 | null, x: number, y: number, z: number): [number, number, number] {
+  const v = new Vector3(x, y, z);
+  if (f) v.applyMatrix4(f);
+  return [v.x, v.y, v.z];
 }
 
 export interface Fair {
   group: Group;
+  /** Drawn only after dark (the bulbs' light on the paving). */
+  nightOnly: Object3D | null;
   /** The tree's foot, for its music. */
   tree: { x: number; z: number };
 }
@@ -104,30 +114,57 @@ export function createFair(terrain: Terrain): Fair | null {
   if (fir?.decor) extra.push(fir.decor.translate(foot.x, foot.y, foot.z));
   if (fir?.star) extra.push(fir.star.translate(foot.x, foot.y, foot.z));
   if (fir) {
-    // Red bows, gold stars and white snowflakes over the boughs.
-    for (let k = 0; k < 110; k++) {
-      const y = 1.4 + rand() * (FAIR_FIR.height - 3);
+    // As on the fair's tree in the photos: big red bows, white snowflakes lit from within, gold stars and
+    // red bottles over the boughs, evenly round it (by the area at each height), and thousands of warm
+    // fairy lights sprinkled all over its face.
+    const H = FAIR_FIR.height;
+    const pickY = (y0: number, y1: number): number => {
+      for (;;) {
+        const y = y0 + rand() * (y1 - y0);
+        if (rand() < fir.envelope(y) / FAIR_FIR.radius) return y;
+      }
+    };
+    for (let k = 0; k < 170; k++) {
+      const y = pickY(1.2, H - 2.2);
       const a = rand() * Math.PI * 2;
-      const r = fir.envelope(y) * 0.9 + 0.08;
+      const r = fir.envelope(y) * 0.92 + 0.06;
       const ca = Math.cos(a);
       const sa = Math.sin(a);
       b.frame = frameAt(foot.x + ca * r, foot.y + y, foot.z + sa * r, ca, sa);
-      const pick = k % 3;
-      const size = 0.75 + (1 - y / FAIR_FIR.height) * 0.6;
+      const pick = k % 4;
+      const size = 0.8 + (1 - y / H) * 0.55;
       if (pick === 0) {
+        // A bow: two loops, a knot and two tails.
         for (const sd of [-1, 1]) {
-          b.sphere(sd * 0.14 * size, 0.02, 0, 0.16 * size, 0.1 * size, 0.06, DEEP_RED, 0.35, 0.06, 0, 0, sd * 0.4, true);
-          b.panel(sd * 0.06 * size, -0.2 * size, 0.02, 0.07 * size, 0.3 * size, DEEP_RED, 0.35, 0.06, 0, sd * 0.25);
+          b.sphere(sd * 0.17 * size, 0.03, 0, 0.18 * size, 0.12 * size, 0.07, BOW_RED, 0.45, 0.08, 0, 0, sd * 0.35, true);
+          b.panel(sd * 0.07 * size, -0.24 * size, 0.03, 0.09 * size, 0.38 * size, BOW_RED, 0.45, 0.08, 0, sd * 0.28);
         }
-        b.sphere(0, 0.02, 0.02, 0.06 * size, 0.06 * size, 0.05, DEEP_RED, 0.35, 0.06, 0, 0, 0, true);
+        b.sphere(0, 0.02, 0.03, 0.07 * size, 0.07 * size, 0.06, BOW_RED, 0.45, 0.08, 0, 0, 0, true);
       } else if (pick === 1) {
-        star5(b, 0.3 * size, GOLD, 0.85, 0.45);
+        star5(b, 0.26 * size, GOLD, 0.85, 0.35);
+      } else if (pick === 2) {
+        // A snowflake of white LED tubes.
+        const rr = 0.27 * size;
+        snowflake(b, 0, 0, 0, rr, ICING, 0.5);
+        for (let arm = 0; arm < 6; arm++) {
+          const aa = (arm * Math.PI) / 3;
+          for (let i = 1; i <= 2; i++) leds.add(...toWorld(b.frame, Math.cos(aa) * rr * (i / 2.2), Math.sin(aa) * rr * (i / 2.2), 0.03), 5, rand());
+        }
       } else {
-        snowflake(b, 0, 0, 0, 0.3 * size, ICING, 0.6);
+        // A red bottle hung on the boughs.
+        b.cylinder(0, 0, 0.05, 0.075 * size, 0.3 * size, BOW_RED, 0.8, 0.1, 6);
+        b.cylinder(0, 0.2 * size, 0.05, 0.03 * size, 0.12 * size, BOW_RED, 0.8, 0.1, 6);
+        b.box(0, 0, 0.13 * size, 0.1 * size, 0.08 * size, 0.01, ICING, 0.3, 0.3);
       }
     }
+    for (let k = 0; k < 4200; k++) {
+      const y = pickY(0.7, H - 0.5);
+      const a = rand() * Math.PI * 2;
+      const r = fir.envelope(y) * (0.8 + 0.22 * rand()) + 0.04;
+      leds.add(foot.x + Math.cos(a) * r, foot.y + y, foot.z + Math.sin(a) * r, rand() < 0.08 ? 1 : 0, rand());
+    }
   }
-  b.frame = frameAt(foot.x + t.fx * 3.95, foot.y, foot.z + t.fz * 3.95, t.fx, t.fz);
+  b.frame = frameAt(foot.x + t.fx * 3.6, foot.y, foot.z + t.fz * 3.6, t.fx, t.fz);
   if (L) L.frame = b.frame;
   stepHouse(b, L, low);
 
@@ -172,39 +209,13 @@ export function createFair(terrain: Terrain): Fair | null {
       b.cylinder(x, y + 0.1, z, 0.13, 0.2, POLE, 0.55, 0, 6);
       b.sphere(x, tops[i].y + 0.06, z, 0.07, 0.07, 0.07, POLE, 0.6, 0, 0, 0, 0, true);
     });
+    // The canopy of cords over the walks: pennants and festoon bulbs.
+    const gate = layout.arches[0];
+    const gateFrame = frameAt(gate.x, ground(gate.x, gate.z) - 0.02, gate.z, gate.fx, gate.fz);
+    const R = gate.width / 2 + 0.45;
+    const shoulders = [-1, 1].map((sd) => new Vector3(sd * R * Math.cos(0.5), 3.3 + R * Math.sin(0.5), 0.47).applyMatrix4(gateFrame));
+    walkCanopy(b, leds, layout, tops, rand, shoulders);
     const p = new Vector3();
-    const p2 = new Vector3();
-    for (const [ia, ib, pennants] of layout.spans) {
-      const A = tops[ia].clone().setY(tops[ia].y - 0.1);
-      const B = tops[ib].clone().setY(tops[ib].y - 0.1);
-      const len = A.distanceTo(B);
-      const sag = 0.25 + 0.045 * len;
-      const cuts = Math.max(3, Math.round(len / 1.5));
-      for (let i = 0; i < cuts; i++) {
-        sagAt(A, B, sag, i / cuts, p);
-        sagAt(A, B, sag, (i + 1) / cuts, p2);
-        b.rod(p.x, p.y, p.z, p2.x, p2.y, p2.z, 0.007, DARK, 0.3);
-      }
-      const side = new Vector3(B.z - A.z, 0, A.x - B.x).normalize();
-      if (pennants) {
-        const n = Math.floor(len / 0.33);
-        for (let i = 0; i < n; i++) {
-          const t0 = (i + 0.1) / n;
-          const t1 = (i + 0.9) / n;
-          const a = sagAt(A, B, sag, t0, new Vector3());
-          const c = sagAt(A, B, sag, t1, new Vector3());
-          const tip = sagAt(A, B, sag, (t0 + t1) / 2, new Vector3()).add(side.clone().multiplyScalar((rand() - 0.5) * 0.12));
-          tip.y -= 0.36;
-          b.triangle(a, c, tip, PENNANTS[i % 2], 0.08, 0.04);
-        }
-      }
-      // Festoon bulbs on every cord, hanging between the pennants where there are some.
-      const n = Math.floor(len / (pennants ? 0.66 : 0.5));
-      for (let i = 1; i < n; i++) {
-        sagAt(A, B, sag, i / n, p);
-        leds.add(p.x, p.y - 0.09, p.z, 6, rand());
-      }
-    }
 
     // The light strings fanning from the star to the poles round the tree, and the cords between those poles.
     const crown = new Vector3(foot.x, foot.y + FAIR_FIR.height - 0.4, foot.z);
@@ -220,10 +231,10 @@ export function createFair(terrain: Terrain): Fair | null {
       const B = tops[Q.i];
       const len = A.distanceTo(B);
       const sag = 0.3 + 0.03 * len;
-      const nb = Math.floor(len / 0.28);
+      const nb = Math.floor(len / 0.26);
       for (let i = 0; i <= nb; i++) {
         sagAt(A, B, sag, i / nb, p);
-        leds.add(p.x, p.y - 0.05, p.z, 0, rand());
+        leds.add(p.x, p.y - 0.05, p.z, 7, rand());
       }
       // The radial strings landing on this cord: where each direction from the tree crosses it.
       const first = Math.ceil((P.a / (Math.PI * 2)) * fans);
@@ -245,10 +256,10 @@ export function createFair(terrain: Terrain): Fair | null {
         const E = sagAt(A, B, sag, u, new Vector3());
         const sl = crown.distanceTo(E);
         const ssag = 0.5 + 0.02 * sl;
-        const n = Math.floor(sl / 0.22);
-        for (let i = 3; i <= n; i++) {
+        const n = Math.floor(sl / 0.26);
+        for (let i = 2; i <= n; i++) {
           sagAt(crown, E, ssag, i / n, p);
-          leds.add(p.x, p.y, p.z, rand() < 0.1 ? 1 : 0, rand());
+          leds.add(p.x, p.y, p.z, 7, rand());
         }
       }
     }
@@ -276,5 +287,14 @@ export function createFair(terrain: Terrain): Fair | null {
     mesh.name = 'fair-signs';
     group.add(nearOnly(mesh, 400, 0));
   }
-  return { group, tree: { x: t.x, z: t.z } };
+  let nightOnly: Object3D | null = null;
+  const glow = low ? null : glowGeometry(layout, ground);
+  if (glow) {
+    const mesh = new Mesh(glow, glowMaterial());
+    mesh.name = 'fair-ground-glow';
+    mesh.renderOrder = 1;
+    nightOnly = nearOnly(mesh, 600, 0);
+    group.add(nightOnly);
+  }
+  return { group, nightOnly, tree: { x: t.x, z: t.z } };
 }

@@ -1,20 +1,20 @@
 import { BufferGeometry, Color, CylinderGeometry, ExtrudeGeometry, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from '../treeCrowns';
-import { curtainBand } from './curtain';
+import { BULB_GAP, bulbAt, stringCone } from './curtain';
 import type { LedBuilder } from './leds';
 import { decorPart } from './materials';
 
 /**
  * The kind of New Year tree Baku has put on the Azneft roundabout since 2023
- * (after photos of 2025's going up and lit, reported 38 m): no boughs but a
- * cone of white steel, a mast up the middle and ribs from a ring on the lawn
- * to the top, braced by rings, hung tier on tier with skirts of cool-white
- * drop strings, each tier's skirt ending a little above the next ring down so
- * the frame shows between them. The ribs and rings carry warm rope lights,
- * giant red baubles hang inside, magenta neon diamonds ride on the skirts and
- * a gold eight-pointed star crowns it. Geometry is local: the foot at the
- * origin, y up.
+ * (after AZERTAC's photos of 2025's going up and lit, reported 38 m): no
+ * boughs but a slender cone of white steel, a mast up the middle and ribs
+ * from a ring on the lawn to the top, braced by rings, and hung all round
+ * with warm-white drop strings from the crown to the base ring, which crowd
+ * together toward the top (curtain.ts), the brightest of their bulbs
+ * twinkling as sprites. Giant red baubles hang inside, seen through the
+ * strings by day, and a gold eight-pointed star crowns it. Geometry is local:
+ * the foot at the origin, y up.
  */
 
 export interface LightConeSpec {
@@ -26,15 +26,15 @@ export interface LightConeSpec {
   ribs: number;
   /** Heights of the bracing rings, bottom to top (the skirts hang between consecutive rings). */
   rings: number[];
-  /** Share of each tier the skirt covers, from its upper ring down. */
-  skirt: number;
+  /** Drop strings round the cone. */
+  strings: number;
+  /** One bulb in this many twinkles as a sprite (0: none). */
+  sparkle: number;
   /** Radial segments of the skirts and rings. */
   segments: number;
   /** Giant baubles hung inside (0: none). */
   baubles: number;
-  /** Magenta diamonds per tier on the skirts (0: none). */
-  diamonds: number;
-  /** Meters between the rope lights' bulbs on the ribs and rings (0: none). */
+  /** Meters between the rope lights' bulbs on the base ring (0: none). */
   rope: number;
   /** The star's height. */
   star: number;
@@ -46,7 +46,7 @@ export interface LightConeSpec {
 export interface LightConeParts {
   /** Frame, baubles and star body (decor material). */
   frame: BufferGeometry;
-  /** The curtain skirts (curtain materials). */
+  /** The drop strings (curtain material). */
   curtain: BufferGeometry;
   /** The cone's radius at a height. */
   radiusAt: (y: number) => number;
@@ -105,14 +105,6 @@ export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at:
     parts.push(decorPart(tube(foot, head, 0.085, 0.05, coarse ? 4 : 6), STEEL, 0.45, 0.04));
     // A footing plate on the lawn.
     if (!coarse) parts.push(decorPart(new CylinderGeometry(0.28, 0.32, 0.35, 8).translate(foot.x, 0.17, foot.z), STEEL.clone().multiplyScalar(0.55), 0.3, 0));
-    if (leds && spec.rope > 0) {
-      const len = foot.distanceTo(head);
-      for (let s = 0.3; s < len; s += spec.rope) {
-        const p = foot.clone().lerp(head, s / len);
-        const out = 0.09 / Math.hypot(p.x, p.z);
-        leds.add(at.x + p.x * (1 + out), at.y + p.y, at.z + p.z * (1 + out), 3, rand());
-      }
-    }
   }
   // The rings, and spokes from the mast to each (seen through the skirts).
   for (const y of rings) {
@@ -124,7 +116,7 @@ export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at:
         parts.push(decorPart(tube(new Vector3(0, y, 0), new Vector3(Math.cos(a) * r, y, Math.sin(a) * r), 0.04, 0.04, 5), STEEL, 0.45, 0.03));
       }
     }
-    if (leds && spec.rope > 0) {
+    if (leds && spec.rope > 0 && y < 0.6) {
       const n = Math.max(12, Math.round((2 * Math.PI * r) / spec.rope));
       for (let k = 0; k < n; k++) {
         const a = (k / n) * Math.PI * 2;
@@ -133,27 +125,33 @@ export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at:
     }
   }
 
-  // The skirts: from each ring down most of the way to the ring below, a little outside the frame.
-  const bands: BufferGeometry[] = [];
-  for (let i = rings.length - 1; i > 0; i--) {
-    const y0 = rings[i];
-    const y1 = y0 - (rings[i] - rings[i - 1]) * spec.skirt;
-    bands.push(curtainBand(radiusAt(y0) + 0.12, y0 - 0.05, radiusAt(y1) + 0.16, y1, segments));
-  }
-  // The leader: strings from the top of the mast down to the top ring.
-  const last = rings[rings.length - 1];
-  bands.push(curtainBand(0.2, H + 0.3, radiusAt(last) + 0.12, last + 0.05, Math.max(24, segments / 2)));
-  const curtain = mergeGeometries(bands);
-  if (!curtain) throw new Error('Could not merge the curtain');
+  // The strings: from a collar round the mast's top down to just outside the base ring.
+  const c0 = new Vector3(0.32, H + 0.1, 0);
+  const c1 = new Vector3(R + 0.14, 0.42, 0);
+  const curtain = stringCone(c0.x, c0.y, c1.x, c1.y, segments, spec.strings);
   curtain.computeBoundingSphere();
+  if (leds && spec.sparkle > 0) {
+    // The brightest bulbs, every so often down each string, twinkling as sprites so the cone sparkles from afar.
+    const slant = Math.hypot(c1.x - c0.x, c1.y - c0.y);
+    const n = Math.floor(slant / BULB_GAP);
+    for (let i = 0; i < spec.strings; i++) {
+      for (let j = Math.floor(rand() * spec.sparkle); j < n; j += 1 + Math.floor(rand() * spec.sparkle * 2)) {
+        const [u, d] = bulbAt(i, j);
+        const a = (u / spec.strings) * Math.PI * 2;
+        const t = d / slant;
+        const r = c0.x + (c1.x - c0.x) * t + 0.01;
+        leds.add(at.x + Math.cos(a) * r, at.y + c0.y + (c1.y - c0.y) * t, at.z + Math.sin(a) * r, 8, rand());
+      }
+    }
+  }
 
-  // Giant red baubles inside, hung in the gaps between the skirts, and magenta diamonds on the skirts.
+  // Giant red baubles inside, hung from the rings.
   if (spec.baubles > 0) {
     const sphere = coarse ? new SphereGeometry(1, 9, 6) : new SphereGeometry(1, 14, 10);
     const cap = new CylinderGeometry(0.14, 0.17, 0.2, coarse ? 5 : 8);
     for (let k = 0; k < spec.baubles; k++) {
       const tier = 1 + (k % (rings.length - 1));
-      const yGap = rings[tier - 1] + (rings[tier] - rings[tier - 1]) * (1 - spec.skirt) * 0.5 + 0.4;
+      const yGap = rings[tier - 1] + (rings[tier] - rings[tier - 1]) * 0.3 + 0.4;
       const rr = (0.55 + rand() * 0.45) * Math.min(1.1, radiusAt(yGap) * 0.22);
       const a = rand() * Math.PI * 2;
       const d = Math.max(0, radiusAt(yGap) - rr - 0.35) * (0.55 + rand() * 0.4);
@@ -164,33 +162,6 @@ export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at:
       if (!coarse) parts.push(decorPart(tube(new Vector3(x, yGap + rr * 1.1, z), new Vector3(x, rings[tier] - 0.05, z), 0.012, 0.012, 3), STEEL, 0.3, 0));
     }
   }
-  if (leds && spec.diamonds > 0) {
-    for (let i = 1; i < rings.length; i++) {
-      const y0 = rings[i];
-      const y1 = y0 - (rings[i] - rings[i - 1]) * spec.skirt;
-      const mid = (y0 + y1) / 2;
-      const size = Math.min(1.5, (y0 - y1) * 0.36);
-      const phase = rand() * Math.PI * 2;
-      const n = Math.max(3, Math.round((spec.diamonds * radiusAt(mid)) / R + 2));
-      for (let k = 0; k < n; k++) {
-        const a = phase + (k / n) * Math.PI * 2;
-        const r = radiusAt(mid) + 0.22;
-        const [cx, cz, tx, tz] = [Math.cos(a) * r, Math.sin(a) * r, -Math.sin(a), Math.cos(a)];
-        // A rhombus outline, its points up, down and to the sides.
-        const corners: [number, number][] = [[0, size], [size * 0.7, 0], [0, -size], [-size * 0.7, 0], [0, size]];
-        for (let c = 0; c < 4; c++) {
-          const [u0, v0] = corners[c];
-          const [u1, v1] = corners[c + 1];
-          for (let t = 0; t < 1; t += 0.07) {
-            const u = u0 + (u1 - u0) * t;
-            const v = v0 + (v1 - v0) * t;
-            leds.add(at.x + cx + tx * u, at.y + mid + v, at.z + cz + tz * u, 4, rand());
-          }
-        }
-      }
-    }
-  }
-
   // The star on the mast, and its gold bulbs.
   const starAt = H + 0.6 + spec.star * 0.45;
   for (const yaw of [0, Math.PI / 2]) parts.push(decorPart(star8(spec.star).rotateY(yaw).translate(0, starAt, 0), GOLD, 0.8, 1));

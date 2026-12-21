@@ -6,6 +6,7 @@ import { footprintFromRing } from '../collision';
 import { clearProps } from '../propClearings';
 import type { Terrain } from '../terrain';
 import { buildEyeBase } from './bakuEyeBase';
+import { buildTulipLamps, PLAZA_LAMP_ROWS } from './bakuEyePlaza';
 import { EYE, EyeBuilder, lerp3, type Tag, type V3 } from './bakuEyeKit';
 import { bakuEyeDepthMaterial, bakuEyeMaterial, EK, eyeUniforms, SPIN } from './bakuEyeMaterial';
 
@@ -247,11 +248,13 @@ export function createBakuEye(terrain: Terrain): { group: Group; footprints: Foo
 
   const b = new EyeBuilder();
   const base = buildEyeBase(b, low);
+  // The plaza's tulip lamps, on desktops only.
+  const lamps = low ? [] : buildTulipLamps(b);
   buildWheel(b, low);
   for (let k = 0; k < EYE.cabins; k++) buildCabin(b, k * STEP, low);
   const geometry = b.build();
   // The turning wheel stays within this ball whatever its angle.
-  geometry.boundingSphere = new Sphere(new Vector3(0, 24, 0), 46);
+  geometry.boundingSphere = new Sphere(new Vector3(0, 20, 22), 55);
 
   eyeUniforms.eyeHub.value = EYE.hub;
   const mesh = new Mesh(geometry, bakuEyeMaterial());
@@ -273,7 +276,12 @@ export function createBakuEye(terrain: Terrain): { group: Group; footprints: Foo
 
   // The pier's own lamps, benches and bins give way to the station and its plaza.
   clearProps(slab.flat(), { trees: true, lamps: true, promenade: true });
-  const footprints = base.blocks.map((ring) => footprintFromRing(ring.map(([x, z]) => toWorld(x, z))));
+  if (!low) {
+    for (const [x0, z0, x1, z1] of PLAZA_LAMP_ROWS) {
+      clearProps([toWorld(x0, z0), toWorld(x1, z0), toWorld(x1, z1), toWorld(x0, z1)].flat(), { trees: true, lamps: true, promenade: true });
+    }
+  }
+  const footprints = [...base.blocks, ...lamps].map((ring) => footprintFromRing(ring.map(([x, z]) => toWorld(x, z))));
   return { group, footprints };
 }
 

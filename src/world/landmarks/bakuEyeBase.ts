@@ -25,8 +25,10 @@ const TREAD = 0.3;
 /** The membrane's height at x along the roof, w (0..1) across one ribbon from the wheel outward. */
 function roofY(x: number, w: number): number {
   const e = Math.min(Math.abs(x) / ROOF_X, 1);
-  const base = 6.0 + 2.2 * e ** 2.4 + 1.2 * smooth(0.86, 1, e) ** 2 + 1.1 * smooth(0.6, 1, e) * w;
-  const arch = 0.75 * Math.sin(Math.PI * w);
+  // Rising toward the tips, where each ribbon dishes into a scoop with its edges curled up.
+  const tip = smooth(0.62, 1, e);
+  const base = 5.8 + 1.5 * e ** 2.4 + 0.9 * smooth(0.86, 1, e) ** 2 + 0.5 * tip * w + 1.5 * tip * (2 * w - 1) ** 2;
+  const arch = 0.75 * Math.sin(Math.PI * w) * (1 - smooth(0.55, 0.85, e));
   const sag = Math.sin((Math.PI * x) / 4.5) ** 2 * (0.2 + 0.16 * Math.sin(Math.PI * w)) * (1 - smooth(0.82, 0.95, e));
   return base + arch - sag;
 }
@@ -34,7 +36,7 @@ function roofY(x: number, w: number): number {
 /** The ribbon's z at x and w (it narrows toward the tips), on side s. */
 function roofZ(s: number, x: number, w: number): number {
   const e = Math.min(Math.abs(x) / ROOF_X, 1);
-  const k = 1 - 0.7 * smooth(0.8, 1, e);
+  const k = 1 - 0.3 * smooth(0.8, 1, e);
   return s * (ROOF_IN + (ROOF_OUT - ROOF_IN) * (0.5 + (w - 0.5) * k));
 }
 
@@ -161,11 +163,13 @@ export function buildEyeBase(b: EyeBuilder, low: boolean): { blocks: [number, nu
       const x = -ROOF_X + (2 * ROOF_X * i) / (low ? 15 : 42);
       return [x, roofY(x, w) - 0.05, roofZ(s, x, w)];
     });
-    // The edge beams.
+    // The edge beams, lined with warm LEDs.
+    b.tag = [EK.paint, 2, 0.3, 0.08];
     for (const w of [0, 1]) {
       const pts = edge(w);
       for (let i = 0; i + 1 < pts.length; i++) b.tube(pts[i], pts[i + 1], 0.08, low ? 3 : 6);
     }
+    white();
     if (!low) {
       // The ribs under the membrane.
       for (let x = -27; x <= 27 + 1e-6; x += 4.5) {

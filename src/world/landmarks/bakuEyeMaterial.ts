@@ -15,7 +15,7 @@ import { addSkyReflection, cityLightUniforms, patchMaterial } from '../../render
  * the wheel reads from across the bay instead of breaking up into dots.
  */
 export const EK = {
-  /** White painted steel. */
+  /** White painted steel (a: 0 turning, 1 standing, 2 the canopy's edges with their warm LED lines). */
   paint: 0,
   /** A spoke's LED strip (a: meters from the axle; b: spoke number, +30 for the short ones, +60 on the back). */
   ledSpoke: 1,
@@ -41,6 +41,8 @@ export const EK = {
   concrete: 11,
   /** The station's stair treads and deck: gray anti-slip plates (a: 1 on a step's riser). */
   deck: 12,
+  /** A tulip lamp's shade (a: 0 red, 1 yellow, 2 green; b: 1 on its lens), lit after dark. */
+  tulip: 13,
 } as const;
 
 /** Spin modes. */
@@ -215,7 +217,8 @@ const COLOR = /* glsl */ `
 	if ( eyeKind == 0.0 ) {
 		// White paint, a touch dirtier low down; uplit after dark, the turning steel tinted by its LEDs.
 		eyeC *= 0.94 + 0.06 * smoothstep( 0.0, 3.0, vEyeRest.y );
-		if ( vEyeTag.y > 0.5 ) eyeEmit = eyeC * vec3( 1.0, 0.86, 0.7 ) * ( 0.03 + 0.11 * exp( - vEyeRest.y / 14.0 ) );
+		if ( vEyeTag.y > 1.5 ) eyeEmit = vec3( 1.0, 0.84, 0.6 ) * 1.3 * eyeThin;
+		else if ( vEyeTag.y > 0.5 ) eyeEmit = eyeC * vec3( 1.0, 0.86, 0.7 ) * ( 0.03 + 0.11 * exp( - vEyeRest.y / 14.0 ) );
 		else eyeEmit = eyeC * ( eyeTint( eyeSc ) * 0.05 + 0.012 );
 	} else if ( eyeKind == 1.0 ) {
 		eyeC = vec3( 0.62, 0.63, 0.64 );
@@ -289,6 +292,13 @@ const COLOR = /* glsl */ `
 		eyeC = vec3( 0.6, 0.59, 0.56 );
 		eyeRough = 0.9;
 		eyeMetal = 0.0;
+	} else if ( eyeKind == 13.0 ) {
+		// Glossy enamel shades, glowing their own color after dark round a bright lens.
+		vec3 eyeTulip = vEyeTag.y < 0.5 ? vec3( 0.75, 0.05, 0.04 ) : vEyeTag.y < 1.5 ? vec3( 0.92, 0.62, 0.04 ) : vec3( 0.06, 0.52, 0.12 );
+		eyeC = mix( eyeTulip, vec3( 0.9, 0.85, 0.7 ), vEyeTag.z );
+		eyeRough = 0.3;
+		eyeMetal = 0.0;
+		eyeEmit = mix( eyeTulip * 0.55, vec3( 1.0, 0.88, 0.7 ) * 2.2, vEyeTag.z );
 	} else {
 		eyeC = vec3( 0.42, 0.43, 0.44 );
 		eyeRough = 0.7;

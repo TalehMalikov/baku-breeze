@@ -36,7 +36,7 @@ export function norm(v: V3): V3 {
 export const lerp3 = (a: V3, b: V3, t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 /** Two unit vectors square to `d` and to each other (the first in the x/y plane where it can be). */
-function basis(d: V3): [V3, V3] {
+export function basis(d: V3): [V3, V3] {
   const ref: V3 = Math.abs(d[2]) < 0.95 ? [0, 0, 1] : [1, 0, 0];
   const u = norm(cross(d, ref));
   return [u, cross(d, u)];

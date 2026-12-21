@@ -322,7 +322,13 @@ export class Journey {
     this.overlay.begun();
     this.overlay.line(0, T.line1, T.line1Out - T.line1);
     this.overlay.line(1, T.line2);
-    window.setTimeout(() => this.startBuild?.(), T.build * 1000);
+    // (In development, ?hold keeps the city from building until bakuIntro.build() is called: for stills of the story.)
+    if (!(import.meta.env.DEV && location.search.includes('hold'))) window.setTimeout(() => this.startBuild?.(), T.build * 1000);
+  }
+
+  /** Development: starts a held build. */
+  build(): void {
+    this.startBuild?.();
   }
 
   private skip(): void {
@@ -586,7 +592,7 @@ export class Journey {
     fl.p1.copy(fl.p0).addScaledVector(out, span * 0.3);
     fl.p1.y += FLIGHT.rise;
     // Coming in over the water from the south-east (wide of Deniz Mall), turning to the landing view at the end.
-    fl.p2.copy(fl.p3).addScaledVector(this.v1.set(-fwd.x, 0, -fwd.z + 0.6).normalize(), span * 0.42);
+    fl.p2.copy(fl.p3).addScaledVector(this.v1.set(-fwd.x, 0, -fwd.z + 1.2).normalize(), span * 0.42);
     fl.p2.y += FLIGHT.approach;
     // What the camera looks at: far out ahead of the window at first, then the city in front of the landing.
     fl.from.copy(fl.p0).addScaledVector(out, 520);

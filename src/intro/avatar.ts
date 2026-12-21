@@ -1,4 +1,4 @@
-import { Bone, Color, DoubleSide, FrontSide, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SkinnedMesh as SkinnedMeshCtor, SRGBColorSpace, Vector3, type BufferGeometry, type Camera, type Material, type Object3D, type SkinnedMesh, type Texture } from 'three';
+import { Bone, Color, DoubleSide, FrontSide, Group, LessEqualDepth, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, SkinnedMesh as SkinnedMeshCtor, SRGBColorSpace, Vector3, type BufferGeometry, type Camera, type Material, type Object3D, type SkinnedMesh, type Texture } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { patchMaterial } from '../render/patches';
@@ -58,6 +58,19 @@ function looks(geometry: BufferGeometry): void {
   if (!c) return;
   geometry.setAttribute('look', c);
   geometry.deleteAttribute('color');
+}
+
+/** A material whose roughness is set per vertex (the model's `look` red), for pieces joined into one. */
+function roughPerVertex(m: MeshStandardMaterial): MeshStandardMaterial {
+  patchMaterial(m, 'traveller-rough', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 look;\nvarying float vRough;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = look.r;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vRough;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vRough;');
+  });
+  return m;
 }
 
 /** Skin: the owner's stubble (dark and matte along the jaw, the chin and over the lip), fine at close range. */
@@ -234,7 +247,9 @@ export class Avatar {
           mesh.renderOrder = 1;
           break;
         case 'hair': {
-          // Two passes: the clumps' solid middles (cut out, writing depth), then their soft strand edges blended over.
+          // Three passes: the clumps' solid middles first into depth only (a plain shader), then shaded
+          // where they are the nearest (so each pixel is lit once, not once per layer of locks), then
+          // their soft strand edges blended over (not on phones).
           looks(mesh.geometry);
           const strands = (cut: boolean) =>
             hairMaterial(
@@ -246,22 +261,25 @@ export class Avatar {
                 side: DoubleSide,
                 alphaTest: cut ? 0.5 : 0.03,
                 transparent: !cut,
-                depthWrite: cut,
+                depthWrite: false,
+                depthFunc: LessEqualDepth,
               }),
               this.hairUniforms,
             );
           mat = strands(true);
           mesh.onBeforeRender = (_r, _s, camera) => this.lightHair(camera);
-          if (!QUALITY.low) {
-            const soft = own(strands(false));
-            soft.name = 'traveller-hair-soft';
-            const edges = new SkinnedMeshCtor(mesh.geometry, soft);
-            edges.name = 'traveller-hair-soft';
-            edges.bind(mesh.skeleton, mesh.bindMatrix);
-            edges.frustumCulled = false;
-            edges.renderOrder = 2;
-            extra.push([mesh, edges]);
-          }
+          const pass = (m: Material, name: string, order: number) => {
+            m.name = name;
+            const p = new SkinnedMeshCtor(mesh.geometry, own(m));
+            p.name = name;
+            p.bind(mesh.skeleton, mesh.bindMatrix);
+            p.frustumCulled = false;
+            p.renderOrder = order;
+            extra.push([mesh, p]);
+          };
+          // (Pushed back a hair's breadth, so the shaded pass's own fragments always pass the depth test.)
+          pass(new MeshBasicMaterial({ map: base.map, alphaTest: 0.5, side: DoubleSide, colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }), 'traveller-hair-depth', -1);
+          if (!QUALITY.low) pass(strands(false), 'traveller-hair-soft', 2);
           break;
         }
         case 'hairbase':
@@ -276,6 +294,11 @@ export class Avatar {
         case 'suit':
           mat = new MeshStandardMaterial({ ...base, roughness: 0.9, side: FrontSide });
           break;
+        case 'clothes':
+          // (Phones: the clothes, eyes, the shell under the hair and the earbud in one, on one texture.)
+          looks(mesh.geometry);
+          mat = roughPerVertex(new MeshStandardMaterial({ ...base, side: DoubleSide, alphaTest: 0.5 }));
+          break;
         default:
           mat = new MeshStandardMaterial({ ...base, roughness: 0.75 });
       }
@@ -286,18 +309,12 @@ export class Avatar {
     });
     for (const [mesh, edges] of extra) mesh.parent!.add(edges);
     this.root.add(model);
-    // Where the eyes are, in carriage space (the root's parent).
+    // Where the eyes are, in carriage space (the root's parent): the model's note of the middle of the
+    // eyeballs, in the head bone's space.
     this.root.updateMatrixWorld(true);
-    const eyes = model.getObjectByName('traveller-eyes') as SkinnedMesh | undefined;
-    if (eyes?.isSkinnedMesh) {
-      // The middle of the eyeballs as drawn (skinned), from a sample of their vertices.
-      const sum = new Vector3();
-      const v = new Vector3();
-      const n = eyes.geometry.getAttribute('position').count;
-      let k = 0;
-      for (let i = 0; i < n; i += 7, k++) sum.add(eyes.getVertexPosition(i, v).applyMatrix4(eyes.matrixWorld));
-      this.eyeAt.copy(sum.divideScalar(k)).applyMatrix4(new Matrix4().copy(this.root.matrixWorld).invert()).applyMatrix4(this.root.matrix);
-    }
+    const head = model.getObjectByName('head');
+    const eye = model.userData.eyeInHead as [number, number, number] | undefined;
+    if (head && eye) this.eyeAt.fromArray(eye).applyMatrix4(head.matrixWorld).applyMatrix4(new Matrix4().copy(this.root.matrixWorld).invert()).applyMatrix4(this.root.matrix);
 
     const bone = (name: string) => {
       const b = model.getObjectByName(name);

@@ -27,18 +27,47 @@ const OUT = resolve(import.meta.dirname, '../../public/intro');
 
 /** Longest texture side per material (and per map: base color, normal), desktop and phone. 0 drops the map. */
 const SIZES = {
-  skin: { color: [2048, 1024] },
-  eyes: { color: [512, 256] },
+  skin: { color: [1024, 512] },
+  eyes: { color: [512, 128] },
   brows: { color: [256, 128] },
   lashes: { color: [256, 128] },
   hair: { color: [1024, 512], normal: [512, 0] },
-  suit: { color: [1024, 512], normal: [1024, 0] },
-  hoodie: { color: [1024, 512], normal: [1024, 0] },
-  shoes: { color: [512, 256] },
+  suit: { color: [1024, 256], normal: [512, 0] },
+  hoodie: { color: [512, 256], normal: [512, 0] },
+  shoes: { color: [512, 128] },
 };
 
 /** Triangles kept on phones (a share of the desktop's), per piece. */
 const PHONE_KEEP = { skin: 0.4, hair: 1, hairbase: 1, earbud: 1, hoodie: 0.3, suit: 0.4, shoes: 0.3, eyes: 0.35, brows: 1, lashes: 1 };
+
+/**
+ * On phones, pieces drawn alike are joined into one, on one texture (an atlas), so the traveller
+ * costs no more draw calls than the old figure did: the clothes, the eyes, the shell under the
+ * hair and the earbud as one (their roughness per vertex, in COLOR_0's red), the brows and lashes
+ * as another. Tiles are [left, top, size] in the atlas (solid ones a plain color).
+ */
+const PHONE_JOIN = [
+  {
+    name: 'clothes',
+    atlas: [512, 512],
+    parts: [
+      { mesh: 'suit', tile: [0, 0, 256], rough: 0.9 },
+      { mesh: 'hoodie', tile: [256, 0, 256], rough: 0.92 },
+      { mesh: 'shoes', tile: [0, 256, 128], rough: 0.75 },
+      { mesh: 'eyes', tile: [128, 256, 128], rough: 0.16 },
+      { mesh: 'hairbase', tile: [256, 256, 16], solid: '#17120f', rough: 0.85 },
+      { mesh: 'earbud', tile: [272, 256, 16], solid: '#f2f2ee', rough: 0.32 },
+    ],
+  },
+  {
+    name: 'brows',
+    atlas: [256, 128],
+    parts: [
+      { mesh: 'brows', tile: [0, 0, 128], rough: 0.7 },
+      { mesh: 'lashes', tile: [128, 0, 128], rough: 0.7 },
+    ],
+  },
+];
 
 const io = new NodeIO()
   .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, EXTTextureWebP, KHRTextureTransform])
@@ -139,12 +168,24 @@ async function pack(phone) {
   }
   // (Materials are left alone: the intro tells the pieces apart by their materials' names.)
   await doc.transform(prune(), dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE] }), weld());
+  // Where the eyes are (the middle of the eyeballs), for the finale's camera.
+  const eyes = root.listMeshes().find((m) => m.getName() === 'eyes').listPrimitives()[0].getAttribute('POSITION');
+  const eye = [0, 0, 0];
+  for (let i = 0, e = [0, 0, 0]; i < eyes.getCount(); i++) eyes.getElement(i, e).forEach((v, k) => (eye[k] += v / eyes.getCount()));
+  // Kept in the head bone's space (quantizing changes the meshes' space, not the bones').
+  const skin = root.listSkins()[0];
+  const head = skin.listJoints().findIndex((j) => j.getName() === 'head');
+  const m = skin.getInverseBindMatrices().getElement(head, []);
+  const inHead = [0, 1, 2].map((r) => m[r] * eye[0] + m[4 + r] * eye[1] + m[8 + r] * eye[2] + m[12 + r]);
+  root.listScenes()[0].setExtras({ eyeInHead: inHead.map((v) => +v.toFixed(4)) });
   if (phone) {
     for (const mesh of root.listMeshes()) {
       const keep = PHONE_KEEP[mesh.getName()] ?? 0.4;
       if (keep >= 1) continue;
       for (const prim of mesh.listPrimitives()) await simplifyPrimitive(prim, keep);
     }
+    for (const group of PHONE_JOIN) await joinPieces(doc, group);
+    await doc.transform(prune());
   }
   await doc.transform(
     reorder({ encoder: MeshoptEncoder, target: 'size' }),
@@ -159,6 +200,67 @@ async function pack(phone) {
   let tris = 0;
   for (const mesh of root.listMeshes()) for (const p of mesh.listPrimitives()) tris += (p.getIndices()?.getCount() ?? 0) / 3;
   console.log(`${file}: ${(statSync(file).size / 1024).toFixed(0)} KB, ${Math.round(tris)} triangles`);
+}
+
+/** Joins the pieces of `group` (see PHONE_JOIN) into one skinned mesh on one atlas texture. */
+async function joinPieces(doc, group) {
+  const root = doc.getRoot();
+  const nodes = group.parts.map((p) => root.listNodes().find((n) => n.getMesh()?.getName() === p.mesh));
+  const [first] = nodes;
+  for (const n of nodes) {
+    if (!n || n.getSkin() !== first.getSkin() || n.getMatrix().some((v, i) => Math.abs(v - first.getMatrix()[i]) > 1e-6)) throw new Error(`can't join ${group.name}`);
+  }
+  // The atlas.
+  const [W, H] = group.atlas;
+  const tiles = [];
+  for (const [i, p] of group.parts.entries()) {
+    const [x, y, size] = p.tile;
+    const prim = nodes[i].getMesh().listPrimitives()[0];
+    const tex = prim.getMaterial().getBaseColorTexture();
+    const img = p.solid
+      ? await sharp({ create: { width: size, height: size, channels: 4, background: p.solid } }).png().toBuffer()
+      : await sharp(Buffer.from(tex.getImage())).ensureAlpha().resize(size, size, { fit: 'fill', kernel: 'lanczos3' }).png().toBuffer();
+    tiles.push({ input: img, left: x, top: y });
+  }
+  const atlas = await sharp({ create: { width: W, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 1 } } }).composite(tiles).webp({ quality: 84, alphaQuality: 92, effort: 5 }).toBuffer();
+  const texture = doc.createTexture(`${group.name}-color`).setImage(new Uint8Array(atlas)).setMimeType('image/webp');
+  const material = doc.createMaterial(group.name).setBaseColorTexture(texture).setAlphaMode('MASK').setDoubleSided(true);
+  // The vertices, one piece after another.
+  const out = { POSITION: [], NORMAL: [], TEXCOORD_0: [], JOINTS_0: [], WEIGHTS_0: [], COLOR_0: [] };
+  const indices = [];
+  let base = 0;
+  for (const [i, p] of group.parts.entries()) {
+    const prim = nodes[i].getMesh().listPrimitives()[0];
+    const [x, y, size] = p.tile;
+    const count = prim.getAttribute('POSITION').getCount();
+    const uv = prim.getAttribute('TEXCOORD_0');
+    // (A texel in from the tile's edges, so neighbours don't bleed in.)
+    const inset = 1 / size;
+    for (let v = 0; v < count; v++) {
+      for (const k of ['POSITION', 'NORMAL', 'JOINTS_0', 'WEIGHTS_0']) out[k].push(...prim.getAttribute(k).getElement(v, []));
+      const [u, t] = uv && !p.solid ? uv.getElement(v, []) : [0.5, 0.5];
+      const cu = Math.min(Math.max(u, inset), 1 - inset);
+      const cv = Math.min(Math.max(t, inset), 1 - inset);
+      out.TEXCOORD_0.push((x + cu * size) / W, (y + cv * size) / H);
+      out.COLOR_0.push(p.rough, 0, 0, 1);
+    }
+    for (const j of prim.getIndices().getArray()) indices.push(j + base);
+    base += count;
+  }
+  const buffer = root.listBuffers()[0];
+  const accessor = (k, type, Arr) => doc.createAccessor().setType(type).setArray(new Arr(out[k])).setBuffer(buffer);
+  const prim = doc
+    .createPrimitive()
+    .setMaterial(material)
+    .setIndices(doc.createAccessor().setType('SCALAR').setArray(base < 65535 ? new Uint16Array(indices) : new Uint32Array(indices)).setBuffer(buffer))
+    .setAttribute('POSITION', accessor('POSITION', 'VEC3', Float32Array))
+    .setAttribute('NORMAL', accessor('NORMAL', 'VEC3', Float32Array))
+    .setAttribute('TEXCOORD_0', accessor('TEXCOORD_0', 'VEC2', Float32Array))
+    .setAttribute('JOINTS_0', accessor('JOINTS_0', 'VEC4', Uint16Array))
+    .setAttribute('WEIGHTS_0', accessor('WEIGHTS_0', 'VEC4', Float32Array))
+    .setAttribute('COLOR_0', accessor('COLOR_0', 'VEC4', Float32Array));
+  first.setMesh(doc.createMesh(group.name).addPrimitive(prim)).setName(group.name);
+  for (const n of nodes.slice(1)) n.dispose();
 }
 
 /** Simplifies one primitive to about `keep` of its triangles (meshoptimizer, keeping UV seams and borders). */

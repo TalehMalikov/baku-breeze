@@ -26,12 +26,12 @@ from mathutils.bvhtree import BVHTree
 # The style, in meters (relative to the head's landmarks measured in build_avatar.py).
 STYLE = {
     # Cards (and segments along each) on desktop.
-    "cards": 2400,
+    "cards": 1900,
     "segments": 10,
     # How far the hair stands off the scalp: on top, at the sides, at the back.
     "volume": {"top": 0.042, "side": 0.040, "back": 0.030},
     # Card width (a clump of strands), at the root.
-    "width": (0.009, 0.017),
+    "width": (0.010, 0.019),
     # Waves: wavelength, amplitude in the middle and at the ends.
     "wave": {"length": (0.05, 0.075), "mid": 0.005, "end": 0.012},
     # The share of the front's locks that fall forward over the forehead.

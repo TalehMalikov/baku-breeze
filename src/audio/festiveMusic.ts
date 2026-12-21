@@ -1,4 +1,5 @@
 import type { PerspectiveCamera } from 'three';
+import { mediaPlayback } from './session';
 import { renderMedley } from './synth';
 
 /**
@@ -63,9 +64,9 @@ export class FestiveMusic {
       /* private mode */
     }
     this.wantOn = stored !== '0';
-    // The first gesture anywhere unlocks the audio (a touch's end counts on iOS).
+    // The first gesture anywhere unlocks the audio (on phones only a touch's end or the click counts).
     const unlock = () => this.unlock();
-    for (const type of ['pointerdown', 'keydown', 'touchend'] as const) window.addEventListener(type, unlock, { capture: true, passive: true });
+    for (const type of ['pointerdown', 'pointerup', 'keydown', 'touchend', 'click'] as const) window.addEventListener(type, unlock, { capture: true, passive: true });
   }
 
   /** Whether the music is switched on (it may still be silent: out of earshot or out of season). */
@@ -98,6 +99,7 @@ export class FestiveMusic {
 
   private unlock(): void {
     if (!this.wantOn) return;
+    mediaPlayback();
     if (!this.ctx) {
       const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;

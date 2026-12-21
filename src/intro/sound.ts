@@ -14,6 +14,7 @@
  */
 
 import { JOINT_SECONDS } from './overlay';
+import { mediaPlayback } from '../audio/session';
 
 const KEY = 'baku-music'; // the city's sound switch (FestiveMusic) is remembered under the same key
 const RATE = 22050;
@@ -700,6 +701,7 @@ export class Soundtrack {
       /* private mode */
     }
     if (this.ctx && this.master) {
+      if (!muted) mediaPlayback();
       if (!muted && this.ctx.state !== 'running') void this.ctx.resume();
       this.master.gain.setTargetAtTime(muted ? 0 : VOLUME, this.ctx.currentTime, 0.2);
     }
@@ -713,6 +715,7 @@ export class Soundtrack {
   start(story: StoryTiming): void {
     if (this.started) return;
     this.started = true;
+    mediaPlayback();
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx({ latencyHint: 'playback' });

@@ -16,7 +16,7 @@
 //         node tools/avatar/pack.mjs <work>
 import { writeFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { NodeIO } from '@gltf-transform/core';
+import { NodeIO, PropertyType } from '@gltf-transform/core';
 import { EXTMeshoptCompression, EXTTextureWebP, KHRMeshQuantization, KHRTextureTransform } from '@gltf-transform/extensions';
 import { dedup, prune, quantize, reorder, weld } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
@@ -38,7 +38,7 @@ const SIZES = {
 };
 
 /** Triangles kept on phones (a share of the desktop's), per piece. */
-const PHONE_KEEP = { skin: 0.4, hair: 1, hairbase: 1, hoodie: 0.3, suit: 0.4, shoes: 0.3, eyes: 0.35, brows: 1, lashes: 1 };
+const PHONE_KEEP = { skin: 0.4, hair: 1, hairbase: 1, earbud: 1, hoodie: 0.3, suit: 0.4, shoes: 0.3, eyes: 0.35, brows: 1, lashes: 1 };
 
 const io = new NodeIO()
   .registerExtensions([EXTMeshoptCompression, KHRMeshQuantization, EXTTextureWebP, KHRTextureTransform])
@@ -137,7 +137,8 @@ async function pack(phone) {
     // The intro makes its own materials from these: no occlusion, emission or roughness maps needed.
     mat.setOcclusionTexture(null).setEmissiveTexture(null).setMetallicRoughnessTexture(null);
   }
-  await doc.transform(prune(), dedup(), weld());
+  // (Materials are left alone: the intro tells the pieces apart by their materials' names.)
+  await doc.transform(prune(), dedup({ propertyTypes: [PropertyType.ACCESSOR, PropertyType.MESH, PropertyType.TEXTURE] }), weld());
   if (phone) {
     for (const mesh of root.listMeshes()) {
       const keep = PHONE_KEEP[mesh.getName()] ?? 0.4;

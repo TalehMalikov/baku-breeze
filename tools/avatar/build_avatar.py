@@ -20,12 +20,14 @@ the bench as the intro needs him, then made the rest pose: the intro turns
 only the head, the chest and the spine at runtime.
 """
 
+import bmesh
 import bpy
 import math
 import os
 import sys
 
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 
@@ -190,7 +192,6 @@ def dress(obj, role):
 
 def delete_faces(obj, doomed):
     """Deletes the faces for which doomed(list of their vertex positions) is true (and vertices left loose)."""
-    import bmesh
     bm = bmesh.new()
     bm.from_mesh(obj.data)
     kill = [f for f in bm.faces if doomed([obj.matrix_world @ v.co for v in f.verts])]
@@ -277,6 +278,31 @@ def lerp(a, b, t):
     return a + (b - a) * t
 
 
+def earbud(skin, marks):
+    """
+    The owner's white earbud in the left ear (+X): a rounded bud in the bowl of the ear, found by
+    looking into the ear from the side, and its short stem down from it.
+    """
+    ear = Vector(marks["ear"])
+    bvh = BVHTree.FromObject(skin, bpy.context.evaluated_depsgraph_get())
+    hit, _, _, _ = bvh.ray_cast(Vector((ear.x + 0.05, ear.y - 0.007, ear.z - 0.013)), Vector((-1, 0, 0)), 0.1)
+    at = (hit or Vector((ear.x - 0.012, ear.y - 0.007, ear.z - 0.013))) + Vector((0.003, 0, 0))
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=8, radius=0.0082, matrix=Matrix.Translation(at) @ Matrix.Diagonal((0.72, 1.0, 0.9, 1.0)))
+    # The stem: down and a little forward, along the jaw.
+    stem = Matrix.Translation(at + Vector((0.001, -0.005, -0.016))) @ Matrix.Rotation(-0.3, 4, "X")
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=8, radius1=0.0027, radius2=0.0031, depth=0.026, matrix=stem)
+    mesh = bpy.data.meshes.new("earbud")
+    bm.to_mesh(mesh)
+    bm.free()
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    obj = bpy.data.objects.new("earbud", mesh)
+    bpy.context.collection.objects.link(obj)
+    print("earbud at", tuple(round(x, 3) for x in at), "found" if hit else "guessed")
+    return obj
+
+
 def rig_rigid(obj, rig, bone):
     """Parents a new mesh to the rig, all on one bone."""
     obj.parent = rig
@@ -350,7 +376,9 @@ def build():
     strands = hair.strand_texture("hair-strands", seed=hair.STYLE["seed"])
     plain_material(locks, "hair", strands, alpha=True)
     plain_material(shell, "hairbase")
-    for obj in (locks, shell):
+    bud = earbud(body, marks)
+    plain_material(bud, "earbud")
+    for obj in (locks, shell, bud):
         rig_rigid(obj, rig, "head")
     # Seated, by the window: aim the bones parent first, then make the pose the rest pose.
     bpy.context.view_layer.objects.active = rig

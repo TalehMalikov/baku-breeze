@@ -244,7 +244,7 @@ def card_mesh(head, paths, widths, cols, columns=4):
             side = tan.cross(radial).normalized()
             # A little twist along the card, so the clumps don't all lie flat.
             side = (side * math.cos(twist * s) + radial * math.sin(twist * s)).normalized()
-            w = w0 * lerp(1.0, 0.45, s ** 1.3) * lerp(lerp(1.0, 0.3, edge), 1.0, smooth(0.0, 0.25, s))
+            w = w0 * lerp(1.0, 0.45, s ** 1.3) * lerp(lerp(1.0, 0.5, edge), 1.0, smooth(0.0, 0.25, s))
             verts.append(p - side * (w / 2))
             verts.append(p + side * (w / 2))
             v = 1 - s

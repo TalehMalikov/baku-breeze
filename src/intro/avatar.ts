@@ -10,7 +10,7 @@ import { LAMP, ROOM, SCONCE, SEAT, WINDOW } from './layout';
  * window, seen from behind and a little to the side. A real human model made
  * with MakeHuman (MPFB in Blender, tools/avatar/): the owner's build, face and
  * thick wavy black hair, a white T-shirt under an open black zip hoodie, dark
- * jeans and white sneakers, posed seated in Blender. Here the head turns
+ * jeans, white sneakers and a white earbud, posed seated in Blender. Here the head turns
  * toward what's coming, the chest breathes and the body gives to the train's
  * sway, all through the model's own bones. Phones load a lighter copy.
  */
@@ -22,6 +22,8 @@ export const AVATAR = {
   skinTint: '#e4c8ad',
   /** Near-black hair (also the brows and lashes). */
   hair: '#17120f',
+  /** The white earbud in the left ear. */
+  earbud: '#f2f2ee',
   /** How dark the stubble makes the skin where it's thickest (a multiplier), and how rough. */
   stubble: { color: '#4f4a47', amount: 0.72, roughness: 0.84 },
   /**
@@ -29,9 +31,9 @@ export const AVATAR = {
    * the sconce, the night at the window, the table lamp.
    */
   hairLights: [
-    { at: new Vector3(SCONCE.x - 0.12, SCONCE.y + 0.05, SCONCE.z), color: '#ffb36b', k: 0.05 },
-    { at: new Vector3(ROOM.halfX + 0.8, WINDOW.y + 0.3, WINDOW.z - 0.1), color: '#7d9ad6', k: 0.007 },
-    { at: new Vector3(LAMP.x, LAMP.y + 0.08, LAMP.z), color: '#ffb064', k: 0.04 },
+    { at: new Vector3(SCONCE.x - 0.12, SCONCE.y + 0.05, SCONCE.z), color: '#ffb36b', k: 0.032 },
+    { at: new Vector3(ROOM.halfX + 0.8, WINDOW.y + 0.3, WINDOW.z - 0.1), color: '#7d9ad6', k: 0.006 },
+    { at: new Vector3(LAMP.x, LAMP.y + 0.08, LAMP.z), color: '#ffb064', k: 0.026 },
   ],
 } as const;
 
@@ -265,6 +267,9 @@ export class Avatar {
         case 'hairbase':
           mat = new MeshStandardMaterial({ color: hair, roughness: 0.85 });
           break;
+        case 'earbud':
+          mat = new MeshStandardMaterial({ color: AVATAR.earbud, roughness: 0.32 });
+          break;
         case 'hoodie':
           mat = new MeshStandardMaterial({ ...base, roughness: 0.92, side: DoubleSide });
           break;
@@ -321,7 +326,7 @@ export class Avatar {
     const u = this.hairUniforms;
     AVATAR.hairLights.forEach((l, i) => u.uHairLightPos.value[i].copy(l.at).applyMatrix4(carriage.matrixWorld).applyMatrix4(camera.matrixWorldInverse));
     const head = HEAD.copy(this.eyeAt).applyMatrix4(carriage.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
-    u.uHairNear.value = MathUtils.smoothstep(head.length(), 0.22, 0.55);
+    u.uHairNear.value = MathUtils.smoothstep(head.length(), 0.25, 0.7);
   }
 
   /** Every material the traveller draws with (for compiling before Begin). */

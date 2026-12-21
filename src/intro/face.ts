@@ -355,11 +355,14 @@ float fRough = 0.56;`,
 		vec2 ey = vec2( ax - 0.0305, q.y - 0.0018 );
 		float almond = length( ey / vec2( 0.0105, 0.0042 + 0.0009 * sign( ey.y ) ) );
 		float open = ( 1.0 - smoothstep( 0.8, 1.0, almond ) ) * front;
-		float iris = 1.0 - smoothstep( 0.0038, 0.0052, length( ey - vec2( - 0.0004, - 0.0004 ) ) );
-		vec3 eye = mix( mix( c * 0.8, vec3( 0.42, 0.38, 0.35 ), 0.4 ), vec3( 0.03, 0.018, 0.012 ), iris );
+		float iris = 1.0 - smoothstep( 0.0042, 0.0056, length( ey - vec2( - 0.0004, - 0.0003 ) ) );
+		vec3 eye = mix( mix( c * 0.72, vec3( 0.34, 0.31, 0.28 ), 0.3 ), vec3( 0.025, 0.015, 0.01 ), iris );
+		// (The upper lid shades the top of the eye.)
+		eye *= 1.0 - 0.35 * smoothstep( - 0.001, 0.003, ey.y );
 		c = mix( c, eye, open );
-		float lash = smoothstep( 0.72, 0.95, almond ) * ( 1.0 - smoothstep( 1.0, 1.3, almond ) ) * step( - 0.0005, ey.y ) * front;
-		c = mix( c, c * 0.18, lash * 0.85 );
+		float lash = smoothstep( 0.7, 0.95, almond ) * ( 1.0 - smoothstep( 1.0, 1.35, almond ) ) * step( - 0.0008, ey.y ) * front;
+		c = mix( c, c * 0.14, lash * 0.9 );
+		c *= 1.0 - 0.12 * front * fG( vec2( ey.x / 0.011, ( ey.y + 0.0065 ) / 0.0022 ) );
 		c *= 1.0 - 0.22 * front * fG( vec2( ey.x / 0.012, ( ey.y - 0.0075 ) / 0.0022 ) );
 		// Thick dark brows, straight with a slight arch, close over the nose.
 		float by = q.y - 0.0215 - 0.0032 * ( 1.0 - fSq( ( ax - 0.03 ) / 0.024 ) );
@@ -383,8 +386,8 @@ float fRough = 0.56;`,
 		float cheek = smoothstep( top + 0.006, top - 0.014, q.y ) * smoothstep( 2.0, 1.65, az );
 		// Fuller along the jaw and on the chin than up the cheeks.
 		float jawLine = smoothstep( - 0.06, - 0.085, q.y + 0.01 * smoothstep( 0.03, 0.06, ax ) );
-		float tache = smoothstep( 0.028, 0.02, ax ) * smoothstep( - 0.0385, - 0.0425, q.y ) * smoothstep( - 0.0535, - 0.0495, q.y ) * front;
-		stub = max( cheek * mix( 0.55, 1.0, jawLine ), tache * 0.9 ) * ( 1.0 - lips );
+		float tache = smoothstep( 0.031, 0.016, ax + 0.25 * max( 0.0, q.y + 0.04 ) ) * smoothstep( - 0.0365, - 0.0425, q.y ) * smoothstep( - 0.0545, - 0.0485, q.y ) * front;
+		stub = max( cheek * mix( 0.7, 1.0, jawLine ), tache * 0.85 ) * ( 1.0 - lips );
 		// The hair on the scalp, under the locks: whatever shows between them reads as hair.
 		vec3 qn = q / vec3( ${hc(HEAD.rx)}, ${hc(HEAD.ry)}, ${hc(HEAD.rz)} );
 		float jitter = ( fNoise( o * 300.0 ) - 0.5 ) * 0.06;
@@ -400,7 +403,7 @@ float fRough = 0.56;`,
 	}
 	// Stubble: fine dark grain over a blue-grey shadow.
 	float grain = fNoise( o * 2200.0 ) * fine + 0.5 * ( 1.0 - fine );
-	c = mix( c, mix( c * 0.62, hair * 1.5, 0.45 ), stub * ${f(look.stubble)} * ( 0.45 + 0.55 * grain ) );
+	c = mix( c, mix( c * 0.6, hair * 1.5, 0.5 ), stub * ${f(look.stubble)} * ( 0.4 + 0.6 * grain ) );
 	diffuseColor.rgb = c;
 }`,
       )

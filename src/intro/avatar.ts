@@ -30,7 +30,7 @@ export const AVATAR = {
   /** 0 none, 1 stubble, 2 short beard, 3 moustache. */
   beard: 1,
   /** How dark the stubble on the traveller's own face is (0 none .. 1 a full shadow). */
-  stubble: 0.62,
+  stubble: 0.78,
   /** Near-black hair (also the brows and the stubble). */
   hair: {
     color: '#14100e',

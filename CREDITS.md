@@ -65,7 +65,7 @@ The facade styles, roof and ground patterns, trees, street lamps, benches, fount
 
 ## Logo
 
-- The icon (three gold Flame Towers) is cropped from a Baku skyline logo the owner made (2026-12-20). It is the owner's own work and covered by this project's LICENSE.
+- The icon is the Baku skyline logo the owner made (2026-12-20), with its side margins trimmed. It is the owner's own work and covered by this project's LICENSE.
 
 ## Fonts
 

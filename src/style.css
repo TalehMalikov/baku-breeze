@@ -63,10 +63,10 @@ kbd {
 .status::before {
   content: '';
   display: block;
-  width: 64px;
-  height: 64px;
+  width: 112px;
+  height: 112px;
   margin: 0 auto 10px;
-  background: url('/apple-touch-icon.png') center / contain no-repeat;
+  background: url('/logo.png') center / contain no-repeat;
   border-radius: 14px;
 }
 

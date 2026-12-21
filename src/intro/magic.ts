@@ -76,8 +76,13 @@ void main() {
 		vec2 q = vPane * 3.2;
 		vec2 flow = vec2( mFbm( q + vec2( t * 0.22, - t * 0.15 ) ), mFbm( q + vec2( 4.3 - t * 0.18, 1.7 + t * 0.2 ) ) );
 		// Thin threads of light (contours of the flowing noise), like frost drawn in gold.
+		// Drawn a pixel or two wide whatever the distance (the contour's screen-space width), with a soft glow round each.
 		float c = mFbm( q * 1.1 + flow * 2.2 + vec2( 0.0, t * 0.3 ) ) * 7.0 - t * 0.25;
-		float veins = pow( 1.0 - abs( fract( c ) * 2.0 - 1.0 ), 16.0 ) * smoothstep( 0.38, 0.62, mFbm( q * 0.6 - t * 0.12 ) );
+		float off = 0.5 - abs( fract( c ) - 0.5 );
+		float px = max( fwidth( c ), 1e-4 );
+		float thread = 1.0 - smoothstep( 0.0, px * 1.4, off );
+		float halo = 1.0 - smoothstep( 0.0, px * 9.0, off );
+		float veins = ( thread + 0.22 * halo ) * smoothstep( 0.38, 0.62, mFbm( q * 0.6 - t * 0.12 ) );
 		float rim = exp( d / 0.03 );
 		float sparkle = step( 0.988, mHash( floor( vPane * 160.0 ) + floor( t * 9.0 ) ) ) * 1.2;
 		vec3 gold = vec3( 1.0, 0.72, 0.36 );

@@ -68,6 +68,8 @@ const TRAIN = { x: 505, y: 7.2, z0: 1240, heading: Math.PI } as const;
 const SPEED = { story: 6, drift: 1.6 } as const;
 /** Where the journey lands: on the Boulevard by the sea railing south of Deniz Mall, the Flame Towers and the TV Tower ahead. */
 const LANDING = { x: -25, z: 960, yaw: MathUtils.degToRad(85), pitch: MathUtils.degToRad(3) } as const;
+/** On a tall screen (narrow view) the landing turns to the Flame Towers. */
+const LANDING_TALL_YAW = MathUtils.degToRad(75);
 
 /** The flight's arc: meters it climbs over the bay, and the height it comes in from over the water. */
 const FLIGHT = { rise: 150, approach: 55 } as const;
@@ -106,7 +108,7 @@ const F = {
 /** Camera poses in carriage space, for a wide screen and a tall one (blended by aspect). */
 const POSE = {
   wide: { pos: new Vector3(-0.72, 1.33, -0.84), target: new Vector3(1.05, 1.42, 0.08), fov: 46 },
-  tall: { pos: new Vector3(-0.78, 1.74, -0.52), target: new Vector3(1.05, 1.42, 0.04), fov: 74 },
+  tall: { pos: new Vector3(-0.8, 1.45, -0.5), target: new Vector3(1.05, 1.38, 0.1), fov: 72 },
 } as const;
 
 export interface IntroWorld {
@@ -534,7 +536,7 @@ export class Journey {
     p.copy(fl.p0).multiplyScalar(iu * iu * iu);
     p.addScaledVector(fl.p1, 3 * iu * iu * u).addScaledVector(fl.p2, 3 * iu * u * u).addScaledVector(fl.p3, u * u * u);
     // Looking out ahead at first, then at the city in front of the landing, settling into the walking view.
-    const focus = this.v3.lerpVectors(fl.from, fl.to, smooth(0.08, 0.8, u));
+    const focus = this.v3.lerpVectors(fl.from, fl.to, smooth(0.06, 0.65, u));
     this.m1.lookAt(p, focus, this.up);
     this.q1.setFromRotationMatrix(this.m1);
     camera.quaternion.slerpQuaternions(this.q1, fl.q, smooth(0.8, 1, u));
@@ -564,13 +566,18 @@ export class Journey {
     return this.restPose(new Vector3(), new Vector3());
   }
 
+  private landingYaw(): number {
+    return this.world.camera.aspect < 1 ? LANDING_TALL_YAW : LANDING.yaw;
+  }
+
   /** Plans the flight from where the camera left the window to the landing on the Boulevard. */
   private planFlight(outward: Vector3): void {
     this.flightReady = true;
     const fl = this.flight;
     const ground = this.city ? Math.max(this.city.terrain.heightAt(LANDING.x, LANDING.z), 0) : 2;
     const out = outward.setY(0).normalize();
-    const fwd = new Vector3(-Math.sin(LANDING.yaw), 0, -Math.cos(LANDING.yaw));
+    const yaw = this.landingYaw();
+    const fwd = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
     fl.p0.copy(this.world.camera.position);
     fl.p3.set(LANDING.x, ground + 1.7, LANDING.z);
     const span = Math.hypot(fl.p3.x - fl.p0.x, fl.p3.z - fl.p0.z);
@@ -596,7 +603,7 @@ export class Journey {
       a.copy(b);
     }
     fl.length = len;
-    const e = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromAxisAngle(this.up, LANDING.yaw));
+    const e = new Matrix4().makeRotationFromQuaternion(new Quaternion().setFromAxisAngle(this.up, yaw));
     fl.q.setFromRotationMatrix(e).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), LANDING.pitch));
   }
 
@@ -611,7 +618,7 @@ export class Journey {
       performance.mark('intro:done');
       this.active = false;
       const ground = Math.max(this.city!.terrain.heightAt(LANDING.x, LANDING.z), 0);
-      player.restore('walk', LANDING.x, ground + 1.7, LANDING.z, LANDING.yaw, LANDING.pitch);
+      player.restore('walk', LANDING.x, ground + 1.7, LANDING.z, this.landingYaw(), LANDING.pitch);
       camera.fov = player.baseFov;
       camera.updateProjectionMatrix();
       post.composer.removePass(this.pass);

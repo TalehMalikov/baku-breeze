@@ -1,4 +1,4 @@
-import { DoubleSide, MeshStandardMaterial } from 'three';
+import { BackSide, DoubleSide, MeshStandardMaterial } from 'three';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import type { V2 } from './meshBuilder';
 
@@ -35,6 +35,9 @@ const LED_STEP = 1.6;
  */
 export function crystalHallMaterial(center: V2, groundY: number, height: number, modules: number, low: boolean): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, side: DoubleSide });
+  // Into the sun's shadow map like every one-sided building (its faces turned from the sun), so it shares
+  // their depth shader rather than compiling a two-sided one when it first comes near.
+  material.shadowSide = BackSide;
   material.name = 'crystal-hall';
   patchMaterial(material, `crystal-hall${low ? '-low' : ''}`, (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;

@@ -1,4 +1,4 @@
-import { BufferGeometry, CanvasTexture, Color, ExtrudeGeometry, Float32BufferAttribute, Group, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Shape, SRGBColorSpace, Vector3 } from 'three';
+import { BufferGeometry, CanvasTexture, Color, ConeGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Shape, SRGBColorSpace, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { QUALITY } from '../../render/quality';
 import { nearOnly } from '../landmarks/nearOnly';
@@ -60,7 +60,6 @@ const FAIR_FIR: FirSpec = {
   swagEvery: 0,
   star: 1.8,
 };
-const FAIR_FIR_LOW: FirSpec = { ...FAIR_FIR, tiers: 9, bough: 2.4, strings: 0, baubles: 0, star: 0 };
 
 const v = new Vector3();
 const w = new Vector3();
@@ -219,6 +218,13 @@ function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => number,
   const y1 = kiosk ? 1.85 : 2.0;
   const body = balloon ? RED : BOARDS[Math.floor(s.seed * BOARDS.length)];
   const trim = balloon ? GOLD : ICING;
+  if (low) {
+    // Phones: the house, its lit opening and its roof.
+    b.box(0, H / 2, 0, W, H, D, body, 0.25);
+    b.box(0, (y0 + y1) / 2, D / 2 + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.4);
+    gableRoof(b, null, 0, 0, W, D, H, kiosk ? 0.7 : 0.66, { roof: balloon ? RED : SNOW, barge: trim, gable: body, stars: false, led: null }, true);
+    return;
+  }
   b.box(0, 0.06, 0, W + 0.04, 0.12, D + 0.04, DARK, 0.2);
   b.box(0, H / 2, -R / 2, W, H, D - R, body, 0.25);
   b.box(0, y0 / 2, D / 2 - R / 2, W, y0, R, body, 0.25);
@@ -320,6 +326,12 @@ function container(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => numb
   const y1 = 2.15;
   const color = CONTAINERS[Math.floor(s.seed * CONTAINERS.length)];
   const rail = color.clone().multiplyScalar(0.62);
+  if (low) {
+    b.box(0, H / 2, 0, W, H, D, color, 0.35);
+    b.box(0, (y0 + y1) / 2, D / 2 + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.45);
+    b.box(0, H + 0.08, D / 2 + 0.45, ox * 2 + 0.2, 0.05, 1.0, color, 0.35, 0.05, 0, -0.28);
+    return;
+  }
   b.box(0, H / 2, -R / 2, W, H, D - R, color, 0.35);
   b.box(0, y0 / 2, D / 2 - R / 2, W, y0, R, color, 0.35);
   b.box(0, (y1 + H) / 2, D / 2 - R / 2, W, H - y1, R, color, 0.35);
@@ -392,7 +404,7 @@ function restaurant(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => num
   }
   b.box(bx + bw / 2 - 0.65, 1.1, D / 2 + 0.01, 0.95, 2.2, 0.02, WARM, 0.4, 0.75);
   // Windows down the sides, both floors.
-  for (const sx of [-1, 1]) {
+  for (const sx of low ? [] : [-1, 1]) {
     const x = bx + sx * (bw / 2 + 0.01);
     for (const z of [-D / 4, D / 4]) b.box(x, 1.6, z, 0.02, 1.3, 1.2, WARM, 0.5, 0.65);
     b.box(bx + sx * ((bw - 0.2) / 2 + 0.01), H1 + 0.2 + 1.35, -D / 2 + (D - 1.7) / 2, 0.02, 1.2, 1.1, WARM, 0.5, 0.65);
@@ -400,7 +412,7 @@ function restaurant(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => num
   }
   // The floor between, and the sign band on its edge.
   b.box(bx, H1 + 0.1, 0, bw + 0.3, 0.2, D + 0.3, ICING, 0.3, 0.05);
-  b.box(bx, H1 - 0.22, D / 2 + 0.03, bw * 0.55, 0.34, 0.04, SIGNS[Math.floor(rand() * SIGNS.length)], 0.3, 0.65);
+  if (!low) b.box(bx, H1 - 0.22, D / 2 + 0.03, bw * 0.55, 0.34, 0.04, SIGNS[Math.floor(rand() * SIGNS.length)], 0.3, 0.65);
   // The upper room.
   const zc = -D / 2 + D2 / 2;
   const up = H1 + 0.2;
@@ -744,6 +756,40 @@ function whiteGate(b: DecorBuilder, L: Lights | null, signs: SignQuads | null, f
   }
 }
 
+const CONE = (() => {
+  const g = new ConeGeometry(0.5, 1, 12, 1, true).toNonIndexed();
+  g.deleteAttribute('uv');
+  return g;
+})();
+const FIR_GREEN = new Color(0.018, 0.05, 0.026);
+
+/** Phones' tree, in the decor mesh: tiers of cones following the fir's outline, a gold star on top. */
+function phoneFir(b: DecorBuilder, spec: FirSpec, envelope: (y: number) => number): void {
+  b.cylinder(0, 0.6, 0, 0.3, 1.2, WOOD.clone().multiplyScalar(0.4), 0.1, 0, 6);
+  const tiers = 8;
+  for (let i = 0; i < tiers; i++) {
+    const y0 = spec.skirt * 0.6 + ((spec.height - spec.skirt) * i) / tiers;
+    const h = ((spec.height - spec.skirt) / tiers) * 1.9;
+    const r = envelope(y0) * 1.05;
+    b.add(CONE, new Matrix4().compose(v.set(0, y0 + h / 2, 0), q.identity(), w.set(r * 2, h, r * 2)), FIR_GREEN, 0.05, 0);
+  }
+  // Warm bulbs and red baubles on the cones' faces (little lit boxes: no LEDs on phones).
+  const rand = rng(31);
+  for (let k = 0; k < 110; k++) {
+    const y = 1.2 + rand() * (spec.height - 2.5);
+    const i = Math.min(tiers - 1, Math.floor(((y - spec.skirt * 0.6) / (spec.height - spec.skirt)) * tiers));
+    const y0 = spec.skirt * 0.6 + ((spec.height - spec.skirt) * i) / tiers;
+    const h = ((spec.height - spec.skirt) / tiers) * 1.9;
+    const r = envelope(y0) * 1.05 * (1 - (y - y0) / h) + 0.03;
+    const a = rand() * Math.PI * 2;
+    const bauble = k % 4 === 0;
+    const size = bauble ? 0.3 : 0.12;
+    b.box(Math.cos(a) * r, y, Math.sin(a) * r, size, size, size, bauble ? DEEP_RED : WARM, bauble ? 0.8 : 0.2, bauble ? 0.1 : 1.4, a, 0.6, 0.6);
+  }
+  b.frame = b.frame!.clone().multiply(new Matrix4().makeTranslation(0, spec.height + 0.6, 0));
+  star5(b, 0.9, GOLD, 0.85, 1);
+}
+
 /** The red house you step into at the tree's foot: a door up steps, a gold gable, white stars on its base. */
 function stepHouse(b: DecorBuilder, L: Lights | null, low: boolean): void {
   const W = 1.9;
@@ -807,17 +853,24 @@ export function createFair(terrain: Terrain): Fair | null {
   // The tree, its trimmings, and the house at its foot.
   const t = layout.tree;
   const foot = new Vector3(t.x, ground(t.x, t.z), t.z);
-  const fir = buildFir(low ? FAIR_FIR_LOW : FAIR_FIR, low ? null : leds, foot);
-  const foliage = new Mesh(fir.foliage, firMaterial());
-  foliage.name = 'fair-tree-foliage';
-  foliage.position.copy(foot);
-  foliage.castShadow = !low;
-  foliage.receiveShadow = true;
-  group.add(nearAround(foliage, 1500, 450));
   const extra: BufferGeometry[] = [];
-  if (fir.decor) extra.push(fir.decor.translate(foot.x, foot.y, foot.z));
-  if (fir.star) extra.push(fir.star.translate(foot.x, foot.y, foot.z));
-  if (!low) {
+  const fir = low ? null : buildFir(FAIR_FIR, leds, foot);
+  if (!fir) {
+    // Phones: a tree of cones in the decor mesh (one draw for the whole fair), not the fir's needled boughs.
+    const { height, radius, skirt } = FAIR_FIR;
+    b.frame = frameAt(foot.x, foot.y, foot.z, 1, 0);
+    phoneFir(b, FAIR_FIR, (y) => Math.max(0.4, radius * Math.max(0, 1 - (y - skirt) / (height - skirt)) ** 0.9));
+  } else {
+    const foliage = new Mesh(fir.foliage, firMaterial());
+    foliage.name = 'fair-tree-foliage';
+    foliage.position.copy(foot);
+    foliage.castShadow = true;
+    foliage.receiveShadow = true;
+    group.add(nearAround(foliage, 1500, 450));
+  }
+  if (fir?.decor) extra.push(fir.decor.translate(foot.x, foot.y, foot.z));
+  if (fir?.star) extra.push(fir.star.translate(foot.x, foot.y, foot.z));
+  if (fir) {
     // Red bows, gold stars and white snowflakes over the boughs.
     for (let k = 0; k < 110; k++) {
       const y = 1.4 + rand() * (FAIR_FIR.height - 3);
@@ -975,7 +1028,7 @@ export function createFair(terrain: Terrain): Fair | null {
     mesh.name = 'fair-decor';
     mesh.castShadow = !low;
     mesh.receiveShadow = true;
-    group.add(nearOnly(mesh, 700, 260));
+    group.add(nearOnly(mesh, 700, 320));
   }
   const bulbs = leds.build();
   if (bulbs) {

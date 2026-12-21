@@ -39,6 +39,8 @@ export interface LightConeSpec {
   /** The star's height. */
   star: number;
   seed: number;
+  /** Coarser tubes and rings, no footings, spokes or bauble hangers (phones). */
+  coarse?: boolean;
 }
 
 export interface LightConeParts {
@@ -87,21 +89,22 @@ function star8(height: number): BufferGeometry {
 export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at: Vector3): LightConeParts {
   const rand = rng(spec.seed);
   const { height: H, radius: R, ribs, rings, segments } = spec;
+  const coarse = spec.coarse === true;
   const top = 0.28; // the frame's radius where the ribs meet the mast
   const radiusAt = (y: number): number => top + (R - top) * Math.max(0, 1 - y / H);
   const parts: BufferGeometry[] = [];
 
   // The mast, and the ribs from the base ring to its top.
-  parts.push(decorPart(tube(new Vector3(0, 0, 0), new Vector3(0, H + 0.6, 0), 0.24, 0.1, 10), STEEL, 0.45, 0.04));
+  parts.push(decorPart(tube(new Vector3(0, 0, 0), new Vector3(0, H + 0.6, 0), 0.24, 0.1, coarse ? 6 : 10), STEEL, 0.45, 0.04));
   const ribAt: Vector3[] = [];
   for (let k = 0; k < ribs; k++) {
     const a = (k / ribs) * Math.PI * 2;
     const foot = new Vector3(Math.cos(a) * R, 0.35, Math.sin(a) * R);
     const head = new Vector3(Math.cos(a) * top, H - 0.2, Math.sin(a) * top);
     ribAt.push(foot);
-    parts.push(decorPart(tube(foot, head, 0.085, 0.05, 6), STEEL, 0.45, 0.04));
+    parts.push(decorPart(tube(foot, head, 0.085, 0.05, coarse ? 4 : 6), STEEL, 0.45, 0.04));
     // A footing plate on the lawn.
-    parts.push(decorPart(new CylinderGeometry(0.28, 0.32, 0.35, 8).translate(foot.x, 0.17, foot.z), STEEL.clone().multiplyScalar(0.55), 0.3, 0));
+    if (!coarse) parts.push(decorPart(new CylinderGeometry(0.28, 0.32, 0.35, 8).translate(foot.x, 0.17, foot.z), STEEL.clone().multiplyScalar(0.55), 0.3, 0));
     if (leds && spec.rope > 0) {
       const len = foot.distanceTo(head);
       for (let s = 0.3; s < len; s += spec.rope) {
@@ -114,8 +117,8 @@ export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at:
   // The rings, and spokes from the mast to each (seen through the skirts).
   for (const y of rings) {
     const r = radiusAt(y);
-    parts.push(decorPart(new TorusGeometry(r, y < 0.6 ? 0.1 : 0.065, 6, segments).rotateX(Math.PI / 2).translate(0, y, 0), STEEL, 0.45, 0.04));
-    if (y > 1) {
+    parts.push(decorPart(new TorusGeometry(r, y < 0.6 ? 0.1 : 0.065, coarse ? 3 : 6, coarse ? Math.max(16, segments / 2) : segments).rotateX(Math.PI / 2).translate(0, y, 0), STEEL, 0.45, 0.04));
+    if (y > 1 && !coarse) {
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * Math.PI * 2 + y;
         parts.push(decorPart(tube(new Vector3(0, y, 0), new Vector3(Math.cos(a) * r, y, Math.sin(a) * r), 0.04, 0.04, 5), STEEL, 0.45, 0.03));
@@ -146,8 +149,8 @@ export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at:
 
   // Giant red baubles inside, hung in the gaps between the skirts, and magenta diamonds on the skirts.
   if (spec.baubles > 0) {
-    const sphere = new SphereGeometry(1, 14, 10);
-    const cap = new CylinderGeometry(0.14, 0.17, 0.2, 8);
+    const sphere = coarse ? new SphereGeometry(1, 9, 6) : new SphereGeometry(1, 14, 10);
+    const cap = new CylinderGeometry(0.14, 0.17, 0.2, coarse ? 5 : 8);
     for (let k = 0; k < spec.baubles; k++) {
       const tier = 1 + (k % (rings.length - 1));
       const yGap = rings[tier - 1] + (rings[tier] - rings[tier - 1]) * (1 - spec.skirt) * 0.5 + 0.4;
@@ -158,7 +161,7 @@ export function buildLightCone(spec: LightConeSpec, leds: LedBuilder | null, at:
       const z = Math.sin(a) * d;
       parts.push(decorPart(sphere.clone().scale(rr, rr, rr).translate(x, yGap, z), RED, 1, 0.1));
       parts.push(decorPart(cap.clone().scale(rr, rr, rr).translate(x, yGap + rr * 1.02, z), GOLD, 0.9, 0.2));
-      parts.push(decorPart(tube(new Vector3(x, yGap + rr * 1.1, z), new Vector3(x, rings[tier] - 0.05, z), 0.012, 0.012, 3), STEEL, 0.3, 0));
+      if (!coarse) parts.push(decorPart(tube(new Vector3(x, yGap + rr * 1.1, z), new Vector3(x, rings[tier] - 0.05, z), 0.012, 0.012, 3), STEEL, 0.3, 0));
     }
   }
   if (leds && spec.diamonds > 0) {

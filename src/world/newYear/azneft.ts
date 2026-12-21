@@ -7,6 +7,7 @@ import type { Terrain } from '../terrain';
 import { curtainMaterial } from './curtain';
 import { LedBuilder, ledMaterial } from './leds';
 import { buildLightCone, type LightConeSpec } from './lightCone';
+import { nearAround } from './near';
 import { decorMaterial, decorPart } from './materials';
 
 /**
@@ -38,8 +39,10 @@ const TREE: LightConeSpec = {
   star: 3.4,
   seed: 1939,
 };
-/** Phones: fewer ribs and segments, fewer baubles, and no bulbs but the strings' (no rope lights, diamonds or star bulbs). */
-const TREE_LOW: LightConeSpec = { ...TREE, ribs: 12, segments: 48, baubles: 10, diamonds: 0, rope: 0 };
+/** Phones: fewer ribs and segments, coarser tubes, fewer baubles, and no bulbs but the strings' (no rope lights, diamonds or star bulbs). */
+const TREE_LOW: LightConeSpec = { ...TREE, ribs: 12, segments: 48, baubles: 10, diamonds: 0, rope: 0, coarse: true };
+/** Phones draw the tree within this many meters of it (computers always: it's seen across the bay). */
+const PHONE_NEAR = 650;
 
 const BLACK = new Color(0.04, 0.04, 0.045);
 
@@ -139,13 +142,13 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
   frame.position.copy(foot);
   frame.castShadow = !low;
   frame.receiveShadow = true;
-  group.add(frame);
+  group.add(low ? nearAround(frame, 0, PHONE_NEAR) : frame);
   // The skirts of strings: their cables by day, their bulbs after dark.
   const strings = new Mesh(tree.curtain, curtainMaterial());
   strings.name = 'azneft-tree-strings';
   strings.position.copy(foot);
   strings.renderOrder = 2;
-  group.add(strings);
+  group.add(low ? nearAround(strings, 0, PHONE_NEAR) : strings);
 
   // Floodlights in the lawn round the foot, aimed up the frame (computers only).
   const parts: BufferGeometry[] = [];

@@ -63,6 +63,21 @@ All three are modeled in code (`src/world/landmarks/maidenTower*.ts`, `shirvansh
 
 The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves, the Boulevard's stepped terraces, rocks and railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.
 
+## Baku Eye (2026-12-21)
+
+Modeled in code (`src/world/landmarks/bakuEye*.ts`); nothing downloaded is shipped. Its position is OpenStreetMap's node for it (attraction=big_wheel).
+
+Facts only (opened March 2014, built by Dutch Wheels, 60 m, 30 eight-seat cabins, 30 to 40 minutes a turn), from https://en.wikipedia.org/wiki/Baku_Ferris_Wheel and Dutch Wheels' reference page.
+
+The shapes (rim, girders and rods, hub discs, legs, cabins, canopy, tulip lamps) and the night lighting were checked against these Wikimedia Commons photos, looked at only:
+
+- https://commons.wikimedia.org/wiki/File:%C5%9Eeytan_%C3%87arx%C4%B1_1.jpg and https://commons.wikimedia.org/wiki/File:%C5%9Eeytan_%C3%87arx%C4%B1.jpg (Tofiq005, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Sabayil,_Baku,_Azerbaijan_-_panoramio_(154).jpg, (156) and (164) (Marco Monelli, CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/File:Night_Time_In_Baku_(120729477).jpeg (Albert Bergonzo, CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/Category:Baku_Ferris_Wheel: Бакинське колесо огляду (also 2019, вночі, вночі (середина), вночі (вид)) (Missslava999, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Ferris_wheel_Baku.jpg (Saidaa444, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:BBMM,_Baku_(P1090265).jpg (Matti Blume, CC BY-SA 4.0)
+
 ## Logo
 
 - The logo (loading card, home-screen icon) is the Baku skyline logo the owner made (2026-12-20), with its side margins trimmed; the browser-tab icon is its three Flame Towers, cropped so they read at 16 px. It is the owner's own work and covered by this project's LICENSE.

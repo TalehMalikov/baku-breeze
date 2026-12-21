@@ -4,6 +4,7 @@ import { createBulbul } from '../bulbul';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
 import { createAcademy } from './academy';
+import { createBakuEye, updateBakuEye } from './bakuEye';
 import { createCityWalls } from './cityWalls';
 import { siteUniforms } from './crescentSite';
 import { createCrystalHall, crystalUniforms } from './crystalHall';
@@ -80,6 +81,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createTvTower(terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),
     createMirvariCafe(terrain),
+    createBakuEye(terrain),
     ...(data.victoryPark ? [createVictoryPark(data.victoryPark, terrain)] : []),
   ]) {
     group.add(built.group);
@@ -106,4 +108,5 @@ export function updateLandmarks(seconds: number): void {
   waterUniforms.waterTime.value = seconds;
   updatePortBaku();
   updateTvTower(seconds);
+  updateBakuEye(seconds);
 }

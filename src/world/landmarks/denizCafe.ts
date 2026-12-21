@@ -89,7 +89,7 @@ export function createDenizCafes(L: MallLayout, terrain: Terrain): Group {
 }
 
 /** A bistro table: a round stone top on a slim pedestal and a cast foot. */
-function table(tops: MeshBuilder, metal: MeshBuilder, x: number, z: number, y: number): void {
+export function table(tops: MeshBuilder, metal: MeshBuilder, x: number, z: number, y: number): void {
   const top: ProfilePoint[] = [
     { r: 0.4, y: y + 0.71 },
     { r: 0.4, y: y + 0.75 },
@@ -105,7 +105,7 @@ function table(tops: MeshBuilder, metal: MeshBuilder, x: number, z: number, y: n
 }
 
 /** A café chair: seat, back and legs, facing `face` (radians in x/z). */
-function chair(metal: MeshBuilder, seat: MeshBuilder, x: number, z: number, y: number, face: number): void {
+export function chair(metal: MeshBuilder, seat: MeshBuilder, x: number, z: number, y: number, face: number): void {
   const c = Math.cos(face);
   const s = Math.sin(face);
   // Seat, its legs as two thin side frames, and the back behind it.

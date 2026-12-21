@@ -12,6 +12,7 @@ import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
 import { ACADEMY_REPLACED } from './landmarks/academy';
 import { FOUNTAIN_SQUARE_REPLACED } from './landmarks/nizamiMuseum';
 import { HIGHLAND_REPLACED } from './landmarks/highlandSite';
+import { MIRVARI_REPLACED } from './landmarks/mirvariCafe';
 import { PORT_BAKU_REPLACED } from './landmarks/portBakuSite';
 import { SCHOOL_REPLACED } from './landmarks/stNinaSchool';
 import { BULBUL_REPLACED } from './bulbul';
@@ -39,7 +40,7 @@ export function createCity(
   // The Government House district is drawn from DriveAtBaku's map instead (see driveAtBaku.ts).
   const district = dabBuildings(data);
   // Bülbül Avenue's buildings (the block over Sahil metro among them, which his map paves over) are bulbul/*.ts's.
-  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...FOUNTAIN_SQUARE_REPLACED, ...ACADEMY_REPLACED, ...SCHOOL_REPLACED, ...PORT_BAKU_REPLACED, ...BULBUL_REPLACED] : []), ...district]);
+  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...FOUNTAIN_SQUARE_REPLACED, ...ACADEMY_REPLACED, ...SCHOOL_REPLACED, ...PORT_BAKU_REPLACED, ...BULBUL_REPLACED, ...MIRVARI_REPLACED] : []), ...district]);
   const { group: buildings, footprints } = createBuildings(data, terrain, skip);
   // Their buildings stand on OSM's outlines (within a meter or two): those still block walking.
   for (const [id, , mh, , polygon] of data.buildings) if (district.has(id) && mh * s < 2) footprints.push(footprintFromPolygon(polygon, s));

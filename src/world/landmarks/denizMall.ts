@@ -9,6 +9,7 @@ import { copperMaterial, darkMaterial, latticeMaterial, mallGlass, podiumMateria
 import { GlassWalls, HALF, PETALS, PetalShape, petalShells, PODIUM_TOP, type MallLayout } from './denizPetals';
 import { MeshBuilder, ringArea, toV2, type V2, type V3 } from './meshBuilder';
 import { shopInteriorMaterial } from './denizShops';
+import { createDenizCafes } from './denizCafe';
 import { QUALITY } from '../../render/quality';
 
 /**
@@ -75,6 +76,8 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   add('deniz-podium-vents', podium.vents, dark, false);
   // Phones keep the plain mirror glass; elsewhere the shops show through it.
   add('deniz-shop-glass', podium.shops, QUALITY.low ? mallGlass('shops', { tint: 0x557a84, floor: 4.15, slab: 8.3, level: 0.2, sea, band: 0.035, mullion: 0.022 }) : shopInteriorMaterial());
+
+  if (!QUALITY.low) group.add(createDenizCafes(L, terrain));
 
   return { group, footprints: [footprintFromRing(podiumRing), ...podium.stairs.map((r) => footprintFromRing(r))] };
 }

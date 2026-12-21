@@ -4,7 +4,7 @@ import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import { nearOnly } from '../landmarks/nearOnly';
 import type { Terrain } from '../terrain';
-import { curtainBulbMaterial, curtainVeilMaterial } from './curtain';
+import { curtainMaterial } from './curtain';
 import { LedBuilder, ledMaterial } from './leds';
 import { buildLightCone, type LightConeSpec } from './lightCone';
 import { decorMaterial, decorPart } from './materials';
@@ -38,8 +38,8 @@ const TREE: LightConeSpec = {
   star: 3.4,
   seed: 1939,
 };
-/** Phones: fewer ribs and segments, half the rope lights, fewer baubles and diamonds. */
-const TREE_LOW: LightConeSpec = { ...TREE, ribs: 12, segments: 48, baubles: 10, diamonds: 3, rope: 0.7 };
+/** Phones: fewer ribs and segments, fewer baubles, and no bulbs but the strings' (no rope lights, diamonds or star bulbs). */
+const TREE_LOW: LightConeSpec = { ...TREE, ribs: 12, segments: 48, baubles: 10, diamonds: 0, rope: 0 };
 
 const BLACK = new Color(0.04, 0.04, 0.045);
 
@@ -131,7 +131,7 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
   }
   const foot = new Vector3(AZNEFT.x, top, AZNEFT.z);
   const leds = new LedBuilder();
-  const tree = buildLightCone(low ? TREE_LOW : TREE, leds, foot);
+  const tree = buildLightCone(low ? TREE_LOW : TREE, low ? null : leds, foot);
 
   // The frame, baubles and star: seen from across the bay, so always drawn.
   const frame = new Mesh(tree.frame, decorMaterial());
@@ -140,16 +140,12 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
   frame.castShadow = !low;
   frame.receiveShadow = true;
   group.add(frame);
-  // The skirts of strings: their cables by day, their bulbs (added light) over them.
-  const veil = new Mesh(tree.curtain, curtainVeilMaterial());
-  veil.name = 'azneft-tree-cables';
-  veil.position.copy(foot);
-  veil.renderOrder = 1;
-  const bulbs = new Mesh(tree.curtain, curtainBulbMaterial());
-  bulbs.name = 'azneft-tree-strings';
-  bulbs.position.copy(foot);
-  bulbs.renderOrder = 2;
-  group.add(veil, bulbs);
+  // The skirts of strings: their cables by day, their bulbs after dark.
+  const strings = new Mesh(tree.curtain, curtainMaterial());
+  strings.name = 'azneft-tree-strings';
+  strings.position.copy(foot);
+  strings.renderOrder = 2;
+  group.add(strings);
 
   // Floodlights in the lawn round the foot, aimed up the frame (computers only).
   const parts: BufferGeometry[] = [];
@@ -176,7 +172,7 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
   }
   const ledGeometry = leds.build();
   if (ledGeometry) {
-    const rope = new Mesh(ledGeometry, ledMaterial(low ? 1.6 : 1));
+    const rope = new Mesh(ledGeometry, ledMaterial());
     rope.name = 'azneft-tree-leds';
     rope.renderOrder = 3;
     group.add(rope);

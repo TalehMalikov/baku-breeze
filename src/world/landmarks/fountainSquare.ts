@@ -442,7 +442,7 @@ function raisedBed(mb: MeshBuilder, terrain: Terrain, bed: RaisedBed): void {
 }
 
 /** What stands on the square once it's laid out (the raised beds' outlines, the trees), for the New Year fair to keep clear of. */
-const LAYOUT: { beds: number[][]; trees: V2[] } = { beds: [], trees: [] };
+const LAYOUT: { beds: number[][]; boxes: number[][]; trees: V2[] } = { beds: [], boxes: [], trees: [] };
 
 /**
  * Whether (x, z) is open paving on the square, at least `margin` meters from its
@@ -459,7 +459,9 @@ export function squareClear(x: number, z: number, margin: number): boolean {
   for (const [px, pz] of PLANTERS) if (Math.hypot(x - px, z - pz) < PLANTER_R + margin) return false;
   for (const [lx, lz] of LAMP_SPOTS) if (Math.hypot(x - lx, z - lz) < 0.25 + margin) return false;
   for (const [tx, tz] of LAYOUT.trees) if (Math.hypot(x - tx, z - tz) < 0.5 + margin) return false;
-  for (const ring of [...BEDS, ...LAYOUT.beds]) {
+  for (const [i, ring] of [...BEDS, ...LAYOUT.beds].entries()) {
+    const box = LAYOUT.boxes[i];
+    if (x < box[0] - margin || x > box[2] + margin || z < box[1] - margin || z > box[3] + margin) continue;
     if (insideRing(ring, x, z)) return false;
     for (let i = 0; i < ring.length; i += 2) {
       const j = (i + 2) % ring.length;
@@ -519,6 +521,11 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
   const planted = trees(tops, beds);
   plantTrees(planted);
   LAYOUT.beds = beds.map((b) => b.ring.flat());
+  LAYOUT.boxes = [...BEDS, ...LAYOUT.beds].map((r) => {
+    const xs = r.filter((_, i) => i % 2 === 0);
+    const zs = r.filter((_, i) => i % 2 === 1);
+    return [Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)];
+  });
   LAYOUT.trees = planted.map((t) => [t.x, t.z]);
 
   const material = squareMaterial();

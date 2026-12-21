@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferGeometry, DoubleSide, Float32BufferAttribute, MeshBasicMaterial } from 'three';
+import { BufferGeometry, CustomBlending, DoubleSide, Float32BufferAttribute, MeshBasicMaterial, OneFactor, OneMinusSrcAlphaFactor } from 'three';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { ledUniforms } from './leds';
 
@@ -11,7 +11,7 @@ import { ledUniforms } from './leds';
  * couple of centimeters across (never under a pixel); far, where the strings
  * crowd under a pixel, the pattern fades into its average, so the band keeps
  * the same light from any distance and never shimmers. By day the same
- * surface draws the strings' dark cables as a thin veil over the frame.
+ * pass draws the strings' dark cables as a thin veil over the frame.
  *
  * The geometry carries `curtain` = (meters along the band's top ring,
  * meters down the string): strings run down lines of constant azimuth.
@@ -62,13 +62,27 @@ const VERTEX = (shader: { vertexShader: string }) => {
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCurtain = curtain;');
 };
 
-let bulbs: MeshBasicMaterial | null = null;
+let material: MeshBasicMaterial | null = null;
 
-/** The bulbs: added light, cool white with the odd flashing one, faint by day and bright after dark. */
-export function curtainBulbMaterial(): MeshBasicMaterial {
-  if (bulbs) return bulbs;
-  const m = new MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide, fog: false, toneMapped: false });
-  patchMaterial(m, 'ny-curtain-bulbs', (shader) => {
+/**
+ * The strings, in one pass with premultiplied alpha: their cables cover what's
+ * behind them (a thin dark veil by day), their bulbs add light on top (cool
+ * white with the odd flashing one, faint by day, bright after dark).
+ */
+export function curtainMaterial(): MeshBasicMaterial {
+  if (material) return material;
+  const m = new MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    depthWrite: false,
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    side: DoubleSide,
+    fog: false,
+    toneMapped: false,
+  });
+  patchMaterial(m, 'ny-curtain', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.uniforms.ledTime = ledUniforms.ledTime;
     VERTEX(shader);
@@ -77,17 +91,23 @@ export function curtainBulbMaterial(): MeshBasicMaterial {
       /* glsl */ `{
 	float night = clamp( cityLights / 0.7, 0.0, 1.0 );
 	vec2 m = vCurtain;
+	vec2 w = fwidth( m );
+	// The cables: lines a couple of centimeters wide (bulbs and twisted wire), averaged out far away.
+	float cx = ( fract( m.x / ${STRING_GAP.toFixed(3)} ) - 0.5 ) * ${STRING_GAP.toFixed(3)};
+	float pu = max( w.x, 1e-4 );
+	float hw = max( 0.009, pu * 0.6 );
+	float line = ( 1.0 - smoothstep( hw - pu * 0.5, hw + pu * 0.5, abs( cx ) ) ) * 0.009 / hw;
+	float cover = mix( line, 2.0 * 0.009 / ${STRING_GAP.toFixed(3)}, smoothstep( 0.4, 1.0, pu / ${STRING_GAP.toFixed(3)} ) );
+	float alpha = min( cover * 2.4, 0.9 ) * ( 1.0 - 0.7 * night );
+	// The bulbs, every other string's half a step down, as the strings hang.
 	vec2 q = vec2( m.x / ${STRING_GAP.toFixed(3)}, m.y / ${BULB_GAP.toFixed(3)} );
-	// Every other string's bulbs half a step down, as the strings hang.
 	q.y += 0.5 * mod( floor( q.x ), 2.0 );
 	vec2 cell = floor( q );
 	vec2 f = ( fract( q ) - 0.5 ) * vec2( ${STRING_GAP.toFixed(3)}, ${BULB_GAP.toFixed(3)} );
 	// Meters a pixel covers here; a bulb draws at least about a pixel across, dimmed as it grows.
-	vec2 w = fwidth( m );
 	float px = max( max( w.x, w.y ), 1e-4 );
 	float size = max( ${BULB.toFixed(3)}, px * 0.75 );
-	float d = length( f );
-	float glow = 1.0 - smoothstep( size * 0.35, size, d );
+	float glow = 1.0 - smoothstep( size * 0.35, size, length( f ) );
 	float pattern = glow * ( ${BULB.toFixed(3)} * ${BULB.toFixed(3)} ) / ( size * size );
 	float average = 0.42 * 3.14159 * ${BULB.toFixed(3)} * ${BULB.toFixed(3)} / ( ${STRING_GAP.toFixed(3)} * ${BULB_GAP.toFixed(3)} );
 	float lit = mix( pattern, average, smoothstep( 0.45, 1.0, px / ${BULB_GAP.toFixed(3)} ) );
@@ -96,39 +116,11 @@ export function curtainBulbMaterial(): MeshBasicMaterial {
 	float k = 0.85 + 0.15 * sin( ledTime * ( 0.9 + 1.7 * h ) + h * 40.0 );
 	if ( h > 0.93 ) k = 0.45 + 3.0 * exp( - fract( ledTime / ( 1.4 + 1.6 * fract( h * 7.1 ) ) + h * 13.0 ) * 24.0 );
 	vec3 c = mix( vec3( 0.8, 0.9, 1.0 ), vec3( 1.0, 0.95, 0.86 ), step( 0.6, fract( h * 3.7 ) ) );
-	outgoingLight = c * lit * k * mix( 0.012, 1.0, night ) * 10.0;
-}
-#include <opaque_fragment>`,
+	vec3 cable = vec3( 0.011, 0.013, 0.012 );
+	gl_FragColor = vec4( cable * alpha + c * lit * k * mix( 0.012, 1.0, night ) * 10.0, alpha );
+}`,
     );
   });
-  bulbs = m;
-  return m;
-}
-
-let veil: MeshBasicMaterial | null = null;
-
-/** The strings' cables by day: dark lines a centimeter or two wide (bulbs and twisted wire), averaged out far away. */
-export function curtainVeilMaterial(): MeshBasicMaterial {
-  if (veil) return veil;
-  const m = new MeshBasicMaterial({ color: 0x1c211e, transparent: true, depthWrite: false, side: DoubleSide });
-  patchMaterial(m, 'ny-curtain-veil', (shader) => {
-    shader.uniforms.cityLights = cityLightUniforms.cityLights;
-    shader.uniforms.ledTime = ledUniforms.ledTime;
-    VERTEX(shader);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${SHARED}`).replace(
-      '#include <opaque_fragment>',
-      /* glsl */ `{
-	float x = ( fract( vCurtain.x / ${STRING_GAP.toFixed(3)} ) - 0.5 ) * ${STRING_GAP.toFixed(3)};
-	float px = max( fwidth( vCurtain.x ), 1e-4 );
-	float hw = max( 0.009, px * 0.6 );
-	float line = ( 1.0 - smoothstep( hw - px * 0.5, hw + px * 0.5, abs( x ) ) ) * 0.009 / hw;
-	float average = 2.0 * 0.009 / ${STRING_GAP.toFixed(3)};
-	float cover = mix( line, average, smoothstep( 0.4, 1.0, px / ${STRING_GAP.toFixed(3)} ) );
-	diffuseColor.a *= min( cover * 2.4, 0.9 ) * ( 1.0 - 0.7 * clamp( cityLights / 0.7, 0.0, 1.0 ) );
-}
-#include <opaque_fragment>`,
-    );
-  });
-  veil = m;
+  material = m;
   return m;
 }

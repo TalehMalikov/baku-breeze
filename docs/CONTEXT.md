@@ -87,7 +87,8 @@ A night train home: `/` opens on its title card, which is also the loading scree
 
 Code:
 
-- The traveller's look is the `AVATAR` constants in `src/intro/avatar.ts`.
+- The traveller is a MakeHuman model built in Blender 5.1 with MPFB 2.0.18 (an owner-approved exception to building everything in code). `tools/avatar/build_avatar.py` shapes, dresses and seats it and exports `public/intro/traveller.glb` (with `--low`, the phone version); it also makes the hair cards (`tools/avatar/hair.py`), the stubble mask and the earbud. `tools/avatar/pack.mjs` recolours, resizes and compresses both with meshopt and WebP, and on phones joins the clothes and the brows into two atlas meshes, so the figure is 4 draw calls. The eye's position relative to the head bone is stored in the scene's extras, and the finale camera reads it. The rebuild steps are in the build script's header; no .blend files or asset packs are committed.
+- `src/intro/avatar.ts` loads the model during the title card and gives it its materials: skin with stubble, hair with strand highlights in three passes on desktop and one on phones, and clothes. It moves the neck, head, spine and shoulders for the head turns, breathing and the train's sway. Begin waits for the model and its compiled shaders. Its look is the `AVATAR` constants there.
 - One build, with the journey imported statically.
 
 ## Controls

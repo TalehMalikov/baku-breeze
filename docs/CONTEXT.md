@@ -131,6 +131,13 @@ Buildings and the shoreline block you in every mode except flying. The address b
 
 **Deniz Mall** stands on its pier on the Boulevard: eight white petal shells around blue-green glass, the copper bud with its lantern on top, and the dark base with its curved glass shopfront and grand stairs. At night the petals glow from below, fading toward their tips, and the floors light up behind the glass. "Go to" has a view of it from the sea. Its glass walls lean outward up to the petal rims, banded with transoms; white prows with dark recesses stand under each notch; the shopfronts in the base show lit interiors; and café terraces with red umbrellas line the sea-side promenade. **The Mirvari café** nearby in the Boulevard park, the 1960s "Pearl", is built after photos: eight thin shell lobes in cream mosaic with a pebble rim arch up like an opening flower over a polished floor of black café chairs on a stone terrace with granite steps. At night the shell is lit from below and the floor glows warm.
 
+**Baku Crystal Hall** (rebuilt 2026-12-21, `src/world/landmarks/crystalHall*.ts`) is a crown of 32 folded membrane diamonds round a flat-roofed box, fitted to the OSM outline as a rounded rectangle. The peaks are at the OSM height (24 m), and the corners where diamonds meet are at 8.4 m.
+
+- **By day:** white battens in chevrons, white steel frames, red cladding with glass doors under every arch, a white roof with a grid of rooftop units, "CRYSTAL HALL" letters on the plaza, a granite apron, and the modern annex. The annex replaces 6 OSM ways via `CRYSTAL_REPLACED` in city.ts.
+- **After dark:** level strings of LED points on dark panels, fading into an even glow far off, with the undersides over the entrances washed lavender. The show is a 120 s loop of ice blue, flag, prism and rising rings.
+- **Rendering:** one mesh and one material, on the `crystalTime` uniform.
+- **Phones** get the glow only, with no battens, sign or apron.
+
 **The Baku Eye** (Şeytan çarxı) is the 60 m observation wheel Dutch Wheels built in 2014 on the Boulevard's pier south of Deniz Mall. It's built after photos and turns once every half hour; the turning is done in the vertex shader, so it costs nothing on the CPU.
 
 - **The wheel:** two slim white rings with a dark LED band round their outsides, lattice girders and tension rods fanning from a hub capped by round perforated discs, two A-frames of thick white tube legs, and 30 white cabins with tinted glass hanging level between the rings.

@@ -63,6 +63,23 @@ All three are modeled in code (`src/world/landmarks/maidenTower*.ts`, `shirvansh
 
 The facade styles, roof and ground patterns, trees, street lamps, benches, fountains, rooftop clutter, sea waves, the Boulevard's stepped terraces, rocks and railing are all generated in code (`src/world/facades/`, `src/world/groundDetail.ts`, `src/world/trees.ts`, `src/world/streetFurniture.ts`, `src/world/rooftops.ts`, `src/world/sea.ts`, `src/world/embankment.ts`). Facade textures are painted at startup with Canvas 2D. No outside models, textures, or photos are used.
 
+## Baku Crystal Hall (2026-12-21)
+
+Modeled in code (`src/world/landmarks/crystalHall*.ts`); nothing downloaded is shipped. Facts: https://en.wikipedia.org/wiki/Baku_Crystal_Hall (24 m high, the membrane facade with LED points and changing scenes).
+
+The form, proportions, battens, entrances and night lighting were checked against these Wikimedia Commons photos, which were only looked at:
+
+- https://commons.wikimedia.org/wiki/File:Baku_-_Baku8423.jpg (lumoplank, CC0)
+- https://commons.wikimedia.org/wiki/File:Crystal_Hall.jpg (Joseph Arth, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Baku_Crystal_Hall_and_Square_of_State_Flag_in_Baku_(2012).jpg (Patriot Kor, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Bayraq_Meydan%C4%B1.jpg (Tapdix, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Trip_to_Azerbaijan_(2014-09-25)_07.jpg (mos.ru, CC BY 4.0)
+- https://commons.wikimedia.org/wiki/File:Baku_bolvard_and_flag_square_1.JPG (Urek Meniashvili, CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/File:%D0%91%D0%B0%D0%BA%D1%83.JPG (Consulbk, CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/File:View_of_Baku_at_night_3.jpg (Interfase, CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/File:Baku_Crystal_Hall_-_25_March_2012.JPG (Frode H. Korneliussen, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Flagshtok-nochu.jpg (Wooddee, CC BY 3.0)
+
 ## Baku Eye (2026-12-21)
 
 Modeled in code (`src/world/landmarks/bakuEye*.ts`); nothing downloaded is shipped. Its position is OpenStreetMap's node for it (attraction=big_wheel).

@@ -1,6 +1,6 @@
 # Baku Breeze
 
-![Baku Bay in Baku Breeze: Deniz Mall, the Flame Towers and the TV Tower seen from the water on a clear morning](docs/baku-bay.jpg)
+![Government House and the seafront towers on Neftçilər Avenue in Baku Breeze, on a sunny afternoon](docs/government-house.jpg)
 
 I'm a long way from home, so I'm building it: Baku, street by street, in the browser.
 

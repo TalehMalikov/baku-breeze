@@ -1,7 +1,7 @@
 import { Color, Matrix4, SRGBColorSpace } from 'three';
 import type { DecorBuilder } from './decorBuilder';
 import type { Stall } from './fairLayout';
-import { BOARDS, CONTAINERS, DARK, DEEP_RED, GOLD, GREEN, ICING, LIGHT_BLUE, NAVY, RED, SIGNS, SNOW, WARM, WOOD, gableRoof, snowflake, star5, type Lights } from './fairParts';
+import { BOARDS, CONTAINERS, DARK, DEEP_RED, GOLD, GOODS, GREEN, ICING, LIGHT_BLUE, NAVY, RED, SIGNS, SNOW, WARM, WOOD, WOOL, gableRoof, snowflake, star5, type Lights } from './fairParts';
 
 /** The fair's stalls (fair.ts), each in its own frame: its foot at the origin, its counter to +z. */
 
@@ -19,16 +19,17 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
   const trim = balloon ? GOLD : ICING;
   if (low) {
     // Phones: the house, its lit opening and its roof.
-    b.box(0, H / 2, 0, W, H, D, body, 0.25);
+    b.box(0, H / 2, 0, W, H, D, body, 2.25);
     b.box(0, (y0 + y1) / 2, D / 2 + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.4);
     gableRoof(b, null, 0, 0, W, D, H, kiosk ? 0.7 : 0.66, { roof: balloon ? RED : SNOW, barge: trim, gable: body, stars: false, led: null }, true);
     return;
   }
   b.box(0, 0.06, 0, W + 0.04, 0.12, D + 0.04, DARK, 0.2);
-  b.box(0, H / 2, -R / 2, W, H, D - R, body, 0.25);
-  b.box(0, y0 / 2, D / 2 - R / 2, W, y0, R, body, 0.25);
-  b.box(0, (y1 + H) / 2, D / 2 - R / 2, W, H - y1, R, body, 0.25);
-  for (const side of [-1, 1]) b.box(side * (ox + (W / 2 - ox) / 2), (y0 + y1) / 2, D / 2 - R / 2, W / 2 - ox, y1 - y0, R, body, 0.25);
+  // The walls, of boards (shine 2 and up: the decor shader draws planks on them).
+  b.box(0, H / 2, -R / 2, W, H, D - R, body, 2.25);
+  b.box(0, y0 / 2, D / 2 - R / 2, W, y0, R, body, 2.25);
+  b.box(0, (y1 + H) / 2, D / 2 - R / 2, W, H - y1, R, body, 2.25);
+  for (const side of [-1, 1]) b.box(side * (ox + (W / 2 - ox) / 2), (y0 + y1) / 2, D / 2 - R / 2, W / 2 - ox, y1 - y0, R, body, 2.25);
   // The lit inside.
   b.box(0, (y0 + y1) / 2, D / 2 - R + 0.01, ox * 2, y1 - y0, 0.02, WARM, 0.2, 0.32);
   b.box(0, y1 - 0.01, D / 2 - R / 2, ox * 2, 0.02, R, WARM, 0.2, 0.55);
@@ -47,35 +48,55 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
   b.box(0, y0 + 0.03, D / 2 - R / 2 + 0.07, W + 0.08, 0.06, R + 0.16, ICING, 0.35, 0.15);
   if (!low) {
     // Shelves of goods.
-    for (const sy of [y0 + 0.34, y0 + 0.66]) {
+    for (const sy of [y0 + 0.3, y0 + 0.6]) {
       b.box(0, sy, D / 2 - R + 0.13, ox * 2 - 0.08, 0.03, 0.22, WOOD, 0.2, 0.25);
-      for (let x = -ox + 0.1; x < ox - 0.15; ) {
-        // Boxes, jars and bottles (boxes all, to keep the triangles down), in the muted colors of real goods.
+      // Goods at their real size, in the colors of real goods: jars of jam and honey, tins and boxes of
+      // sweets, folded knitwear, bottles (all boxes, to keep the triangles down).
+      const z = D / 2 - R + 0.12;
+      for (let x = -ox + 0.07; x < ox - 0.08; ) {
         const pick = rand();
-        const tone = new Color().setHSL(rand(), 0.2 + rand() * 0.3, 0.2 + rand() * 0.25, SRGBColorSpace);
-        const z = D / 2 - R + 0.12;
+        const tone = GOODS[Math.floor(rand() * GOODS.length)];
         let gw: number;
-        if (pick < 0.45) {
-          gw = 0.1 + rand() * 0.14;
-          const gh = 0.08 + rand() * 0.14;
-          b.box(x + gw / 2, sy + 0.015 + gh / 2, z, gw, gh, 0.13, tone, 0.3, 0.2);
-        } else if (pick < 0.8) {
-          gw = 0.09;
-          for (const k of [0, 1]) b.box(x + 0.045 + k * 0.1, sy + 0.075, z, 0.08, 0.12, 0.08, tone, 0.6, 0.2);
-          gw = 0.19;
+        if (pick < 0.35) {
+          // A row of jars, their lids gold or red.
+          const n = 2 + Math.floor(rand() * 3);
+          for (let k = 0; k < n; k++) {
+            b.box(x + 0.03 + k * 0.065, sy + 0.05, z, 0.055, 0.07, 0.055, tone, 0.7, 0.15);
+            b.box(x + 0.03 + k * 0.065, sy + 0.092, z, 0.058, 0.014, 0.058, k % 2 ? GOLD : DEEP_RED, 0.8, 0.1);
+          }
+          gw = n * 0.065;
+        } else if (pick < 0.6) {
+          // Boxes of sweets, stacked.
+          gw = 0.08 + rand() * 0.08;
+          const n = 1 + Math.floor(rand() * 3);
+          for (let k = 0; k < n; k++) b.box(x + gw / 2, sy + 0.015 + 0.025 + k * 0.05, z, gw, 0.045, 0.11, k % 2 ? tone : GOODS[Math.floor(rand() * GOODS.length)], 0.35, 0.12);
+        } else if (pick < 0.82) {
+          // Folded knitwear, in a pile.
+          gw = 0.16;
+          const n = 2 + Math.floor(rand() * 3);
+          for (let k = 0; k < n; k++) b.box(x + gw / 2 + (rand() - 0.5) * 0.01, sy + 0.015 + 0.018 + k * 0.034, z, gw, 0.032, 0.12, WOOL[Math.floor(rand() * WOOL.length)], 0.05, 0.1);
         } else {
-          gw = 0.05;
-          for (const k of [0, 1, 2]) b.box(x + 0.025 + k * 0.06, sy + 0.11, z, 0.042, 0.19 + 0.04 * k * (k - 1), 0.042, tone, 0.75, 0.25);
-          gw = 0.17;
+          // Bottles.
+          const n = 2 + Math.floor(rand() * 3);
+          for (let k = 0; k < n; k++) {
+            b.box(x + 0.02 + k * 0.045, sy + 0.08, z, 0.036, 0.13, 0.036, tone, 0.8, 0.18);
+            b.box(x + 0.02 + k * 0.045, sy + 0.17, z, 0.014, 0.05, 0.014, tone, 0.8, 0.18);
+          }
+          gw = n * 0.045;
         }
-        x += gw + 0.03 + rand() * 0.06;
+        x += gw + 0.02 + rand() * 0.03;
       }
     }
-    // Goods on the counter, and the icing dripping off its edge.
-    for (let x = -ox + 0.2; x < ox - 0.2; x += 0.35 + rand() * 0.4) {
-      if (rand() < 0.4) continue;
-      const gw = 0.12 + rand() * 0.14;
-      b.box(x, y0 + 0.06 + gw * 0.4, D / 2 - R + 0.2, gw, gw * 0.8, gw, new Color().setHSL(rand(), 0.5, 0.6, SRGBColorSpace), 0.4, 0.25);
+    // Goods on the counter: baskets of sweets and little boxes, and the icing dripping off its edge.
+    for (let x = -ox + 0.15; x < ox - 0.15; x += 0.22 + rand() * 0.25) {
+      if (rand() < 0.35) continue;
+      const tone = GOODS[Math.floor(rand() * GOODS.length)];
+      if (rand() < 0.5) {
+        b.box(x, y0 + 0.1, D / 2 - R + 0.22, 0.2, 0.08, 0.15, WOOD, 0.15, 0.12);
+        for (let k = 0; k < 4; k++) b.box(x - 0.07 + k * 0.047, y0 + 0.15, D / 2 - R + 0.22, 0.04, 0.03, 0.1, GOODS[Math.floor(rand() * GOODS.length)], 0.4, 0.15);
+      } else {
+        b.box(x, y0 + 0.09, D / 2 - R + 0.22, 0.1, 0.06, 0.08, tone, 0.4, 0.15);
+      }
     }
     b.box(0, y0 - 0.03, D / 2 + 0.07, W + 0.08, 0.07, 0.05, trim, 0.35, 0.15);
     for (let x = -W / 2 + 0.06; x < W / 2 - 0.04; x += 0.17 + rand() * 0.06) {
@@ -86,7 +107,22 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
     const flakes = kiosk ? [0] : [-W * 0.26, W * 0.26];
     for (const fx of flakes) snowflake(b, fx, y0 * 0.45, D / 2 + 0.012, 0.22, balloon ? GOLD : ICING, 0.3);
     b.box(0, (y1 + H) / 2, D / 2 + 0.02, ox * 1.5, (H - y1) * 0.62, 0.03, SIGNS[Math.floor(rand() * SIGNS.length)], 0.3, 0.42);
-    if (!balloon && !kiosk) {
+    // Some houses have a striped awning over the opening and knitwear hung inside it, the rest a fir garland.
+    const awning = !balloon && !kiosk && s.seed > 0.55;
+    if (awning) {
+      const stripes = 8;
+      const sw = (ox * 2 + 0.2) / stripes;
+      const color = s.seed > 0.78 ? DEEP_RED : NAVY;
+      for (let i = 0; i < stripes; i++) b.box(-ox - 0.1 + sw * (i + 0.5), y1 + 0.0, D / 2 + 0.22, sw + 0.002, 0.02, 0.44, i % 2 ? ICING : color, 0.1, 0.12, 0, 0.36);
+      // Its scalloped front edge.
+      for (let i = 0; i < stripes; i++) b.box(-ox - 0.1 + sw * (i + 0.5), y1 - 0.13, D / 2 + 0.425, sw * 0.9, 0.09, 0.012, i % 2 ? ICING : color, 0.1, 0.12);
+      for (let i = 0; i < 5; i++) {
+        const hx = -ox + 0.25 + ((ox * 2 - 0.5) * i) / 4;
+        const len = 0.32 + rand() * 0.25;
+        b.box(hx, y1 - 0.06 - len / 2, D / 2 - R + 0.32, 0.13, len, 0.015, WOOL[Math.floor(rand() * WOOL.length)], 0.05, 0.1);
+      }
+    }
+    if (!balloon && !kiosk && !awning) {
       // A fir garland over the opening, dipping between its ends, with red and gold baubles and fairy lights
       // (the Nargis Fund's photos of the 2026 houses).
       const gz = D / 2 + 0.07;

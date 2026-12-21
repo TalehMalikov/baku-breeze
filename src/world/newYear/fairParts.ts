@@ -21,6 +21,10 @@ export const PENNANTS = [hex(0xf5c400), hex(0x1e3ea6)];
 export const CONTAINERS = [hex(0xf2b705), hex(0x1d4fa3), hex(0xe8641c), hex(0x2f9a55), hex(0x1f9aa6), hex(0xc8262b)];
 export const SIGNS = [hex(0xfff3dc), hex(0xdcefff), hex(0xffe0ec), hex(0xe6ffe0)];
 export const LIGHT_BLUE = hex(0x8cc0ec);
+/** Goods on the shelves: jam, honey, tins and boxes of sweets, tea, in the held-back colors of real goods. */
+export const GOODS = [hex(0x7a2a22), hex(0x9a5b1e), hex(0xb8892f), hex(0x5d3a24), hex(0x3f4a2c), hex(0x2c3a52), hex(0x8c7b62), hex(0xa33a2e), hex(0xcdb98f), hex(0x4b2a35)];
+/** Knitwear: wool socks, hats and scarves. */
+export const WOOL = [hex(0x8e2a2a), hex(0xd8d2c4), hex(0x3d4653), hex(0x6b4a33), hex(0x2f4f3e), hex(0xb0a48a)];
 
 const v = new Vector3();
 const w = new Vector3();

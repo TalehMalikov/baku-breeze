@@ -11,7 +11,7 @@ export const TABLE = { top: 0.74, x0: 0.62, z: 0.05, halfZ: 0.52 } as const;
 /** The bench facing the window. */
 export const BENCH = { seat: 0.46, x0: -0.3, x1: 0.3, z0: -0.95, z1: 0.8 } as const;
 /** Where the traveller sits (carriage space): the seat's surface under the hips. */
-export const SEAT = { x: -0.09, y: BENCH.seat - 0.005, z: -0.24 } as const;
+export const SEAT = { x: -0.09, y: BENCH.seat - 0.005, z: -0.09 } as const;
 /** The table lamp: where the light is (inside the shade). */
 export const LAMP = { x: 0.9, y: 1.07, z: 0.46 } as const;
 /** The table lamp's strength: a spot onto the table, and a faint spill round the room (a fraction of it). */

@@ -106,6 +106,15 @@ The shapes, colours and lights were checked against these Wikimedia Commons phot
 
 Where Commons had nothing, these press and fund photo pages were looked at for reference only (nothing from them is in the repository): the Nargis Fund's 2026–27 opening gallery (https://nargisfund.com/az/fairs/soyuq-ll-r-i-sti-ur-k-2026-2027-acilis/), Day.Az (https://news.day.az/azerinews/1877756.html), AZƏRTAC (https://azertag.az/en/xeber/baku_on_new_years_eve_new_years_trees_lights_and_moments_of_joy-3928907, https://azertag.az/en/xeber/baku_prepares_for_arrival_of_the_new_year___photos-2870944) and 1news.az (https://1news.az/az/news/20251215125241713-Baki-yeni-ile-bele-hazirlashir-FOTO).
 
+## Intro traveller (2026-12-21)
+
+The intro's traveller (`public/intro/traveller.glb`, and `traveller-low.glb` for phones) is a human model made in Blender with MPFB (MakeHuman for Blender), shaped, dressed and posed by `tools/avatar/build_avatar.py` and compressed by `tools/avatar/pack.mjs`. The owner's photos were looked at only: nothing of them is in the model or its textures.
+
+- **MPFB** 2.0.18: https://extensions.blender.org/add-ons/mpfb/, GPL-3.0-or-later. Only its output ships, and MakeHuman puts no restrictions on that output or on its bundled assets (https://static.makehumancommunity.org/mpfb/faq/is_it_really_free.html, https://static.makehumancommunity.org/about/license.html).
+- From MPFB's bundled data and the MakeHuman system assets (https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html), all **CC0** (released September 2020 by Data Collection AB, Joel Palmius and Jonas Hauquier): the hm08 base mesh and its shape targets, the "game engine" rig, the young caucasian male skin texture (tinted in the app), the high-poly eyes with the brown eye texture (its iris darkened), eyebrow009, eyelashes02, male_casualsuit06 (the T-shirt and jeans: the shirt's printed logos blurred out, the jeans recolored a dark wash) and shoes05 (sneakers: the green trim made grey).
+- **Hooded sweat jacket** (elvs_hooded_sweat_jacket1) by Elvaerwyn, from the shirts02 asset pack (http://www.makehumancommunity.org/node/1450, https://static.makehumancommunity.org/assets/assetpacks/shirts02.html), **CC BY**. Changed here: cut open down the front and recolored black.
+- Made here, in code: the hair (its cards and strand texture), the stubble, the earbud, and the skin and hair shading.
+
 ## Logo
 
 - The logo (loading card, home-screen icon) is the Baku skyline logo the owner made (2026-12-20), with its side margins trimmed; the browser-tab icon is its three Flame Towers, cropped so they read at 16 px. It is the owner's own work and covered by this project's LICENSE.
@@ -117,5 +126,5 @@ Where Commons had nothing, these press and fund photo pages were looked at for r
 ## Software
 
 - **three.js**: MIT License, https://github.com/mrdoob/three.js (npm dependency, not bundled as an asset). Includes the addons used here: the Preetham `Sky`, `EffectComposer`, `UnrealBloomPass`, `FXAAPass` and `OutputPass`.
-- **glTF Transform** (MIT, https://github.com/donmccurdy/glTF-Transform), **meshoptimizer** (MIT, https://github.com/zeux/meshoptimizer) and **sharp** (Apache-2.0, https://github.com/lovell/sharp): development dependencies of `npm run data:dab` only; the app decodes the district with three.js's own `GLTFLoader` and meshopt decoder.
+- **glTF Transform** (MIT, https://github.com/donmccurdy/glTF-Transform), **meshoptimizer** (MIT, https://github.com/zeux/meshoptimizer) and **sharp** (Apache-2.0, https://github.com/lovell/sharp): development dependencies of `npm run data:dab` and `tools/avatar/pack.mjs` only; the app decodes the district and the intro traveller with three.js's own `GLTFLoader` and meshopt decoder.
 - The stars are random (not a star catalog), and the sun and moon positions come from the public low-precision formulas in the Astronomical Almanac, written from scratch in `src/render/solar.ts`.

@@ -53,9 +53,9 @@ function buildWheel(b: EyeBuilder, low: boolean): void {
   for (const s of [1, -1]) {
     const z = s * EYE.rimZ;
     b.tag = paint(rChord, 0.6);
-    b.ring(0, EYE.hub, z, EYE.rPivot, rChord, low ? 5 : 10, low ? 60 : 150);
+    b.ring(0, EYE.hub, z, EYE.rPivot, rChord, low ? 4 : 10, low ? 48 : 150);
     b.tag = [EK.ledRim, 0, s > 0 ? 0 : 1, rLed];
-    b.ring(0, EYE.hub, z, EYE.rOut - rLed, rLed, low ? 3 : 6, low ? 60 : 150);
+    b.ring(0, EYE.hub, z, EYE.rOut - rLed, rLed, low ? 3 : 6, low ? 48 : 150);
   }
   // The cabins' axles across the rim, a bracket at each end.
   b.tag = paint(0.11, 0.2);
@@ -227,9 +227,10 @@ function buildCabin(b: EyeBuilder, a: number, low: boolean): void {
   b.tag = [EK.cabin, 0, 0, 0];
   b.face(plan(low ? 0.22 : 0.3, 2.44), [0, 1, 0]);
   b.face(plan(low ? 0.06 : 0.22, 0), [0, -1, 0]);
-  // Two hangers from the pivot to the roof.
+  // Two hangers from the pivot to the roof (too small to see on a phone).
+  if (low) return;
   b.tag = [EK.paint, 0, 0, 0.07];
-  for (const z of [-0.75, 0.75]) b.tube([P[0], P[1], z], [P[0], top + 0.02, z], 0.07, low ? 3 : 6);
+  for (const z of [-0.75, 0.75]) b.tube([P[0], P[1], z], [P[0], top + 0.02, z], 0.07, 6);
 }
 
 let built = false;

@@ -148,7 +148,7 @@ export function buildEyeBase(b: EyeBuilder, low: boolean): { blocks: [number, nu
   b.aabb(4.8, DECK + 2.35, 2.8, 7.9, DECK + 2.5, 6.1);
 
   // The membrane roof: a ribbon either side of the wheel, vaulted between arched ribs.
-  const nu = low ? 30 : 96;
+  const nu = low ? 24 : 96;
   const nv = low ? 3 : 8;
   for (const s of [1, -1]) {
     const at = (i: number, j: number, dy = 0): V3 => {

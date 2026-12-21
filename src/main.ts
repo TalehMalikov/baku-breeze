@@ -54,6 +54,7 @@ import { BusStops } from './world/busStops';
 import { BoatTour } from './world/boatTour';
 import { Pedestrians } from './world/pedestrians';
 import { MUSIC_SPOTS, NewYear, onSeason, setSeasonDate } from './world/newYear';
+import { fairKeepsClearOf } from './world/newYear/fairLayout';
 import { FestiveMusic } from './audio/festiveMusic';
 import { SoundButton } from './ui/soundButton';
 import { introTime, startIntro } from './intro/journey';
@@ -166,6 +167,8 @@ scene.add(city.group);
 await breathe(0.72, 1.5);
 // Nor do they stand in Highland Park's stairs or the funicular's cutting.
 if (props) props = highlandProps(props);
+// The New Year fair's stalls on Fountain Square keep off its benches, lamps and trees.
+if (props) fairKeepsClearOf(props);
 // The floodlight masts along the square (their light joins the street lamps' when it is baked).
 const masts = createAzadliqMasts(terrain);
 if (masts) scene.add(masts);

@@ -1,0 +1,280 @@
+import { BufferGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { QUALITY } from '../../render/quality';
+import { nearOnly } from '../landmarks/nearOnly';
+import { rng } from '../treeCrowns';
+import type { Terrain } from '../terrain';
+import { DecorBuilder, frameAt } from './decorBuilder';
+import { mainGate, mascot, paintSigns, phoneFir, SignQuads, stepHouse, whiteGate } from './fairFeatures';
+import { fairLayout, type FairLayout } from './fairLayout';
+import { DARK, DEEP_RED, GOLD, ICING, Lights, PENNANTS, POLE, hex, snowflake, star5 } from './fairParts';
+import { booth, chalet, container, restaurant } from './fairStalls';
+import { buildFir, type FirSpec } from './firTree';
+import { LedBuilder, ledMaterial } from './leds';
+import { decorMaterial, firMaterial } from './materials';
+import { nearAround } from './near';
+
+/**
+ * The "Soyuq Əllər, İsti Ürək" fair on Fountain Square (laid out in
+ * fairLayout.ts), built after the Nargis Fund's and the press's photos of its
+ * 2026-27 edition: blue wooden houses with white snow eaves cut in waves,
+ * white stars on their gables, iced counters and a white neon outline;
+ * colored containers with their flaps raised; three two-storey restaurants
+ * with terraces; yellow and blue pennants and festoon bulbs strung across the
+ * walks; the 18 m tree hung with warm lights, red bows, gold stars and white
+ * snowflakes, light strings fanning from its star to the poles round it, and
+ * a red house with steps at its foot to step into; the navy arch of the main
+ * gate with the fair's name along it, the white gate with its round sign,
+ * and the bear and penguin mascots. Everything solid is one mesh in the
+ * trees' decor material, every bulb one mesh of LEDs. Phones get the houses,
+ * containers, restaurants and the tree, plain and unlit.
+ */
+
+/** The fair's tree: a dense fir about 18 m to its star, as on the square every winter. */
+const FAIR_FIR: FirSpec = {
+  height: 17,
+  radius: 4.7,
+  skirt: 1.0,
+  tiers: 15,
+  bough: 1.5,
+  seed: 2627,
+  strings: 96,
+  ledSpacing: 0.18,
+  baubles: 0.5,
+  baubleSize: [0.2, 0.34],
+  swagEvery: 0,
+  star: 1.8,
+};
+
+/** A cord between two pole tops, sagging: the point a share t along it. */
+function sagAt(a: Vector3, bb: Vector3, sag: number, t: number, out: Vector3): Vector3 {
+  out.lerpVectors(a, bb, t);
+  out.y -= sag * 4 * t * (1 - t);
+  return out;
+}
+
+export interface Fair {
+  group: Group;
+  /** The tree's foot, for its music. */
+  tree: { x: number; z: number };
+}
+
+/** Builds the fair (null when Fountain Square isn't laid out). */
+export function createFair(terrain: Terrain): Fair | null {
+  const layout: FairLayout = fairLayout();
+  if (!layout.stalls.length) return null;
+  const low = QUALITY.low;
+  const rand = rng(2026);
+  const group = new Group();
+  group.name = 'new-year-fair';
+  const b = new DecorBuilder();
+  const leds = new LedBuilder();
+  const L = low ? null : new Lights(leds, rand);
+  const signs = low ? null : new SignQuads();
+  const ground = (x: number, z: number) => terrain.heightAt(x, z);
+
+  for (const s of layout.stalls) {
+    const f = frameAt(s.x, ground(s.x, s.z) - 0.02, s.z, s.fx, s.fz);
+    b.frame = f;
+    if (L) L.frame = f;
+    if (s.kind === 'container') container(b, L, s, rand, low);
+    else if (s.kind === 'restaurant') restaurant(b, L, s, rand, low);
+    else if (s.kind === 'booth') booth(b, L, s, low);
+    else chalet(b, L, s, rand, low);
+  }
+
+  // The tree, its trimmings, and the house at its foot.
+  const t = layout.tree;
+  const foot = new Vector3(t.x, ground(t.x, t.z), t.z);
+  const extra: BufferGeometry[] = [];
+  const fir = low ? null : buildFir(FAIR_FIR, leds, foot);
+  if (!fir) {
+    // Phones: a tree of cones in the decor mesh (one draw for the whole fair), not the fir's needled boughs.
+    const { height, radius, skirt } = FAIR_FIR;
+    b.frame = frameAt(foot.x, foot.y, foot.z, 1, 0);
+    phoneFir(b, FAIR_FIR, (y) => Math.max(0.4, radius * Math.max(0, 1 - (y - skirt) / (height - skirt)) ** 0.9));
+  } else {
+    const foliage = new Mesh(fir.foliage, firMaterial());
+    foliage.name = 'fair-tree-foliage';
+    foliage.position.copy(foot);
+    foliage.castShadow = true;
+    foliage.receiveShadow = true;
+    group.add(nearAround(foliage, 1500, 450));
+  }
+  if (fir?.decor) extra.push(fir.decor.translate(foot.x, foot.y, foot.z));
+  if (fir?.star) extra.push(fir.star.translate(foot.x, foot.y, foot.z));
+  if (fir) {
+    // Red bows, gold stars and white snowflakes over the boughs.
+    for (let k = 0; k < 110; k++) {
+      const y = 1.4 + rand() * (FAIR_FIR.height - 3);
+      const a = rand() * Math.PI * 2;
+      const r = fir.envelope(y) * 0.9 + 0.08;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      b.frame = frameAt(foot.x + ca * r, foot.y + y, foot.z + sa * r, ca, sa);
+      const pick = k % 3;
+      const size = 0.75 + (1 - y / FAIR_FIR.height) * 0.6;
+      if (pick === 0) {
+        for (const sd of [-1, 1]) {
+          b.sphere(sd * 0.14 * size, 0.02, 0, 0.16 * size, 0.1 * size, 0.06, DEEP_RED, 0.35, 0.06, 0, 0, sd * 0.4, true);
+          b.panel(sd * 0.06 * size, -0.2 * size, 0.02, 0.07 * size, 0.3 * size, DEEP_RED, 0.35, 0.06, 0, sd * 0.25);
+        }
+        b.sphere(0, 0.02, 0.02, 0.06 * size, 0.06 * size, 0.05, DEEP_RED, 0.35, 0.06, 0, 0, 0, true);
+      } else if (pick === 1) {
+        star5(b, 0.3 * size, GOLD, 0.85, 0.45);
+      } else {
+        snowflake(b, 0, 0, 0, 0.3 * size, ICING, 0.6);
+      }
+    }
+  }
+  b.frame = frameAt(foot.x + t.fx * 3.95, foot.y, foot.z + t.fz * 3.95, t.fx, t.fz);
+  if (L) L.frame = b.frame;
+  stepHouse(b, L, low);
+
+  // The gates and the fence by the main one.
+  layout.arches.forEach((a, i) => {
+    const f = frameAt(a.x, ground(a.x, a.z) - 0.02, a.z, a.fx, a.fz);
+    b.frame = f;
+    if (L) L.frame = f;
+    if (i === 0) mainGate(b, L, signs, f, a.width, low);
+    else whiteGate(b, L, signs, f, a.width, low);
+  });
+  b.frame = null;
+  if (!low) {
+    const FENCE = hex(0x2a4fa0);
+    for (const [ax, az, bx, bz] of layout.fences) {
+      const len = Math.hypot(bx - ax, bz - az);
+      const yaw = Math.atan2(-(bz - az), bx - ax);
+      const n = Math.round(len / 0.16);
+      for (let i = 0; i <= n; i++) {
+        const x = ax + ((bx - ax) * i) / n;
+        const z = az + ((bz - az) * i) / n;
+        const y = ground(x, z);
+        b.box(x, y + 0.5, z, 0.08, 1.0, 0.025, FENCE, 0.3, 0.05, yaw);
+        b.box(x, y + 1.02, z, 0.057, 0.057, 0.025, FENCE, 0.3, 0.05, yaw, 0, Math.PI / 4);
+      }
+      const y = ground((ax + bx) / 2, (az + bz) / 2);
+      for (const h of [0.3, 0.8]) b.box((ax + bx) / 2, y + h, (az + bz) / 2, len, 0.07, 0.03, FENCE, 0.3, 0.05, yaw);
+    }
+
+    // The mascots.
+    for (const m of layout.mascots) {
+      b.frame = frameAt(m.x, ground(m.x, m.z), m.z, m.fx, m.fz);
+      mascot(b, m.kind);
+    }
+    b.frame = null;
+
+    // Poles, and the cords between them: pennants or festoon bulbs.
+    const tops = layout.poles.map(([x, z, h]) => new Vector3(x, ground(x, z) + h, z));
+    layout.poles.forEach(([x, z, h], i) => {
+      const y = ground(x, z);
+      b.cylinder(x, y + h / 2, z, 0.055, h, POLE, 0.55, 0, 6);
+      b.cylinder(x, y + 0.1, z, 0.13, 0.2, POLE, 0.55, 0, 6);
+      b.sphere(x, tops[i].y + 0.06, z, 0.07, 0.07, 0.07, POLE, 0.6, 0, 0, 0, 0, true);
+    });
+    const p = new Vector3();
+    const p2 = new Vector3();
+    for (const [ia, ib, pennants] of layout.spans) {
+      const A = tops[ia].clone().setY(tops[ia].y - 0.1);
+      const B = tops[ib].clone().setY(tops[ib].y - 0.1);
+      const len = A.distanceTo(B);
+      const sag = 0.25 + 0.045 * len;
+      const cuts = Math.max(3, Math.round(len / 1.5));
+      for (let i = 0; i < cuts; i++) {
+        sagAt(A, B, sag, i / cuts, p);
+        sagAt(A, B, sag, (i + 1) / cuts, p2);
+        b.rod(p.x, p.y, p.z, p2.x, p2.y, p2.z, 0.007, DARK, 0.3);
+      }
+      const side = new Vector3(B.z - A.z, 0, A.x - B.x).normalize();
+      if (pennants) {
+        const n = Math.floor(len / 0.33);
+        for (let i = 0; i < n; i++) {
+          const t0 = (i + 0.1) / n;
+          const t1 = (i + 0.9) / n;
+          const a = sagAt(A, B, sag, t0, new Vector3());
+          const c = sagAt(A, B, sag, t1, new Vector3());
+          const tip = sagAt(A, B, sag, (t0 + t1) / 2, new Vector3()).add(side.clone().multiplyScalar((rand() - 0.5) * 0.12));
+          tip.y -= 0.36;
+          b.triangle(a, c, tip, PENNANTS[i % 2], 0.08, 0.04);
+        }
+      }
+      // Festoon bulbs on every cord, hanging between the pennants where there are some.
+      const n = Math.floor(len / (pennants ? 0.66 : 0.5));
+      for (let i = 1; i < n; i++) {
+        sagAt(A, B, sag, i / n, p);
+        leds.add(p.x, p.y - 0.09, p.z, 6, rand());
+      }
+    }
+
+    // The light strings fanning from the star to the poles round the tree, and the cords between those poles.
+    const crown = new Vector3(foot.x, foot.y + FAIR_FIR.height - 0.4, foot.z);
+    const ring = layout.canopy.map((i) => ({ i, a: Math.atan2(layout.poles[i][1] - t.z, layout.poles[i][0] - t.x) })).sort((u, w2) => u.a - w2.a);
+    const fans = 84;
+    for (let k = 0; k < ring.length; k++) {
+      const P = ring[k];
+      const Q = ring[(k + 1) % ring.length];
+      let gap = Q.a - P.a;
+      if (gap <= 0) gap += Math.PI * 2;
+      if (gap > 1.3 || ring.length < 3) continue;
+      const A = tops[P.i];
+      const B = tops[Q.i];
+      const len = A.distanceTo(B);
+      const sag = 0.3 + 0.03 * len;
+      const nb = Math.floor(len / 0.28);
+      for (let i = 0; i <= nb; i++) {
+        sagAt(A, B, sag, i / nb, p);
+        leds.add(p.x, p.y - 0.05, p.z, 0, rand());
+      }
+      // The radial strings landing on this cord: where each direction from the tree crosses it.
+      const first = Math.ceil((P.a / (Math.PI * 2)) * fans);
+      for (let j = first; ; j++) {
+        let ang = (j / fans) * Math.PI * 2;
+        let d = ang - P.a;
+        if (d < 0) d += Math.PI * 2;
+        if (d >= gap) break;
+        ang = P.a + d;
+        const dx = Math.cos(ang);
+        const dz = Math.sin(ang);
+        // Ray from the tree against the segment A-B (in plan).
+        const ex = B.x - A.x;
+        const ez = B.z - A.z;
+        const den = dx * ez - dz * ex;
+        if (Math.abs(den) < 1e-6) continue;
+        const u = ((A.x - t.x) * dz - (A.z - t.z) * dx) / den;
+        if (u < 0 || u > 1) continue;
+        const E = sagAt(A, B, sag, u, new Vector3());
+        const sl = crown.distanceTo(E);
+        const ssag = 0.5 + 0.02 * sl;
+        const n = Math.floor(sl / 0.22);
+        for (let i = 3; i <= n; i++) {
+          sagAt(crown, E, ssag, i / n, p);
+          leds.add(p.x, p.y, p.z, rand() < 0.1 ? 1 : 0, rand());
+        }
+      }
+    }
+  }
+
+  const decor = b.build();
+  const merged = decor ? mergeGeometries(extra.length ? [decor, ...extra] : [decor]) : null;
+  if (merged) {
+    const mesh = new Mesh(merged, decorMaterial());
+    mesh.name = 'fair-decor';
+    mesh.castShadow = !low;
+    mesh.receiveShadow = true;
+    group.add(nearOnly(mesh, 700, 320));
+  }
+  const bulbs = leds.build();
+  if (bulbs) {
+    const mesh = new Mesh(bulbs, ledMaterial());
+    mesh.name = 'fair-leds';
+    mesh.renderOrder = 2;
+    group.add(nearOnly(mesh, 1500, 0));
+  }
+  const signGeo = signs?.build();
+  if (signGeo) {
+    const mesh = new Mesh(signGeo, new MeshBasicMaterial({ map: paintSigns(), alphaTest: 0.45, toneMapped: true }));
+    mesh.name = 'fair-signs';
+    group.add(nearOnly(mesh, 400, 0));
+  }
+  return { group, tree: { x: t.x, z: t.z } };
+}

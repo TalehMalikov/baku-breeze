@@ -74,9 +74,9 @@ npm run dev
 
 The processed map and terrain data are committed, so this is all you need. To rebuild them, run `npm run data:fetch`: it downloads OpenStreetMap data (the city, the Old City walls and landmarks, and mapped trees, benches and fountains) and elevation tiles into `data/raw/` (only what's missing; add `-- --force` to refresh), then processes them. `npm run data:process` reprocesses what's already downloaded.
 
-## The intro (preview at /intro/)
+## The intro (the front page)
 
-A night train home, at `/intro/`; the city at `/` doesn't load or change because of it. A dark title card ("Baku Breeze", "A night train home") has a Begin button, and Skip is always there.
+A night train home: `/` opens on its title card, which is also the loading screen. Begin plays the journey, and Skip goes into the city. A link to a view shows only the gold logo and a thin gold line, then fades into the view. `/intro/` forwards to `/`. A dark title card ("Baku Breeze", "A night train home") has a Begin button, and Skip is always there.
 
 - **The compartment:** after Begin, you sit behind a traveller in an original wood-panelled night compartment. It has a brass rack with an old suitcase and a kalaghayi scarf, green curtains, a sconce and a table lamp, and an armudu glass of tea with sugar and a pomegranate.
 - **The view:** the real city is outside the window, about 500 m offshore at 17:50, blue hour. A sea mist hides it while it builds, then clears.
@@ -88,7 +88,7 @@ A night train home, at `/intro/`; the city at `/` doesn't load or change because
 Code:
 
 - The traveller's look is the `AVATAR` constants in `src/intro/avatar.ts`.
-- The intro has its own build (`vite.intro.config.ts`, writing `dist/intro/`), because building both pages together split the city's bundle. `npm run build` runs both. In the city's own build `__INTRO__` is false, so none of the intro's code is in `/`.
+- One build, with the journey imported statically.
 
 ## Controls
 

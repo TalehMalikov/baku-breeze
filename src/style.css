@@ -45,7 +45,7 @@ kbd {
   white-space: nowrap;
 }
 
-/* Loading message in the middle of the screen. */
+/* A message in the middle of the screen (the city's data couldn't load). */
 .status {
   position: fixed;
   top: 50%;
@@ -68,31 +68,6 @@ kbd {
   margin: 0 auto 10px;
   background: url('/logo.png') center / contain no-repeat;
   border-radius: 14px;
-}
-
-/* Loading: just the logo, breathing softly, with no box and no words. */
-.status-loading {
-  padding: 0;
-  background: none;
-  font-size: 0;
-  color: transparent;
-}
-
-.status-loading::before {
-  width: 168px;
-  height: 168px;
-  margin: 0;
-  border-radius: 22px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
-  animation: logo-breathe 2.8s ease-in-out infinite;
-}
-
-@keyframes logo-breathe {
-  50% { opacity: 0.82; transform: scale(0.985); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .status-loading::before { animation: none; }
 }
 
 /* A short message at the bottom: the mode or speed just changed, or a first hint. */

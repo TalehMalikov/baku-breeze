@@ -210,7 +210,7 @@ const smooth = (e0: number, e1: number, x: number) => {
 };
 
 /** The head surface in a unit direction (z back), grown outward by `grow`: a skull with a narrower jaw and a flatter face. */
-function headPoint(d: Vector3, grow = 0): Vector3 {
+export function headPoint(d: Vector3, grow = 0): Vector3 {
   const lower = smooth(-0.05, -0.95, d.y);
   let x = d.x * HEAD.rx * (1 - 0.26 * lower);
   const y = d.y * HEAD.ry;

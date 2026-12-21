@@ -29,6 +29,8 @@ export interface FirSpec {
   /** Drop-light strings round the tree and meters between their bulbs (0 strings: none). */
   strings: number;
   ledSpacing: number;
+  /** How far out of the tips the strings hang, as a share of the usual (coarse trees, whose boughs read smaller than they are: less). */
+  ledOut?: number;
   /** Baubles: share of the outer tips carrying one, and their radius range in meters. */
   baubles: number;
   baubleSize: [number, number];
@@ -367,7 +369,7 @@ export function buildFir(spec: FirSpec, leds: LedBuilder | null, at: Vector3): F
     const star = starGeometry(spec.star);
     star.translate(0, height - 0.05, 0);
     // With the spire it stands on.
-    starGeo = mergeGeometries([decorPart(star, GOLD, 0.95, 1), decorPart(new CylinderGeometry(0.03, 0.09, 0.6, 8).translate(0, height - 0.2, 0), GOLD, 0.9, 0)]);
+    starGeo = mergeGeometries([decorPart(star, GOLD, 0.8, 1), decorPart(new CylinderGeometry(0.03, 0.09, 0.6, 8).translate(0, height - 0.2, 0), GOLD, 0.9, 0)]);
     // A ring of bulbs round the star's points, lit with the tree.
     if (leds) {
       const outline: [number, number][] = [];
@@ -395,7 +397,7 @@ export function buildFir(spec: FirSpec, leds: LedBuilder | null, at: Vector3): F
     for (let t = tiers - 1; t >= 0; t--) {
       // Just clear of the drooping tips, so the bulbs sit on the tree's face rather than in it.
       const len = bough * (1 - (0.45 * t) / (tiers - 1));
-      pts.push([tips[t][0] + len * 0.24 + 0.08, tips[t][1] - len * 0.18]);
+      pts.push([tips[t][0] + (len * 0.24 + 0.08) * (spec.ledOut ?? 1), tips[t][1] - len * 0.18]);
     }
     for (let k = 0; k < spec.strings; k++) {
       const az = ((k + 0.5) / spec.strings) * Math.PI * 2;

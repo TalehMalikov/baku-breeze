@@ -56,10 +56,11 @@ const TREE: FirSpec = {
   swagEvery: 3,
   star: 2.3,
 };
-/** Phones: fewer, bigger boughs, a third of the bulbs and no decorations. */
-const TREE_LOW: FirSpec = { ...TREE, tiers: 9, bough: 2.3, strings: 28, ledSpacing: 0.45, baubles: 0, swagEvery: 0, star: 0 };
+/** Phones: fewer, bigger boughs, a sixth of the bulbs (each brighter), the star and no other decorations. */
+const TREE_LOW: FirSpec = { ...TREE, radius: 5, tiers: 9, bough: 2.3, strings: 28, ledSpacing: 0.45, ledOut: 0.3, baubles: 0, swagEvery: 0 };
+const LOW_GAIN = 1;
 /** Desktops, from afar: the phone's coarser boughs, half the strings at twice the spacing, each bulb brighter. */
-const TREE_FAR: FirSpec = { ...TREE_LOW, strings: 36, ledSpacing: 0.4 };
+const TREE_FAR: FirSpec = { ...TREE_LOW, strings: 36, ledSpacing: 0.4, star: 0 };
 const FAR_LOD = 260;
 const FAR_GAIN = 3.6;
 
@@ -208,7 +209,6 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
   const add = (o: Object3D) => group.add(o);
 
   const parts: BufferGeometry[] = [];
-  if (tree.decor) parts.push(tree.decor.translate(foot.x, foot.y, foot.z));
   if (!low) {
     // The granite drum and the red cloth gathered round the tree's foot, with a gold hem.
     parts.push(decorPart(new CylinderGeometry(DRUM, DRUM + 0.08, 2.2, 48).translate(foot.x, top - 1.1, foot.z), GRANITE, 0.25, 0));
@@ -304,7 +304,7 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
 
   // Into the scene: the tree always (it's a landmark across the bay at night), its trimmings near only.
   const ledGeometry = leds.build();
-  const bulbs = ledGeometry ? new Mesh(ledGeometry, ledMaterial()) : null;
+  const bulbs = ledGeometry ? new Mesh(ledGeometry, ledMaterial(low ? LOW_GAIN : 1)) : null;
   if (bulbs) {
     bulbs.name = 'azneft-tree-leds';
     bulbs.renderOrder = 2;
@@ -348,13 +348,21 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
     star.name = 'azneft-tree-star';
     star.position.copy(foot);
     star.castShadow = !low;
-    add(star);
+    add(low ? nearAround(star, 0, 650) : star);
+  }
+  if (tree.decor) {
+    // The baubles and beads, in the tree's own shadow (they cast none of their own).
+    const ornaments = new Mesh(tree.decor, decorMaterial());
+    ornaments.name = 'azneft-tree-ornaments';
+    ornaments.position.copy(foot);
+    ornaments.receiveShadow = true;
+    add(nearAround(ornaments, 380, 0));
   }
   if (parts.length) {
     const merged = mergeGeometries(parts);
     if (merged) {
       const decor = new Mesh(merged, decorMaterial());
-      decor.name = 'azneft-tree-decor';
+      decor.name = 'azneft-tree-base';
       decor.castShadow = true;
       decor.receiveShadow = true;
       add(nearOnly(decor, 380, 0));

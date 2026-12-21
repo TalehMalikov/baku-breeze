@@ -140,17 +140,18 @@ function frontStrip(x0: (y: number) => number, x1: (y: number) => number, y0: nu
 
 export function outfitGeometry(look: OutfitLook): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  // The T-shirt's crew neck, standing just above the hoodie's neckline, dipping at the front.
+  // The T-shirt's crew neck, standing just above the hoodie's neckline, dipping at the front, wrapped round
+  // the traveller's neck (face.ts) and turning in against it at the top, so no gap shows between them.
   parts.push(
     finish(
       band(
         [
-          [1.5, 0.066, 0.064, 0.066, 0.012],
-          [1.522, 0.06, 0.056, 0.06, 0.013],
-          [1.538, 0.0565, 0.0525, 0.0565, 0.013],
-          [1.546, 0.0545, 0.0505, 0.0545, 0.013],
-          [1.5475, 0.051, 0.047, 0.051, 0.013],
-          [1.543, 0.0495, 0.0455, 0.0495, 0.013],
+          [1.5, 0.068, 0.064, 0.068, 0.012],
+          [1.522, 0.0635, 0.057, 0.064, 0.013],
+          [1.538, 0.0625, 0.054, 0.0635, 0.013],
+          [1.546, 0.0625, 0.053, 0.0638, 0.013],
+          [1.5475, 0.0595, 0.05, 0.061, 0.013],
+          [1.543, 0.0578, 0.0485, 0.0594, 0.013],
         ],
         24,
         (front) => 0.028 * front * front,

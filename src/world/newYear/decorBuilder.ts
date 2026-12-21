@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Float32BufferAttribute, Matrix3, Matrix4, Quaternion, SphereGeometry, Vector3 } from 'three';
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Float32BufferAttribute, Matrix3, Matrix4, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
 
 /**
  * Builds one mesh for the decor material (materials.ts) out of many small
@@ -13,6 +13,10 @@ const CYL6 = new CylinderGeometry(0.5, 0.5, 1, 6).toNonIndexed();
 const CYL10 = new CylinderGeometry(0.5, 0.5, 1, 10).toNonIndexed();
 const SPHERE = new SphereGeometry(0.5, 10, 7).toNonIndexed();
 const SPHERE_LOW = new SphereGeometry(0.5, 7, 5).toNonIndexed();
+/** One-sided unit square facing +z (decals on walls), and open tubes for rods and cords. */
+const PLANE = new PlaneGeometry(1, 1).toNonIndexed();
+const TUBE4 = new CylinderGeometry(0.5, 0.5, 1, 4, 1, true).toNonIndexed();
+const TUBE6 = new CylinderGeometry(0.5, 0.5, 1, 6, 1, true).toNonIndexed();
 
 const m = new Matrix4();
 const q = new Quaternion();
@@ -62,6 +66,11 @@ export class DecorBuilder {
     this.place(BOX, x, y, z, sx, sy, sz, pitch, yaw, roll, color, shine, lit);
   }
 
+  /** A flat one-sided rectangle sx by sy centered at (x, y, z), facing +z turned by yaw (about y), rolled about its face. */
+  panel(x: number, y: number, z: number, sx: number, sy: number, color: Color, shine = 0.3, lit = 0, yaw = 0, roll = 0): void {
+    this.place(PLANE, x, y, z, sx, sy, 1, 0, yaw, roll, color, shine, lit);
+  }
+
   /** An upright cylinder centered at (x, y, z), radius r, height h (6 or 10 sides), tilted by pitch / roll. */
   cylinder(x: number, y: number, z: number, r: number, h: number, color: Color, shine = 0.3, lit = 0, sides: 6 | 10 = 6, pitch = 0, roll = 0, yaw = 0): void {
     this.place(sides === 6 ? CYL6 : CYL10, x, y, z, r * 2, h, r * 2, pitch, yaw, roll, color, shine, lit);
@@ -72,13 +81,13 @@ export class DecorBuilder {
     this.place(low ? SPHERE_LOW : SPHERE, x, y, z, rx * 2, ry * 2, rz * 2, pitch, yaw, roll, color, shine, lit);
   }
 
-  /** A rod (6-sided) from a to b. */
+  /** A rod (an open tube: 4-sided when thin, else 6) from a to b. */
   rod(ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, color: Color, shine = 0.3, lit = 0): void {
     const d = v.set(bx - ax, by - ay, bz - az);
     const len = d.length();
     if (len < 1e-4) return;
     q.setFromUnitVectors(new Vector3(0, 1, 0), d.divideScalar(len));
-    this.add(CYL6, new Matrix4().compose(new Vector3((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), q, s.set(r * 2, len, r * 2)), color, shine, lit);
+    this.add(r < 0.03 ? TUBE4 : TUBE6, new Matrix4().compose(new Vector3((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), q, s.set(r * 2, len, r * 2)), color, shine, lit);
   }
 
   /** A double-sided flat triangle (a pennant): the three corners. */

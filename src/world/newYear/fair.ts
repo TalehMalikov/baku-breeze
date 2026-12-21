@@ -116,10 +116,10 @@ export function createFair(terrain: Terrain): Fair | null {
       const size = 0.75 + (1 - y / FAIR_FIR.height) * 0.6;
       if (pick === 0) {
         for (const sd of [-1, 1]) {
-          b.sphere(sd * 0.14 * size, 0.02, 0, 0.16 * size, 0.1 * size, 0.06, DEEP_RED, 0.35, 0.06, 0, 0, sd * 0.4);
-          b.box(sd * 0.06 * size, -0.2 * size, 0, 0.07 * size, 0.3 * size, 0.02, DEEP_RED, 0.35, 0.06, 0, 0, sd * 0.25);
+          b.sphere(sd * 0.14 * size, 0.02, 0, 0.16 * size, 0.1 * size, 0.06, DEEP_RED, 0.35, 0.06, 0, 0, sd * 0.4, true);
+          b.panel(sd * 0.06 * size, -0.2 * size, 0.02, 0.07 * size, 0.3 * size, DEEP_RED, 0.35, 0.06, 0, sd * 0.25);
         }
-        b.sphere(0, 0.02, 0.02, 0.06 * size, 0.06 * size, 0.05, DEEP_RED, 0.35, 0.06);
+        b.sphere(0, 0.02, 0.02, 0.06 * size, 0.06 * size, 0.05, DEEP_RED, 0.35, 0.06, 0, 0, 0, true);
       } else if (pick === 1) {
         star5(b, 0.3 * size, GOLD, 0.85, 0.45);
       } else {

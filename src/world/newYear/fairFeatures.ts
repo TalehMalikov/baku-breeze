@@ -165,7 +165,7 @@ export function mainGate(b: DecorBuilder, L: Lights | null, signs: SignQuads | n
         b.box(s * R, 1.99, zz * 0.78, 0.24, 0.05, 0.24, DARK, 0.6);
       }
       snowflake(b, s * R, 1.5, 0.46, 0.3, ICING, 0.4);
-      snowflake(b, s * R, 1.5, -0.46, 0.3, ICING, 0.4);
+      snowflake(b, s * R, 1.5, -0.46, 0.3, ICING, 0.4, -1);
     }
   }
   const segs = low ? 12 : 28;
@@ -242,7 +242,7 @@ export function whiteGate(b: DecorBuilder, L: Lights | null, signs: SignQuads | 
     }
   }
   // Snowflakes in the top corners, the round sign on top.
-  for (const zz of [-0.31, 0.31]) for (const s of [-1, 1]) snowflake(b, s * (hw - 0.55), 4.35, zz, 0.3, LIGHT_BLUE, 0.4);
+  for (const zz of [-0.31, 0.31]) for (const s of [-1, 1]) snowflake(b, s * (hw - 0.55), 4.35, zz, 0.3, LIGHT_BLUE, 0.4, zz > 0 ? 1 : -1);
   b.frame = f.clone().multiply(new Matrix4().makeTranslation(0, 6.0, 0));
   b.cylinder(0, 0, 0, 0.95, 0.16, LIGHT_BLUE, 0.3, 0.3, 10, Math.PI / 2);
   b.cylinder(0, 0, 0, 0.86, 0.2, ICING, 0.3, 0.2, 10, Math.PI / 2);

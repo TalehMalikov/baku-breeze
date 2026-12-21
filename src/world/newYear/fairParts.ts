@@ -92,17 +92,17 @@ export function star5(b: DecorBuilder, r: number, color: Color, shine: number, l
   }
 }
 
-/** A snowflake: three crossed bars with a tick pair near each end, in the frame's xy plane at depth z. */
-export function snowflake(b: DecorBuilder, cx: number, cy: number, z: number, r: number, color: Color, lit: number, ticks = true): void {
+/** A snowflake: three crossed bars with a tick pair near each end, flat in the frame's xy plane at depth z, facing +z (or -z). */
+export function snowflake(b: DecorBuilder, cx: number, cy: number, z: number, r: number, color: Color, lit: number, face: 1 | -1 = 1): void {
   const t = Math.max(0.02, r * 0.09);
+  const yaw = face > 0 ? 0 : Math.PI;
   for (let k = 0; k < 3; k++) {
     const a = (k * Math.PI) / 3;
-    b.box(cx, cy, z, r * 2, t, t * 0.6, color, 0.3, lit, 0, 0, a);
-    if (!ticks) continue;
+    b.panel(cx, cy, z, r * 2, t, color, 0.3, lit, yaw, a);
     for (const end of [-1, 1]) {
       const ex = cx + Math.cos(a) * r * 0.62 * end;
       const ey = cy + Math.sin(a) * r * 0.62 * end;
-      for (const side of [-1, 1]) b.box(ex, ey, z, r * 0.5, t * 0.8, t * 0.6, color, 0.3, lit, 0, 0, a + side * 0.9);
+      for (const side of [-1, 1]) b.panel(ex, ey, z + face * 0.002, r * 0.5, t * 0.8, color, 0.3, lit, yaw, (face > 0 ? a : -a) + side * 0.9);
     }
   }
 }

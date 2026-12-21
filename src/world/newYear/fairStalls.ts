@@ -36,8 +36,8 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
     // The boards' seams along the sides and the back, and white corner boards.
     const seam = body.clone().multiplyScalar(0.7);
     for (let y = 0.34; y < H - 0.1; y += 0.3) {
-      for (const sx of [-1, 1]) b.box(sx * (W / 2 + 0.006), y, -R / 2, 0.012, 0.025, D - R - 0.04, seam, 0.2);
-      b.box(0, y, -D / 2 - 0.006, W - 0.04, 0.025, 0.012, seam, 0.2);
+      for (const sx of [-1, 1]) b.panel(sx * (W / 2 + 0.004), y, -R / 2, D - R - 0.04, 0.025, seam, 0.2, 0, (sx * Math.PI) / 2);
+      b.panel(0, y, -D / 2 - 0.004, W - 0.04, 0.025, seam, 0.2, 0, Math.PI);
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(sx * (W / 2 - 0.03), H / 2, sz * (D / 2 - 0.03), 0.08, H, 0.08, trim, 0.3, 0.05);
   }
@@ -63,7 +63,7 @@ export function chalet(b: DecorBuilder, L: Lights | null, s: Stall, rand: () => 
     b.box(0, y0 - 0.03, D / 2 + 0.07, W + 0.08, 0.07, 0.05, trim, 0.35, 0.15);
     for (let x = -W / 2 + 0.06; x < W / 2 - 0.04; x += 0.17 + rand() * 0.06) {
       const len = 0.06 + rand() * (balloon ? 0.08 : 0.2);
-      b.box(x, y0 - 0.06 - len / 2, D / 2 + 0.07, 0.1, len, 0.04, trim, 0.35, 0.15);
+      b.panel(x, y0 - 0.065 - len / 2, D / 2 + 0.096, 0.1, len + 0.01, trim, 0.35, 0.15);
     }
     // Snowflakes on the counter's front, a sign over the opening.
     const flakes = kiosk ? [0] : [-W * 0.26, W * 0.26];
@@ -149,9 +149,10 @@ export function container(b: DecorBuilder, L: Lights | null, s: Stall, rand: () 
     b.box(0, y, -D / 2 + 0.06, W + 0.02, 0.14, 0.14, rail, 0.4);
     b.box(0, y, D / 2 - 0.06, W + 0.02, 0.14, 0.14, rail, 0.4);
   }
-  for (let x = -W / 2 + 0.3; x < W / 2 - 0.2; x += 0.28) b.box(x, H / 2, -D / 2 - 0.015, 0.11, H - 0.3, 0.03, color, 0.35);
+  const rib = color.clone().multiplyScalar(0.8);
+  for (let x = -W / 2 + 0.3; x < W / 2 - 0.2; x += 0.28) b.panel(x, H / 2, -D / 2 - 0.004, 0.11, H - 0.3, rib, 0.35, 0, Math.PI);
   for (const sx of [-1, 1]) {
-    for (let z = -D / 2 + 0.3; z < D / 2 - 0.2; z += 0.28) b.box(sx * (W / 2 + 0.015), H / 2, z, 0.03, H - 0.3, 0.11, color, 0.35);
+    for (let z = -D / 2 + 0.3; z < D / 2 - 0.2; z += 0.28) b.panel(sx * (W / 2 + 0.004), H / 2, z, 0.11, H - 0.3, rib, 0.35, 0, (sx * Math.PI) / 2);
     // The door bars on the ends.
     for (const z of [-0.35, 0.35]) b.box(sx * (W / 2 + 0.04), H / 2, z, 0.03, H - 0.4, 0.04, DARK, 0.6);
   }

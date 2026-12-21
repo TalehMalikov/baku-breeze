@@ -9,6 +9,8 @@ import type { JunctionLayout } from './junctions';
 import { crescentBenches } from './landmarks/crescentPlaza';
 import { sahilBenches, sahilFurnished } from './landmarks/sahilFurniture';
 import { buildNetwork, sampleLane, type Lane } from './network';
+import { fairLayout, inFair } from './newYear/fairLayout';
+import { NEW_YEAR_ON } from './newYear/season';
 import { POSE } from './peopleBody';
 import { tarqovuBenches } from './tarqovu/furniture';
 import { tarqovu, tarqovuFurnished } from './tarqovu/layout';
@@ -243,8 +245,12 @@ class Obstacles {
     this.roundGrid.add(id, x - r, z - r, x + r, z + r);
   }
 
-  /** Inside a building that comes down to the ground (or a landmark's walls, steps and podiums)? */
+  /** The New Year fair's stalls on Fountain Square (kept out of all year: the walks are laid once). */
+  private readonly fair = NEW_YEAR_ON ? fairLayout().footprints : null;
+
+  /** Inside a building that comes down to the ground (or a landmark's walls, steps and podiums, or the fair's stalls)? */
   building(x: number, z: number): boolean {
+    if (this.fair && inFair(x, z, this.fair)) return true;
     if (this.solid) return this.solid.buildingAt(x, z);
     for (const id of this.ringGrid.query(x, z, x, z, this.ids)) {
       const b = this.rings[id];

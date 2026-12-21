@@ -8,6 +8,7 @@ import type { Terrain } from '../terrain';
 import { buildFir, type FirSpec } from './firTree';
 import { LedBuilder, ledMaterial } from './leds';
 import { decorMaterial, firMaterial } from './materials';
+import { fenceRing, giftBox, place, WRAPS } from './gifts';
 import { nearAround } from './near';
 
 /**
@@ -43,6 +44,7 @@ const FOUNTAIN_FIR: FirSpec = {
 };
 const FOUNTAIN_FIR_LOW: FirSpec = { ...FOUNTAIN_FIR, tiers: 7, bough: 1.9, strings: 0, baubles: 0, swagEvery: 0, star: 0 };
 
+const FENCE = 3.9; // the low fence round the square's tree
 const PLANTER_AT = 9; // meters past each lamp to its planter (tarqovu/furniture.ts)
 
 /** A string of bulbs wound round one of Tarqovu's thujas (their shape: thuja() in boulevardProps.ts, scaled 0.75 on a 0.5 m planter). */
@@ -80,6 +82,19 @@ export function createStreetDecorations(terrain: Terrain): Group | null {
   group.add(nearAround(foliage, 1500, 450));
   const parts: BufferGeometry[] = [];
   if (fir.decor) parts.push(fir.decor.translate(foot.x, foot.y, foot.z));
+  if (!low) {
+    // Gift boxes under the lowest boughs, and a low fence with a rope light round them.
+    for (let k = 0; k < 8; k++) {
+      const a = ((k + rand() * 0.5) / 8) * Math.PI * 2;
+      const r = 2.3 + rand() * 0.7;
+      const x = foot.x + Math.cos(a) * r;
+      const z = foot.z + Math.sin(a) * r;
+      const sz = 0.38 + rand() * 0.3;
+      const [wrap, ribbon] = WRAPS[Math.floor(rand() * WRAPS.length)];
+      parts.push(...place(giftBox(sz * (0.9 + rand() * 0.4), sz * (0.75 + rand() * 0.4), sz * (0.9 + rand() * 0.4), wrap, ribbon), x, terrain.heightAt(x, z) - 0.01, z, rand() * Math.PI));
+    }
+    parts.push(...fenceRing(terrain, foot.x, foot.z, FENCE, 22, 0.72, [leds], rand));
+  }
   if (parts.length) {
     const merged = mergeGeometries(parts);
     if (merged) {

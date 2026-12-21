@@ -1,188 +1,360 @@
-import { Color, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type Material } from 'three';
-import { LIMB, packStyle, personGeometry, POSE, REGION, WEAR, type StyleField } from '../world/peopleBody';
-import { peopleMaterial } from '../world/peopleShading';
+import { Bone, Color, DoubleSide, FrontSide, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SkinnedMesh as SkinnedMeshCtor, SRGBColorSpace, Vector3, type BufferGeometry, type Camera, type Material, type Object3D, type SkinnedMesh, type Texture } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
-import { faceGeometry, faceMaterial, type FaceLight } from './face';
-import { hairGeometry, hairMaterial, type HairLight, type HairLook } from './hair';
-import { BENCH, LAMP, ROOM, SCONCE, SEAT, WINDOW } from './layout';
-import { outfitGeometry, outfitMaterial } from './outfit';
+import { LAMP, ROOM, SCONCE, SEAT, WINDOW } from './layout';
 
 /*
  * The traveller: the owner, sitting on the bench and looking out of the
- * window, seen from behind and a little to the side. The body is the city's
- * own people (the same body and fabrics as everyone in Baku), so it looks at
- * home in the city it is going to; on it, built for the owner alone: their
- * own head, face and neck (face.ts), a full head of thick, wavy black hair
- * (hair.ts), the white T-shirt
- * under an open black zip hoodie, the hood lying on the back, and a white
- * earbud in the ear we see (outfit.ts). Restyle it with AVATAR below.
+ * window, seen from behind and a little to the side. A real human model made
+ * with MakeHuman (MPFB in Blender, tools/avatar/): the owner's build, face and
+ * thick wavy black hair, a white T-shirt under an open black zip hoodie, dark
+ * jeans and white sneakers, posed seated in Blender. Here the head turns
+ * toward what's coming, the chest breathes and the body gives to the train's
+ * sway, all through the model's own bones. Phones load a lighter copy.
  */
 
-/** How the traveller looks. Colors are sRGB hex. */
+/** The model (public/intro/), and how its pieces are dressed here. Colors are sRGB hex. */
 export const AVATAR = {
-  female: false,
-  /** Height in meters (the people are modeled about 1.75 m tall). */
-  height: 1.78,
-  /** Build: the body's width (1 average; the owner is slim). */
-  girth: 0.93,
-  /** Light olive. */
-  skin: '#c49e7e',
-  /** 0 none, 1 stubble, 2 short beard, 3 moustache. */
-  beard: 1,
-  /** How dark the stubble on the traveller's own face is (0 none .. 1 a full shadow). */
-  stubble: 0.78,
-  /** Near-black hair (also the brows and the stubble). */
-  hair: {
-    color: '#14100e',
-    locks: 380,
-    sides: 6,
-    step: 0.009,
-    volume: { top: 0.036, side: 0.028 },
-    ends: { fringe: 1.688, ear: 1.648, jaw: 1.59, nape: 1.565 },
-    part: -0.012,
-    wave: 0.0045,
-    waveLength: 0.05,
-    curl: 0.011,
-    seed: 20261220,
-  } satisfies HairLook,
-  /** How strongly the skin's warm rim answers each light (the profile against the dark compartment). */
-  skinRim: { sconce: 0.5, window: 0.12, lamp: 0.8 },
-  /** How strongly the hair's strand highlights and outline rims answer each light. */
-  hairLight: { sconce: { spec: 0.04, rim: 0.38 }, window: { spec: 0.012, rim: 0.1 }, lamp: { spec: 0.03, rim: 0.7 } },
-  /** The top: a black knit zip hoodie, open, with the hood down on the back. */
-  top: { fabric: 'knit' as 'wool' | 'down' | 'leather' | 'knit', color: '#19191c', hood: true },
-  /** Under it, a white crew-neck T-shirt; the hoodie's zip; the earbud. */
-  outfit: { tee: '#ecebe6', zip: '#c8cace', earbud: '#f4f4f1' },
-  /** Trousers: 'trousers', 'jeans', 'skinny' jeans or 'leggings'. */
-  legs: { kind: 'jeans' as 'trousers' | 'jeans' | 'skinny' | 'leggings', color: '#24262c' },
-  shoes: { kind: 'sneakers' as 'leather' | 'sneakers' | 'boots' | 'suede', color: '#e2e0da' },
+  file: QUALITY.low ? 'intro/traveller-low.glb' : 'intro/traveller.glb',
+  /** Multiplies MakeHuman's light skin toward the owner's light olive. */
+  skinTint: '#e4c8ad',
+  /** Near-black hair (also the brows and lashes). */
+  hair: '#17120f',
+  /** How dark the stubble makes the skin where it's thickest (a multiplier), and how rough. */
+  stubble: { color: '#4f4a47', amount: 0.72, roughness: 0.84 },
+  /**
+   * What the hair's strand highlights answer to (carriage space), and how strongly:
+   * the sconce, the night at the window, the table lamp.
+   */
+  hairLights: [
+    { at: new Vector3(SCONCE.x - 0.12, SCONCE.y + 0.05, SCONCE.z), color: '#ffb36b', k: 0.05 },
+    { at: new Vector3(ROOM.halfX + 0.8, WINDOW.y + 0.3, WINDOW.z - 0.1), color: '#7d9ad6', k: 0.007 },
+    { at: new Vector3(LAMP.x, LAMP.y + 0.08, LAMP.z), color: '#ffb064', k: 0.04 },
+  ],
 } as const;
 
-const FABRIC = { wool: 0, down: 1, leather: 2, knit: 3 } as const;
-const LEGS = { trousers: 0, jeans: 1, skinny: 2, leggings: 3 } as const;
-const SHOES = { leather: 0, sneakers: 1, boots: 2, suede: 3 } as const;
+/** Where the eyes are (carriage space) until the model has loaded. */
+const EYE_GUESS = new Vector3(SEAT.x + 0.02, SEAT.y + 0.84, SEAT.z);
 
-const hex = (c: string) => new Color(c).getHex();
+let loader: GLTFLoader | null = null;
+/** Starts the model's download (the title card calls it early, so it loads with the city's code). */
+export function preloadAvatar(): Promise<unknown> {
+  loader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  preloading ??= loader.loadAsync(new URL(AVATAR.file, document.baseURI).href);
+  return preloading;
+}
+let preloading: Promise<unknown> | null = null;
 
-/** The people's body without its head, ears, nose and neck: the traveller has their own (face.ts). */
-function bodyWithoutHead(): BufferGeometry {
-  const g = personGeometry('close');
-  const part = g.getAttribute('aPart');
-  const own = (v: number) => Math.round(part.getX(v)) === REGION.skin && (Math.round(part.getY(v)) === LIMB.head || Math.round(part.getY(v)) === LIMB.neck);
-  const src = g.index!.array;
-  const keep: number[] = [];
-  for (let t = 0; t < src.length; t += 3) if (!own(src[t]) && !own(src[t + 1]) && !own(src[t + 2])) keep.push(src[t], src[t + 1], src[t + 2]);
-  g.setIndex(keep);
-  return g;
+const UP = new Vector3(0, 1, 0);
+const HEAD = new Vector3();
+
+/** The model's per-vertex looks (the stubble on the skin, the strands' direction in the hair), under their own name. */
+function looks(geometry: BufferGeometry): void {
+  const c = geometry.getAttribute('color');
+  if (!c) return;
+  geometry.setAttribute('look', c);
+  geometry.deleteAttribute('color');
+}
+
+/** Skin: the owner's stubble (dark and matte along the jaw, the chin and over the lip), fine at close range. */
+function skinMaterial(m: MeshStandardMaterial): MeshStandardMaterial {
+  const s = AVATAR.stubble;
+  const c = new Color(s.color);
+  patchMaterial(m, 'traveller-skin', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 look;\nvarying float vStubble;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStubble = look.r;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying float vStubble;
+float sHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+float stubble = vStubble;
+{
+	// The hairs as fine dark dots, which blur into an even shadow further off (no shimmer).
+	vec2 cell = vMapUv * 1600.0;
+	float fine = 1.0 - smoothstep( 0.4, 1.0, length( fwidth( cell ) ) );
+	float dots = mix( 0.75, 0.45 + 0.6 * sHash( floor( cell ) ), fine );
+	diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( ${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)} ), clamp( stubble * ${s.amount.toFixed(3)} * dots / 0.75, 0.0, 1.0 ) );
+}`,
+      )
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, ${s.roughness.toFixed(3)}, stubble );`);
+  });
+  return m;
+}
+
+/**
+ * Hair: strand highlights along the locks for each of the compartment's lights (Kajiya-Kay: a sharp
+ * one and a broader warm one shifted down the strand), shaded as one mass (the normals point out from
+ * the head, whichever side of a lock we see), darker near the roots. The plain highlights of the cards'
+ * surfaces would read as plastic: mostly gone.
+ */
+function hairMaterial(m: MeshStandardMaterial, uniforms: Record<string, { value: unknown }>): MeshStandardMaterial {
+  const n = AVATAR.hairLights.length;
+  patchMaterial(m, 'traveller-hair', (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 look;\nvarying vec3 vHairT;\nvarying float vHairS;')
+      .replace(
+        '#include <skinnormal_vertex>',
+        `#include <skinnormal_vertex>
+{
+	// The strand's direction (stored as 0.5 + 0.5 * the unit vector), posed with the head and into view space.
+	vec3 hairT = look.xyz * 2.0 - 1.0;
+	#ifdef USE_SKINNING
+		hairT = ( skinMatrix * vec4( hairT, 0.0 ) ).xyz;
+	#endif
+	vHairT = mat3( modelViewMatrix ) * hairT;
+	vHairS = look.w;
+}`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vHairT;
+varying float vHairS;
+uniform vec3 uHairLightPos[ ${n} ];
+uniform vec3 uHairLightColor[ ${n} ];
+uniform float uHairNear;
+float hHash( float x ) { return fract( sin( x * 12.9898 ) * 43758.5453 ); }
+float hStrand( vec3 T, vec3 H, float e ) { float th = dot( T, H ); return pow( sqrt( max( 1.0 - th * th, 0.0 ) ), e ); }`,
+      )
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( 0.0, 0.3, vHairS ) );')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize( vNormal );')
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+{
+	vec3 V = normalize( vViewPosition );
+	vec3 N = normal;
+	vec3 T = vHairT / max( length( vHairT ), 1e-5 );
+	// Each strand's highlight a little up or down the lock from its neighbours'.
+	float jitter = hHash( floor( vMapUv.x * 128.0 ) ) - 0.5;
+	vec3 T1 = normalize( T + N * ( 0.1 + 0.24 * jitter ) + 1e-6 );
+	vec3 T2 = normalize( T + N * ( - 0.12 + 0.24 * jitter ) + 1e-6 );
+	vec3 sum = vec3( 0.0 );
+	for ( int i = 0; i < ${n}; i ++ ) {
+		vec3 L = normalize( uHairLightPos[ i ] + vViewPosition );
+		vec3 H = normalize( L + V );
+		float lit = smoothstep( - 0.15, 0.5, dot( N, L ) );
+		sum += uHairLightColor[ i ] * lit * ( vec3( hStrand( T1, H, 110.0 ) ) + 0.3 * hStrand( T2, H, 22.0 ) * vec3( 0.7, 0.45, 0.3 ) );
+	}
+	float body = smoothstep( 0.0, 0.35, vHairS );
+	reflectedLight.directSpecular = reflectedLight.directSpecular * 0.12 + sum * body * uHairNear;
+	reflectedLight.indirectSpecular *= 0.35;
+}`,
+      );
+  });
+  return m;
+}
+
+/** A bone turned about a fixed axis (given in the model's space) from its rest pose. */
+class Joint {
+  private readonly rest: Quaternion;
+  private readonly axis = new Vector3();
+  private readonly q = new Quaternion();
+  constructor(readonly bone: Bone, model: Object3D, modelAxis: Vector3) {
+    this.rest = bone.quaternion.clone();
+    // The parent's orientation in the model (rest pose), to bring the axis into the parent's space.
+    const parent = new Quaternion();
+    for (let o = bone.parent; o && o !== model; o = o.parent) parent.premultiply(o.quaternion);
+    this.axis.copy(modelAxis).applyQuaternion(parent.invert()).normalize();
+  }
+  /** Sets the bone to its rest pose turned by `angle` (radians). */
+  set(angle: number): void {
+    this.bone.quaternion.copy(this.q.setFromAxisAngle(this.axis, angle)).multiply(this.rest);
+  }
 }
 
 export class Avatar {
   /** Everything of the traveller (moves with the compartment). */
   readonly root = new Group();
-  private readonly meshes: InstancedMesh[] = [];
-  private readonly anim: InstancedBufferAttribute;
-  private readonly seed: number;
-  private readonly base = new Matrix4();
-  private readonly m = new Matrix4();
-  private readonly q = new Quaternion();
-  private readonly s = new Vector3();
-  private readonly p = new Vector3();
+  /** Resolves when the model is loaded and dressed (Begin waits for it). */
+  readonly ready: Promise<void>;
+  private readonly materials: Material[] = [];
+  private readonly textures: Texture[] = [];
+  private readonly eyeAt = EYE_GUESS.clone();
+  private readonly hairUniforms = {
+    uHairLightPos: { value: AVATAR.hairLights.map(() => new Vector3()) },
+    uHairLightColor: { value: AVATAR.hairLights.map((l) => new Color(l.color).multiplyScalar(l.k)) },
+    uHairNear: { value: 1 },
+  };
+  private joints: { neck: Joint; head: Joint; chest: Joint; chestTwist: Joint; spine: Joint; clavicleL: Joint; clavicleR: Joint } | null = null;
 
   constructor() {
-    const a = AVATAR;
-    // Short hair painted on the scalp too: under the locks, any gap between them reads as hair.
-    let wear = 1 << WEAR.hair;
-    if (a.top.hood) wear |= 1 << WEAR.hoodDown;
-    if (a.shoes.kind === 'boots') wear |= 1 << WEAR.boots;
-    const style: Partial<Record<StyleField, number>> = {
-      female: a.female ? 1 : 0,
-      beard: a.beard,
-      hem: 0,
-      fabric: FABRIC[a.top.fabric],
-      legs: LEGS[a.legs.kind],
-      shoes: SHOES[a.shoes.kind],
-    };
-    // Per person (peopleShading.ts): top, bottom, hair, accent; shoes, skin, bag, legwear; wear, style, girth, child.
-    const colA = [hex(a.top.color), hex(a.legs.color), hex(a.hair.color), hex(a.top.color)];
-    const colB = [hex(a.shoes.color), hex(a.skin), hex('#2f3843'), hex('#141416')];
-    const body = [wear, packStyle(style), a.girth, 0];
-    const shared = {
-      iColA: new InstancedBufferAttribute(new Float32Array(colA), 4),
-      iColB: new InstancedBufferAttribute(new Float32Array(colB), 4),
-      iBody: new InstancedBufferAttribute(new Float32Array(body), 4),
-      iAnim: (this.anim = new InstancedBufferAttribute(new Float32Array([0, POSE.sit, BENCH.seat, 0]), 4)),
-    };
-    // The shader's per-person seed (peopleShading.ts), so the head can be turned on purpose.
-    const fract = (v: number) => v - Math.floor(v);
-    this.seed = fract(colA[0] * 0.000731 + colB[1] * 0.000419 + body[0] * 0.00137);
-
-    // A little lighter on phones (the hair and the head together no heavier than the people's head and the hair were).
-    const look: typeof a.hair = QUALITY.low ? { ...a.hair, locks: Math.round(a.hair.locks * 0.6), sides: 5, step: 0.011 } : a.hair;
-    // What the hair's highlights and rims answer to: the sconce, the night at the window, the table lamp.
-    const lights: HairLight[] = [
-      { at: new Vector3(SCONCE.x - 0.12, SCONCE.y + 0.05, SCONCE.z), color: new Color('#ffb36b'), ...a.hairLight.sconce },
-      { at: new Vector3(ROOM.halfX + 0.8, WINDOW.y + 0.3, WINDOW.z - 0.1), color: new Color('#7d9ad6'), ...a.hairLight.window },
-      { at: new Vector3(LAMP.x, LAMP.y + 0.08, LAMP.z), color: new Color('#ffb064'), ...a.hairLight.lamp },
-    ];
-    const add = (name: string, geometry: BufferGeometry, material: (mesh: InstancedMesh) => Material) => {
-      for (const [k, attr] of Object.entries(shared)) geometry.setAttribute(k, attr);
-      const mesh = new InstancedMesh(geometry, undefined, 1);
-      mesh.material = material(mesh);
-      mesh.name = name;
-      mesh.frustumCulled = false;
-      // One pose for all: the body's.
-      if (this.meshes.length) mesh.instanceMatrix = this.meshes[0].instanceMatrix;
-      this.meshes.push(mesh);
-      this.root.add(mesh);
-    };
-    add('intro-avatar', bodyWithoutHead(), () => peopleMaterial());
-    add('intro-avatar-outfit', outfitGeometry(a.outfit), () => outfitMaterial());
-    const skinLights: FaceLight[] = [
-      { at: lights[0].at, color: lights[0].color, rim: a.skinRim.sconce },
-      { at: lights[1].at, color: lights[1].color, rim: a.skinRim.window },
-      { at: lights[2].at, color: lights[2].color, rim: a.skinRim.lamp },
-    ];
-    add('intro-avatar-face', faceGeometry(QUALITY.low), (mesh) => faceMaterial({ skin: a.skin, hair: a.hair.color, stubble: a.stubble }, skinLights, mesh));
-    // The head's middle (seated: the pose is the shader's), for the hair to know when the camera comes close.
-    const head = this.eye(new Vector3()).add(new Vector3(-0.06, 0.02, 0));
-    add('intro-avatar-hair', hairGeometry(look), (mesh) => hairMaterial(look, lights, mesh, head));
     this.root.name = 'intro-traveller';
+    // The model faces +Z: turn it to the window (+X), on the bench.
+    this.root.position.set(SEAT.x, SEAT.y, SEAT.z);
+    this.root.rotation.y = Math.PI / 2;
+    this.ready = preloadAvatar().then((gltf) => this.dress(gltf as { scene: Group }));
+  }
 
-    // Facing the window (+X); the people are modeled facing -Z.
-    const k = a.height / 1.75;
-    this.base.compose(new Vector3(SEAT.x, SEAT.y, SEAT.z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -Math.PI / 2), new Vector3(k, k, k));
-    this.update(0, 0);
+  private dress(gltf: { scene: Group }): void {
+    const model = gltf.scene;
+    const tint = new Color(AVATAR.skinTint);
+    const hair = new Color(AVATAR.hair);
+    const own = (m: Material) => {
+      this.materials.push(m);
+      return m;
+    };
+    const extra: [SkinnedMesh, SkinnedMesh][] = [];
+    model.traverse((o) => {
+      const mesh = o as SkinnedMesh;
+      if (!mesh.isMesh) return;
+      mesh.frustumCulled = false;
+      const src = mesh.material as MeshStandardMaterial;
+      if (src.map) this.textures.push(src.map);
+      if (src.normalMap) this.textures.push(src.normalMap);
+      const role = src.name;
+      const base = { map: src.map, normalMap: src.normalMap } as const;
+      if (base.map) base.map.colorSpace = SRGBColorSpace;
+      let mat: MeshStandardMaterial;
+      switch (role) {
+        case 'skin':
+          looks(mesh.geometry);
+          mat = skinMaterial(new MeshStandardMaterial({ ...base, color: tint, roughness: 0.62, metalness: 0 }));
+          break;
+        case 'eyes':
+          // (The eyeballs' clear corneas are cut out: blended, they hid the eyeballs behind them.)
+          mat = new MeshStandardMaterial({ ...base, roughness: 0.16, metalness: 0, alphaTest: 0.5 });
+          break;
+        case 'brows':
+        case 'lashes':
+          mat = new MeshStandardMaterial({ ...base, color: hair, roughness: 0.7, transparent: true, depthWrite: false, side: DoubleSide, alphaTest: 0.02 });
+          mesh.renderOrder = 1;
+          break;
+        case 'hair': {
+          // Two passes: the clumps' solid middles (cut out, writing depth), then their soft strand edges blended over.
+          looks(mesh.geometry);
+          const strands = (cut: boolean) =>
+            hairMaterial(
+              new MeshStandardMaterial({
+                map: base.map,
+                color: hair,
+                roughness: 0.5,
+                metalness: 0,
+                side: DoubleSide,
+                alphaTest: cut ? 0.5 : 0.03,
+                transparent: !cut,
+                depthWrite: cut,
+              }),
+              this.hairUniforms,
+            );
+          mat = strands(true);
+          mesh.onBeforeRender = (_r, _s, camera) => this.lightHair(camera);
+          if (!QUALITY.low) {
+            const soft = own(strands(false));
+            soft.name = 'traveller-hair-soft';
+            const edges = new SkinnedMeshCtor(mesh.geometry, soft);
+            edges.name = 'traveller-hair-soft';
+            edges.bind(mesh.skeleton, mesh.bindMatrix);
+            edges.frustumCulled = false;
+            edges.renderOrder = 2;
+            extra.push([mesh, edges]);
+          }
+          break;
+        }
+        case 'hairbase':
+          mat = new MeshStandardMaterial({ color: hair, roughness: 0.85 });
+          break;
+        case 'hoodie':
+          mat = new MeshStandardMaterial({ ...base, roughness: 0.92, side: DoubleSide });
+          break;
+        case 'suit':
+          mat = new MeshStandardMaterial({ ...base, roughness: 0.9, side: FrontSide });
+          break;
+        default:
+          mat = new MeshStandardMaterial({ ...base, roughness: 0.75 });
+      }
+      mat.name = `traveller-${role}`;
+      mesh.material = own(mat);
+      src.dispose();
+      mesh.name = `traveller-${role}`;
+    });
+    for (const [mesh, edges] of extra) mesh.parent!.add(edges);
+    this.root.add(model);
+    // Where the eyes are, in carriage space (the root's parent).
+    this.root.updateMatrixWorld(true);
+    const eyes = model.getObjectByName('traveller-eyes') as SkinnedMesh | undefined;
+    if (eyes?.isSkinnedMesh) {
+      // The middle of the eyeballs as drawn (skinned), from a sample of their vertices.
+      const sum = new Vector3();
+      const v = new Vector3();
+      const n = eyes.geometry.getAttribute('position').count;
+      let k = 0;
+      for (let i = 0; i < n; i += 7, k++) sum.add(eyes.getVertexPosition(i, v).applyMatrix4(eyes.matrixWorld));
+      this.eyeAt.copy(sum.divideScalar(k)).applyMatrix4(new Matrix4().copy(this.root.matrixWorld).invert()).applyMatrix4(this.root.matrix);
+    }
+
+    const bone = (name: string) => {
+      const b = model.getObjectByName(name);
+      if (!(b as Bone)?.isBone) throw new Error(`traveller: no bone ${name}`);
+      return b as Bone;
+    };
+    // Model space: Y up, the figure facing +Z, its left at +X.
+    const fwd = new Vector3(0, 0, 1);
+    const side = new Vector3(1, 0, 0);
+    const joint = (name: string, axis: Vector3) => new Joint(bone(name), model, axis);
+    this.joints = {
+      neck: joint('neck_01', UP),
+      head: joint('head', UP),
+      chest: joint('spine_03', side),
+      chestTwist: joint('spine_02', UP),
+      spine: joint('spine_01', fwd),
+      clavicleL: joint('clavicle_l', fwd),
+      clavicleR: joint('clavicle_r', fwd),
+    };
+  }
+
+  /** The hair's lights in view space for this camera, and how near it is (up close, the highlights fade). */
+  private lightHair(camera: Camera): void {
+    const carriage = this.root.parent;
+    if (!carriage) return;
+    const u = this.hairUniforms;
+    AVATAR.hairLights.forEach((l, i) => u.uHairLightPos.value[i].copy(l.at).applyMatrix4(carriage.matrixWorld).applyMatrix4(camera.matrixWorldInverse));
+    const head = HEAD.copy(this.eyeAt).applyMatrix4(carriage.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+    u.uHairNear.value = MathUtils.smoothstep(head.length(), 0.22, 0.55);
+  }
+
+  /** Every material the traveller draws with (for compiling before Begin). */
+  get all(): readonly Material[] {
+    return this.materials;
   }
 
   /** Where the eyes are (carriage space). */
   eye(out: Vector3): Vector3 {
-    const k = AVATAR.height / 1.75;
-    return out.set(SEAT.x + 0.02, SEAT.y + 0.82 * k, SEAT.z);
+    return out.copy(this.eyeAt);
   }
 
   /**
    * Per frame: `time` in seconds; `look` turns the head (radians, + toward the front of the train),
-   * breathing lifts the shoulders, and the body gives a little to the train's sway (`roll`, radians).
+   * breathing lifts the chest and shoulders, and the body gives a little to the train's sway (`roll`, radians).
    */
   update(time: number, look: number, roll = 0): void {
-    // The shader turns the head by 0.5 * sin(t * 0.23 + seed * 17): pick the clock that gives `look`.
-    const g = Math.max(-0.95, Math.min(0.95, -look / 0.5));
-    const t = (Math.asin(g) - this.seed * 17) / 0.23;
-    this.anim.setW(0, t);
-    this.anim.needsUpdate = true;
+    const j = this.joints;
+    if (!j) return;
+    const yaw = MathUtils.clamp(-look, -0.9, 0.9);
+    j.neck.set(yaw * 0.4);
+    j.head.set(yaw * 0.6);
+    j.chestTwist.set(yaw * 0.08);
     const breath = Math.sin(time * ((Math.PI * 2) / 4.6));
-    this.s.set(1, 1 + 0.005 * breath, 1 + 0.004 * breath);
-    this.q.setFromAxisAngle(this.p.set(0, 0, 1), roll);
-    this.m.compose(this.p.set(0, 0, 0), this.q, this.s);
-    const body = this.meshes[0];
-    body.setMatrixAt(0, this.m.premultiply(this.base));
-    body.instanceMatrix.needsUpdate = true;
+    j.chest.set(-0.012 * breath);
+    j.clavicleL.set(0.01 * breath);
+    j.clavicleR.set(-0.01 * breath);
+    j.spine.set(roll);
   }
 
   dispose(): void {
-    for (const mesh of this.meshes) {
-      mesh.geometry.dispose();
-      (mesh.material as Material).dispose();
-    }
+    this.root.traverse((o) => (o as Mesh).geometry?.dispose());
+    for (const m of this.materials) m.dispose();
+    for (const t of this.textures) t.dispose();
   }
 }

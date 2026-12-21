@@ -95,6 +95,15 @@ The shapes (rim, girders and rods, hub discs, legs, cabins, canopy, tulip lamps)
 - https://commons.wikimedia.org/wiki/File:Ferris_wheel_Baku.jpg (Saidaa444, CC BY-SA 4.0)
 - https://commons.wikimedia.org/wiki/File:BBMM,_Baku_(P1090265).jpg (Matti Blume, CC BY-SA 4.0)
 
+## Intro traveller (2026-12-21)
+
+The intro's traveller (`public/intro/traveller.glb`, and `traveller-low.glb` for phones) is a human model made in Blender with MPFB (MakeHuman for Blender), shaped, dressed and posed by `tools/avatar/build_avatar.py` and compressed by `tools/avatar/pack.mjs`. The owner's photos were looked at only: nothing of them is in the model or its textures.
+
+- **MPFB** 2.0.18: https://extensions.blender.org/add-ons/mpfb/, GPL-3.0-or-later. Only its output ships, and MakeHuman puts no restrictions on that output or on its bundled assets (https://static.makehumancommunity.org/mpfb/faq/is_it_really_free.html, https://static.makehumancommunity.org/about/license.html).
+- From MPFB's bundled data and the MakeHuman system assets (https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html), all **CC0** (released September 2020 by Data Collection AB, Joel Palmius and Jonas Hauquier): the hm08 base mesh and its shape targets, the "game engine" rig, the young caucasian male skin texture (tinted in the app), the high-poly eyes with the brown eye texture (its iris darkened), eyebrow009, eyelashes02, male_casualsuit06 (the T-shirt and jeans: the shirt's printed logos blurred out, the jeans recolored a dark wash) and shoes05 (sneakers: the green trim made grey).
+- **Hooded sweat jacket** (elvs_hooded_sweat_jacket1) by Elvaerwyn, from the shirts02 asset pack (http://www.makehumancommunity.org/node/1450, https://static.makehumancommunity.org/assets/assetpacks/shirts02.html), **CC BY**. Changed here: cut open down the front and recolored black.
+- Made here, in code: the hair (its cards and strand texture), the stubble, and the skin and hair shading.
+
 ## Logo
 
 - The logo (loading card, home-screen icon) is the Baku skyline logo the owner made (2026-12-20), with its side margins trimmed; the browser-tab icon is its three Flame Towers, cropped so they read at 16 px. It is the owner's own work and covered by this project's LICENSE.

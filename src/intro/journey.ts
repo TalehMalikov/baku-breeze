@@ -246,8 +246,12 @@ export class Journey {
 
     this.place(0);
     renderer.setAnimationLoop(this.loop);
-    // The carriage's shaders, compiled before Begin can be pressed (in parallel where the browser can).
-    void Promise.all([compileFor(renderer, this.carriage.scene, camera, this.carriage.scene), this.sound.prepared, document.fonts?.ready]).then(() => {
+    // The carriage's shaders and the traveller (loaded, then compiled), before Begin can be pressed (in parallel where the browser can).
+    const traveller = this.avatar.ready.then(
+      () => compileFor(renderer, this.avatar.root, camera, this.carriage.scene),
+      (e: unknown) => console.warn('The traveller could not load:', e),
+    );
+    void Promise.all([compileFor(renderer, this.carriage.scene, camera, this.carriage.scene), traveller, this.sound.prepared, document.fonts?.ready]).then(() => {
       if (this.stage === 'card') this.overlay.enableBegin(() => this.begin());
     });
 

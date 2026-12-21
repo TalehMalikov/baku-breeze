@@ -153,13 +153,15 @@ function grow(root: Vector3, look: HairLook, rand: () => number, whorl: Vector3,
   // Locks from the front of the head fall over the forehead and the temples: their ends turn under rather than
   // curling into hoops (a hoop there stood off the head against the window, see-through and catching the light).
   const front = smooth(1.15, 0.6, Math.abs(Math.atan2(root.x, -root.z))) * smooth(-0.2, 0.25, root.y);
+  // (So do those from the crown: a flick there stood up off the top of the head.)
+  const tame = Math.max(front, smooth(0.72, 0.88, root.y));
   const layer = wisp ? lerp(0.97, 1.07, rand()) : lerp(0.86, 1.1, rand());
   const h0 = 0.0015;
   const length = wisp ? lerp(0.05, 0.11, rand()) : lerp(0.08, 0.19, rand());
-  const big = rand() < (wisp ? 0.06 : 0.2) * (1 - front);
+  const big = rand() < (wisp ? 0.06 : 0.2) * (1 - tame);
   const flickR = big ? look.curl * lerp(1.0, 1.4, rand()) : look.curl * lerp(1.6, 2.6, rand());
-  const flickTotal = big ? lerp(2.0, 3.2, rand()) : lerp(0.6, 1.5, rand()) * (1 - 0.45 * front);
-  const out = rand() < 0.75 - 0.55 * front;
+  const flickTotal = big ? lerp(2.0, 3.2, rand()) : lerp(0.6, 1.5, rand()) * (1 - 0.45 * tame);
+  const out = rand() < 0.75 - 0.55 * tame;
   const beta = (rand() - 0.5) * (wisp ? 1.3 : 1.4);
   const jitterEnd = (rand() - 0.5) * 0.014;
 
@@ -196,6 +198,9 @@ function grow(root: Vector3, look: HairLook, rand: () => number, whorl: Vector3,
   let s = 0;
   let flicking = false;
   let flicked = 0;
+  // Set where the end starts to flick: on top of the head it turns in, small (out there it stood up off the outline).
+  let flickEnd = flickTotal;
+  let flickOut = out;
   const prev = new Vector3();
   const q = new Vector3();
   const qn = new Vector3();
@@ -205,17 +210,22 @@ function grow(root: Vector3, look: HairLook, rand: () => number, whorl: Vector3,
     if (!flicking) held.copy(n);
     macros.push(held.clone());
     heights.push(flicking ? heights[heights.length - 1] : heightAt(s, p));
-    if (flicking && flicked >= flickTotal) break;
+    if (flicking && flicked >= flickEnd) break;
     if (!flicking) {
       flow(p, n, s, tgt);
       v.lerp(tgt, 0.3).normalize();
-      if (p.y < endHeight(bearing(p), look) + jitterEnd + flickR * 0.7 || s > length) flicking = true;
+      if (p.y < endHeight(bearing(p), look) + jitterEnd + flickR * 0.7 || s > length) {
+        flicking = true;
+        const high = smooth(HEAD.y + 0.035, HEAD.y + 0.075, p.y);
+        flickEnd = flickTotal * (1 - 0.65 * high);
+        flickOut = out && high < 0.5;
+      }
     }
     if (flicking) {
       // The end flicks out from the head (or turns aside), curling right round on some.
       b.crossVectors(v, n).normalize();
-      axis.copy(b).multiplyScalar(Math.cos(beta) * (out ? 1 : -1)).addScaledVector(n, Math.sin(beta)).normalize();
-      const w = (ds / flickR) * (1 + 0.5 * (flicked / flickTotal));
+      axis.copy(b).multiplyScalar(Math.cos(beta) * (flickOut ? 1 : -1)).addScaledVector(n, Math.sin(beta)).normalize();
+      const w = (ds / flickR) * (1 + 0.5 * (flicked / flickEnd));
       v.applyAxisAngle(axis, w).normalize();
       flicked += w;
     }

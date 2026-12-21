@@ -159,7 +159,8 @@ export class Journey {
   active = true;
 
   private readonly overlay = new Overlay();
-  private readonly sound = new Soundtrack();
+  /** The score's finale cue is written to the finale's moments: the chime, passing through the glass, the landing. */
+  private readonly sound = new Soundtrack({ chime: F.magicIn[0] - 0.3, glass: F.lean[1], landing: F.lean[1] + F.fly });
   private readonly carriage: Carriage;
   private readonly avatar = new Avatar();
   private readonly magic: WindowMagic;
@@ -213,7 +214,7 @@ export class Journey {
     world.hud.setStatus(null); // the city's loading box: the story covers the load
     this.calm = this.overlay.reducedMotion;
     this.carriage = createCarriage(renderer);
-    this.carriage.group.add(this.avatar.mesh, this.steam.mesh);
+    this.carriage.group.add(this.avatar.root, this.steam.mesh);
     this.magic = new WindowMagic(this.carriage.group);
     // Everything in the compartment is seen in both phases (intro layer before the city, layer 0 after).
     this.carriage.scene.traverse((o) => o.layers.enable(INTRO_LAYER));
@@ -318,7 +319,7 @@ export class Journey {
     performance.mark('intro:story');
     this.story = 0;
     this.beganAt = performance.now();
-    this.sound.start(T.line2);
+    this.sound.start({ line1: T.line1, line2: T.line2 });
     this.overlay.begun();
     this.overlay.line(0, T.line1, T.line1Out - T.line1);
     this.overlay.line(1, T.line2);
@@ -414,6 +415,7 @@ export class Journey {
         this.stage = 'invite';
         performance.mark('intro:invite');
         this.overlay.invite(() => this.chooseEyes());
+        this.sound.invite();
       }
     } else if (this.cityReady) {
       // Behind the mist, the lights wait low.
@@ -497,7 +499,7 @@ export class Journey {
     performance.mark('intro:finale');
     this.finaleAt = this.clock;
     this.overlay.chosen();
-    this.sound.magic(F.magicIn[0] - 0.3);
+    this.sound.magic();
     // Where the camera starts, in the compartment (which keeps moving).
     const camera = this.world.camera;
     const g = this.carriage.group;
@@ -530,7 +532,7 @@ export class Journey {
       camera.quaternion.copy(g.quaternion).multiply(this.quat);
       this.setFov(MathUtils.lerp(this.restFov(), 58, a));
       // The traveller stays beside us until we pass them.
-      this.avatar.mesh.visible = this.pos.x < eye.x + 0.12;
+      this.avatar.root.visible = this.pos.x < eye.x + 0.12;
       if (f > F.lean[1] - 0.6 && !this.overlay.root.classList.contains('flying')) this.overlay.flying();
       return;
     }
@@ -550,7 +552,7 @@ export class Journey {
     camera.quaternion.slerpQuaternions(this.q1, fl.q, smooth(0.8, 1, u));
     this.setFov(MathUtils.lerp(58, this.city?.player.baseFov ?? 60, smooth(0.3, 1, u)));
     this.fog.density = this.clearAir * MathUtils.lerp(BAY_AIR, 1, smooth(0.35, 1, u));
-    this.avatar.mesh.visible = false;
+    this.avatar.root.visible = false;
     if (x >= 1) this.land(false);
   }
 

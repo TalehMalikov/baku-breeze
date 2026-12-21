@@ -1,6 +1,7 @@
 /*
- * The intro at /intro/: a dark title card, the story in a light serif, the
- * "through my eyes" button, and Skip and the sound switch in the corner.
+ * The site's front page: a dark title card, the story in a light serif, the
+ * "through my eyes" button, and Skip and the sound switch in the corner; for a
+ * link to a view, just the logo and a thin gold line while the city loads.
  * Cormorant Garamond (SIL Open Font License, fonts/OFL.txt) is self-hosted.
  * Everything that moves animates opacity or transform only, so it keeps moving
  * on the compositor while the city is being built on the main thread.
@@ -63,7 +64,9 @@
 }
 
 html[data-page='intro'],
-html[data-page='intro'] body {
+html[data-page='intro'] body,
+html[data-page='view'],
+html[data-page='view'] body {
   background: #06080c;
 }
 
@@ -76,9 +79,9 @@ html.intro-playing .menu-backdrop {
   opacity: 0;
   pointer-events: none;
 }
-html[data-page='intro'] .time-panel,
-html[data-page='intro'] .credits,
-html[data-page='intro'] .toast:not(.visible) {
+html[data-page] .time-panel,
+html[data-page] .credits,
+html[data-page] .toast:not(.visible) {
   transition: opacity 1.6s ease;
 }
 
@@ -369,6 +372,54 @@ html[data-page='intro'] .toast:not(.visible) {
   width: 34px;
   height: 34px;
   padding: 0;
+}
+
+/* A link to a view: the owner's logo and a thin gold line filling as the city loads (ui/loading.ts), then a fade into the view. */
+.intro-loader {
+  --logo: clamp(150px, 26vmin, 230px);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  /* Backwards only: once in, the fade out on landing takes over. */
+  animation: intro-fade 1.2s ease backwards;
+  transition: opacity 1.4s ease;
+}
+.intro-logo {
+  width: var(--logo);
+  height: var(--logo);
+  /* The logo's black ground melts into the page's. */
+  mix-blend-mode: lighten;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.intro-progress {
+  position: relative;
+  width: calc(var(--logo) * 0.5);
+  height: 1px;
+  /* Up into the logo's dark lower margin, under its lettering. */
+  margin-top: calc(var(--logo) * -0.13);
+  overflow: hidden;
+  background: rgba(217, 178, 110, 0.16);
+}
+.intro-progress-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(217, 178, 110, 0.45), var(--intro-gold));
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
+}
+/* On landing the logo goes first (its black ground only melts into the veil), then the veil lifts off the view. */
+.intro-loading.landed .intro-loader {
+  opacity: 0;
+  transition-duration: 0.5s;
+}
+.intro-loading.landed .intro-veil {
+  opacity: 0;
+  transition: opacity 1.4s ease 0.45s;
 }
 
 /* Shown only if Skip is pressed before the city is ready. */

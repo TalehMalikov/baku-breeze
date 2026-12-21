@@ -66,7 +66,8 @@ kbd {
   width: 64px;
   height: 64px;
   margin: 0 auto 10px;
-  background: url('/logo.svg') center / contain no-repeat;
+  background: url('/apple-touch-icon.png') center / contain no-repeat;
+  border-radius: 14px;
 }
 
 /* A short message at the bottom: the mode or speed just changed, or a first hint. */

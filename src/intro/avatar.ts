@@ -48,7 +48,7 @@ export const AVATAR = {
   /** How strongly the skin's warm rim answers each light (the profile against the dark compartment). */
   skinRim: { sconce: 0.5, window: 0.12, lamp: 0.8 },
   /** How strongly the hair's strand highlights and outline rims answer each light. */
-  hairLight: { sconce: { spec: 0.045, rim: 0.45 }, window: { spec: 0.028, rim: 0.35 }, lamp: { spec: 0.03, rim: 0.7 } },
+  hairLight: { sconce: { spec: 0.04, rim: 0.38 }, window: { spec: 0.012, rim: 0.1 }, lamp: { spec: 0.03, rim: 0.7 } },
   /** The top: a black knit zip hoodie, open, with the hood down on the back. */
   top: { fabric: 'knit' as 'wool' | 'down' | 'leather' | 'knit', color: '#19191c', hood: true },
   /** Under it, a white crew-neck T-shirt; the hoodie's zip; the earbud. */

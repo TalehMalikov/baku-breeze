@@ -80,16 +80,16 @@ function relief(q: Vector3): { n: number; f: number } {
   if (y > yT) ridge = lerp(0.0205, 0.0042, smooth(yT, yN, y)) * (y > yN ? smooth(yN + 0.009, yN, y) : 1) * (1 - 0.06 * bump((y + 0.006) / 0.008, 0));
   else ridge = 0.0205 * Math.sqrt(Math.max(0, 1 - ((yT - y) / drop) ** 2));
   ridge += 0.0011 * bump((y - yT - 0.0015) / 0.0055, 0);
-  const halfWidth = 0.0068 + 0.0036 * smooth(-0.004, -0.027, y);
+  const halfWidth = 0.0062 + 0.0038 * smooth(-0.004, -0.027, y);
   const across = Math.pow(smooth(1, 0, ax / halfWidth), 0.8);
   const wings = 0.0078 * bump((ax - 0.0118) / 0.0064, (y + 0.0305) / 0.0056);
   const nose = smax(ridge * across, wings, 0.0025) * mid;
 
   // The lower face forward to a defined chin; the lips; the groove under the lower lip.
-  const lower = 0.016 * smooth(-0.04, -0.092, y) * smooth(-0.135, -0.105, y) * Math.exp(-((q.x / 0.034) ** 2));
+  const lower = 0.016 * smooth(-0.04, -0.092, y) * smooth(-0.135, -0.105, y) * Math.exp(-((q.x / 0.042) ** 2));
   const lips =
     0.0034 * bump(q.x / 0.017, (y + 0.0495) / 0.0068) + 0.0033 * bump(q.x / 0.0145, (y + 0.0625) / 0.0052) - 0.0014 * bump(q.x / 0.02, (y + 0.0571) / 0.0013);
-  const chin = 0.0065 * bump(q.x / 0.019, (y + 0.093) / 0.014) - 0.0017 * bump(q.x / 0.018, (y + 0.0745) / 0.0045);
+  const chin = 0.0065 * bump(q.x / 0.023, (y + 0.093) / 0.014) - 0.0017 * bump(q.x / 0.018, (y + 0.0745) / 0.0045);
   const fwd = nose + (lower + lips + chin) * mid;
 
   // Along the surface: the brow ridge, the eye sockets with the eyes in them, cheekbones and the hollow
@@ -98,8 +98,12 @@ function relief(q: Vector3): { n: number; f: number } {
   n += 0.0036 * bump((y - 0.0235) / 0.009, 0) * smooth(0.058, 0.034, ax) * face;
   n += (-0.0072 * bump((ax - 0.0305) / 0.017, (y - 0.002) / 0.013) + 0.0056 * bump((ax - 0.0305) / 0.0105, (y - 0.0015) / 0.0074)) * face;
   n += 0.0045 * bump((ax - 0.048) / 0.016, (y + 0.016) / 0.013) * face;
-  n -= 0.0026 * bump((ax - 0.045) / 0.014, (y + 0.05) / 0.016) * face;
+  n -= 0.0038 * bump((ax - 0.046) / 0.015, (y + 0.052) / 0.017) * face;
   n += 0.0042 * bump((y + 0.074) / 0.014, (q.z - 0.012) / 0.026) * smooth(0.02, 0.045, ax);
+  // The jaw's lower edge, from the chin back to its angle, with the hollow under it.
+  const jawY = -0.104 + 0.03 * smooth(0.015, 0.055, ax);
+  const side = smooth(0.012, 0.03, ax) * smooth(0.06, 0.03, q.z);
+  n += (0.0026 * bump((y - jawY) / 0.0075, 0) - 0.0022 * bump((y - jawY + 0.016) / 0.008, 0)) * side;
   return { n, f: fwd };
 }
 
@@ -374,10 +378,13 @@ float fRough = 0.56;`,
 		c *= 1.0 - 0.18 * fG( vec2( q.x / 0.014, ( q.y + 0.039 ) / 0.004 ) ) * front;
 		// Stubble: the jaw and chin, the upper lip, the cheeks up toward the sideburns.
 		float az = abs( fAtan( q.x, - q.z ) );
-		float top = mix( - 0.04, - 0.006, smoothstep( 0.022, 0.07, ax ) );
-		float jaw = smoothstep( top + 0.004, top - 0.008, q.y ) * smoothstep( 2.05, 1.7, az );
-		float tache = smoothstep( 0.03, 0.022, ax ) * smoothstep( - 0.0385, - 0.042, q.y ) * smoothstep( - 0.0535, - 0.05, q.y ) * front;
-		stub = max( jaw, tache ) * ( 1.0 - lips );
+		float wob = ( fNoise( o * 420.0 ) - 0.5 ) * 0.008;
+		float top = mix( - 0.05, - 0.012, smoothstep( 0.026, 0.075, ax ) ) + wob;
+		float cheek = smoothstep( top + 0.006, top - 0.014, q.y ) * smoothstep( 2.0, 1.65, az );
+		// Fuller along the jaw and on the chin than up the cheeks.
+		float jawLine = smoothstep( - 0.06, - 0.085, q.y + 0.01 * smoothstep( 0.03, 0.06, ax ) );
+		float tache = smoothstep( 0.028, 0.02, ax ) * smoothstep( - 0.0385, - 0.0425, q.y ) * smoothstep( - 0.0535, - 0.0495, q.y ) * front;
+		stub = max( cheek * mix( 0.55, 1.0, jawLine ), tache * 0.9 ) * ( 1.0 - lips );
 		// The hair on the scalp, under the locks: whatever shows between them reads as hair.
 		vec3 qn = q / vec3( ${hc(HEAD.rx)}, ${hc(HEAD.ry)}, ${hc(HEAD.rz)} );
 		float jitter = ( fNoise( o * 300.0 ) - 0.5 ) * 0.06;
@@ -393,7 +400,7 @@ float fRough = 0.56;`,
 	}
 	// Stubble: fine dark grain over a blue-grey shadow.
 	float grain = fNoise( o * 2200.0 ) * fine + 0.5 * ( 1.0 - fine );
-	c = mix( c, mix( c * 0.55, hair * 1.5, 0.5 ), stub * ${f(look.stubble)} * ( 0.55 + 0.45 * grain ) );
+	c = mix( c, mix( c * 0.62, hair * 1.5, 0.45 ), stub * ${f(look.stubble)} * ( 0.45 + 0.55 * grain ) );
 	diffuseColor.rgb = c;
 }`,
       )

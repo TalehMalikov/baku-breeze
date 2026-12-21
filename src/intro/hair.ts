@@ -150,14 +150,17 @@ interface Strip {
 /** Grows one lock (or a fine wisp over the locks) from a root direction on the scalp. */
 function grow(root: Vector3, look: HairLook, rand: () => number, whorl: Vector3, wisp: boolean): Strip {
   const ds = look.step;
-  const layer = wisp ? lerp(0.98, 1.18, rand()) : lerp(0.86, 1.1, rand());
+  // Locks from the front of the head fall over the forehead and the temples: their ends turn under rather than
+  // curling into hoops (a hoop there stood off the head against the window, see-through and catching the light).
+  const front = smooth(1.15, 0.6, Math.abs(Math.atan2(root.x, -root.z))) * smooth(-0.2, 0.25, root.y);
+  const layer = wisp ? lerp(0.97, 1.07, rand()) : lerp(0.86, 1.1, rand());
   const h0 = 0.0015;
-  const length = wisp ? lerp(0.06, 0.14, rand()) : lerp(0.08, 0.19, rand());
-  const big = rand() < (wisp ? 0.25 : 0.2);
+  const length = wisp ? lerp(0.05, 0.11, rand()) : lerp(0.08, 0.19, rand());
+  const big = rand() < (wisp ? 0.06 : 0.2) * (1 - front);
   const flickR = big ? look.curl * lerp(1.0, 1.4, rand()) : look.curl * lerp(1.6, 2.6, rand());
-  const flickTotal = big ? lerp(2.0, 3.2, rand()) : lerp(0.6, 1.5, rand());
-  const out = rand() < 0.75;
-  const beta = (rand() - 0.5) * (wisp ? 2.6 : 1.4);
+  const flickTotal = big ? lerp(2.0, 3.2, rand()) : lerp(0.6, 1.5, rand()) * (1 - 0.45 * front);
+  const out = rand() < 0.75 - 0.55 * front;
+  const beta = (rand() - 0.5) * (wisp ? 1.3 : 1.4);
   const jitterEnd = (rand() - 0.5) * 0.014;
 
   const p = new Vector3();
@@ -265,7 +268,8 @@ function mass(look: HairLook): { pos: number[]; nor: number[]; tan: number[]; id
       const eh = hairline(az);
       // The skull from the crown down to the hairline (or to the widest ring), then hanging to the hair's end.
       const eBottom = Math.max(eh + 0.06, 0);
-      const hang = eh + 0.06 > 0 ? 0 : YH - (endHeight(az, look) + 0.014);
+      // (Behind, down to the locks' ends: the hair reads as one mass to the nape, never the neck through it.)
+      const hang = eh + 0.06 > 0 ? 0 : YH - (endHeight(az, look) + lerp(0.014, -0.002, smooth(1.9, 2.6, Math.abs(az))));
       const arc = Math.acos(eBottom);
       const total = arc * RY + hang;
       const t = r * total;
@@ -348,8 +352,8 @@ export function hairGeometry(look: HairLook): BufferGeometry {
     roots.push(d);
   }
   const strips = roots.map((d) => grow(d, look, rand, whorl, false));
-  // Fine strands over the locks, breaking up the outline.
-  for (let i = 0; i < roots.length * 0.5; i++) {
+  // Fine strands over the locks, softening the outline (lying on the hair: none stray off it as wires).
+  for (let i = 0; i < roots.length * 0.32; i++) {
     const d = roots[Math.floor(rand() * roots.length)].clone().add(new Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(0.12)).normalize();
     if (d.y - hairline(Math.atan2(d.x, -d.z)) < 0.04) continue;
     strips.push(grow(d, look, rand, whorl, true));
@@ -523,7 +527,8 @@ diffuseColor.rgb *= 0.7 + 0.6 * strand;`,
 		float spec = hStrand( T1, H, 140.0 ) + 0.1 * hStrand( T2, H, 24.0 ) * ( 0.5 + strand );
 		// A rim where the light is behind the hair as we see it.
 		float rim = edge * smoothstep( - 0.25, 0.6, dot( Nm, L ) ) * smoothstep( 0.3, - 0.4, dot( L, V ) );
-		sum += uHairLightColor[ i ] * ( uHairLightK[ i ].x * spec * lit * mix( vec3( 1.0 ), tint, 0.4 ) + uHairLightK[ i ].y * rim * ( 0.06 + 2.4 * strand * strand * strand ) );
+		// (The rim warm and soft on black hair: a few brighter fibres, never a blond or silver strand.)
+		sum += uHairLightColor[ i ] * ( uHairLightK[ i ].x * spec * lit * mix( vec3( 1.0 ), tint, 0.4 ) + uHairLightK[ i ].y * rim * ( 0.08 + 1.1 * strand * strand * strand ) * vec3( 1.0, 0.78, 0.6 ) );
 	}
 	// The plain specular off the locks' surfaces reads as a sheen on plastic: the strands' own take its place.
 	// (The mass under the locks only shows between them: it stays dim.)

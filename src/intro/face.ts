@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute, MeshStandardMaterial, SphereGeometry, Vector3, type Camera, type Object3D } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patchMaterial } from '../render/patches';
 import { HEAD, LIMB, REGION, WEAR, headPoint } from '../world/peopleBody';
 import { PARS } from '../world/peopleShading';
@@ -190,10 +190,10 @@ function earMesh(sx: number, fine: boolean): BufferGeometry {
     .rotateZ(sx * 0.18)
     .rotateY(sx * -0.25)
     .translate(sx * 0.0775, HEAD.y - 0.005, 0.009);
-  const g = s.toNonIndexed();
-  const aoList = s.index ? Array.from(s.index.array as ArrayLike<number>, (v) => ao[v]) : Array.from(ao);
+  s.setAttribute('aSkin', new Float32BufferAttribute(Array.from(ao).flatMap((v) => [v, 1]), 2));
+  // One normal across the sphere's seam.
+  const g = mergeVertices(s);
   g.computeVertexNormals();
-  g.setAttribute('aSkin', new Float32BufferAttribute(aoList.flatMap((v) => [v, 1]), 2));
   return g;
 }
 
@@ -246,8 +246,7 @@ function neckMesh(sides: number): BufferGeometry {
   return g;
 }
 
-function tag(g: BufferGeometry, limb: number, wear: number, kind: number): BufferGeometry {
-  const n = g.index ? g.toNonIndexed() : g;
+function tag(n: BufferGeometry, limb: number, wear: number, kind: number): BufferGeometry {
   const count = n.getAttribute('position').count;
   const part = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) part.set([REGION.skin, limb, wear], i * 3);

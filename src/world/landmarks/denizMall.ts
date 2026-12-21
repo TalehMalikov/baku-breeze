@@ -8,6 +8,8 @@ import { normalize, SurfaceBuilder } from './denizKit';
 import { copperMaterial, darkMaterial, latticeMaterial, mallGlass, podiumMaterial, roofMaterial, shellMaterial, stoneTrimMaterial } from './denizMaterials';
 import { GlassWalls, HALF, PETALS, PetalShape, petalShells, PODIUM_TOP, type MallLayout } from './denizPetals';
 import { MeshBuilder, ringArea, toV2, type V2, type V3 } from './meshBuilder';
+import { shopInteriorMaterial } from './denizShops';
+import { QUALITY } from '../../render/quality';
 
 /**
  * Deniz Mall (2023) at the end of its pier on the Boulevard: a lotus of eight
@@ -71,7 +73,8 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   add('deniz-roof', podium.roof, roofMaterial());
   add('deniz-podium-trim', podium.trim, stoneTrimMaterial());
   add('deniz-podium-vents', podium.vents, dark, false);
-  add('deniz-shop-glass', podium.shops, mallGlass('shops', { tint: 0x557a84, floor: 4.15, slab: 8.3, level: 0.2, sea, band: 0.035, mullion: 0.022 }));
+  // Phones keep the plain mirror glass; elsewhere the shops show through it.
+  add('deniz-shop-glass', podium.shops, QUALITY.low ? mallGlass('shops', { tint: 0x557a84, floor: 4.15, slab: 8.3, level: 0.2, sea, band: 0.035, mullion: 0.022 }) : shopInteriorMaterial());
 
   return { group, footprints: [footprintFromRing(podiumRing), ...podium.stairs.map((r) => footprintFromRing(r))] };
 }

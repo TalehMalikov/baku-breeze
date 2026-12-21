@@ -116,11 +116,11 @@ export class PetalShape {
   }
 }
 
-/** The eight petal shells, with their thickness, rounded front edges and smooth normals. */
-export function petalShells(L: MallLayout, shape: PetalShape): BufferGeometry {
+/** The eight petal shells, with their thickness, rounded front edges and smooth normals (`low`: fewer rows, for phones). */
+export function petalShells(L: MallLayout, shape: PetalShape, low = false): BufferGeometry {
   const b = new SurfaceBuilder();
-  const NS = 34;
-  const NT = 48;
+  const NS = low ? 22 : 34;
+  const NT = low ? 32 : 48;
   const RIM = 6;
   const e = 1e-3;
   for (let p = 0; p < PETALS; p++) {

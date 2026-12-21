@@ -441,6 +441,37 @@ function raisedBed(mb: MeshBuilder, terrain: Terrain, bed: RaisedBed): void {
   for (const [x, z] of bed.trees) mb.lathe(x + 0.55, z, prof(top - 0.06, [[0.1, 0], [0.1, 0.03], [0, 0.04]]), 6);
 }
 
+/** What stands on the square once it's laid out (the raised beds' outlines, the trees), for the New Year fair to keep clear of. */
+const LAYOUT: { beds: number[][]; trees: V2[] } = { beds: [], trees: [] };
+
+/**
+ * Whether (x, z) is open paving on the square, at least `margin` meters from its
+ * edge, the pools and channel, the planters, lawns and raised beds, lamps and
+ * trees (false everywhere until the square is built).
+ */
+export function squareClear(x: number, z: number, margin: number): boolean {
+  if (!LAYOUT.trees.length || !insideRing(SQUARE, x, z) || insideRing(MUSEUM, x, z)) return false;
+  for (let i = 0; i < SQUARE.length; i += 2) {
+    const j = (i + 2) % SQUARE.length;
+    if (segDist(x, z, SQUARE[i], SQUARE[i + 1], SQUARE[j], SQUARE[j + 1]) < margin) return false;
+  }
+  if (poolDist(x, z) < margin) return false;
+  for (const [px, pz] of PLANTERS) if (Math.hypot(x - px, z - pz) < PLANTER_R + margin) return false;
+  for (const [lx, lz] of LAMP_SPOTS) if (Math.hypot(x - lx, z - lz) < 0.25 + margin) return false;
+  for (const [tx, tz] of LAYOUT.trees) if (Math.hypot(x - tx, z - tz) < 0.5 + margin) return false;
+  for (const ring of [...BEDS, ...LAYOUT.beds]) {
+    if (insideRing(ring, x, z)) return false;
+    for (let i = 0; i < ring.length; i += 2) {
+      const j = (i + 2) % ring.length;
+      if (segDist(x, z, ring[i], ring[i + 1], ring[j], ring[j + 1]) < margin) return false;
+    }
+  }
+  return true;
+}
+
+/** Meters from (x, z) to the nearest of the square's footpaths (their center lines). */
+export const squarePathDist = (x: number, z: number): number => pathDist(x, z);
+
 export function createFountainSquare(terrain: Terrain): { group: Group; footprints: Footprint[] } {
   const low = QUALITY.low;
   const group = new Group();
@@ -485,7 +516,10 @@ export function createFountainSquare(terrain: Terrain): { group: Group; footprin
   addLandmarkLamps(LAMP_SPOTS.map(([x, z]) => ({ x, z, kind: 3, heading: 0 })));
   const beds = layBeds(terrain, trees(tops, []));
   for (const bed of beds) raisedBed(solid, terrain, bed);
-  plantTrees(trees(tops, beds));
+  const planted = trees(tops, beds);
+  plantTrees(planted);
+  LAYOUT.beds = beds.map((b) => b.ring.flat());
+  LAYOUT.trees = planted.map((t) => [t.x, t.z]);
 
   const material = squareMaterial();
   const solidMesh = new Mesh(compact(solid.build()), material);

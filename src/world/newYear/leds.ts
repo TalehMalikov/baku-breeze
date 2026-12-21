@@ -11,8 +11,8 @@ import { cityLightUniforms, patchMaterial } from '../../render/patches';
  * light without sparkling apart. Nothing changes per frame but two uniforms.
  */
 
-/** Kinds: 0 warm white, 1 cool flash, 2 gold (the star), 3 warm steady (rope lights). */
-export type LedKind = 0 | 1 | 2 | 3;
+/** Kinds: 0 warm white, 1 cool flash, 2 gold (the star), 3 warm steady (rope lights), 4 magenta, 5 cool white steady, 6 festoon (big warm bulbs). */
+export type LedKind = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export const ledUniforms = {
   ledTime: { value: 0 },
@@ -119,9 +119,23 @@ varying vec3 vLedColor;`,
 		// The star's gold bulbs, slowly breathing.
 		k = 0.9 + 0.25 * sin( t * 1.7 + seed * 6.28 );
 		c = vec3( 1.0, 0.66, 0.26 );
-	} else {
+	} else if ( kind < 3.5 ) {
 		k = 0.9;
 		c = vec3( 1.0, 0.7, 0.4 );
+	} else if ( kind < 4.5 ) {
+		// Magenta neon, steady.
+		k = 1.5;
+		c = vec3( 1.0, 0.16, 0.55 );
+	} else if ( kind < 5.5 ) {
+		k = 0.95;
+		c = vec3( 0.82, 0.9, 1.0 );
+	} else {
+		// A festoon's big warm bulb (a few centimeters of filament glass): brighter and larger.
+		k = 2.2;
+		c = vec3( 1.0, 0.74, 0.46 );
+		size = 0.045;
+		grown = max( size, minSize );
+		energy = ( size * size ) / ( grown * grown );
 	}
 	// By day the bulbs barely show against the sunlit tree.
 	vLedColor = c * k * energy * mix( 0.02, 1.0, night ) * ${(5 * gain).toFixed(2)};

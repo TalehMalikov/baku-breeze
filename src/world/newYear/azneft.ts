@@ -1,72 +1,46 @@
-import {
-  AdditiveBlending,
-  BoxGeometry,
-  BufferGeometry,
-  Color,
-  CylinderGeometry,
-  Float32BufferAttribute,
-  Group,
-  LOD,
-  Mesh,
-  MeshBasicMaterial,
-  TorusGeometry,
-  Vector3,
-  Object3D,
-} from 'three';
+import { AdditiveBlending, BoxGeometry, BufferGeometry, Color, CylinderGeometry, Float32BufferAttribute, Group, LOD, Mesh, MeshBasicMaterial, Object3D, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import { nearOnly } from '../landmarks/nearOnly';
-import { rng } from '../treeCrowns';
 import type { Terrain } from '../terrain';
-import { buildFir, type FirSpec } from './firTree';
+import { curtainBulbMaterial, curtainVeilMaterial } from './curtain';
 import { LedBuilder, ledMaterial } from './leds';
-import { decorMaterial, decorPart, firMaterial } from './materials';
-import { fenceRing, giftBox, place, WRAPS } from './gifts';
-import { nearAround } from './near';
+import { buildLightCone, type LightConeSpec } from './lightCone';
+import { decorMaterial, decorPart } from './materials';
 
 /**
  * Baku's main New Year tree on the island of the Azneft roundabout, where it
- * has stood since 2019, as reported (20 m tall in 2023 and 2024, hung with
- * some 25 km of LED strings): tier on tier of fir boughs under a gold star,
- * drop lights from top to bottom over the tier tips with cool flash bulbs
- * among the warm ones, big red, gold and silver baubles and gold bead swags,
- * a red cloth round its foot on a granite drum, giant gift boxes round it, a
- * white fence with gold finials and a rope light along its rail, and the
- * lawn round it carpeted with net lights after dark, as on Baku's squares.
+ * has stood since 2019: since 2023 a cone of light rather than a fir (20 m in
+ * 2023 and 2024, reported 38 m in 2025, when photos show it going up and lit):
+ * a white steel frame of ribs and rings round a mast, hung tier on tier with
+ * skirts of cool-white drop strings, warm rope lights along the frame, giant
+ * red baubles inside, magenta neon diamonds and a gold star (lightCone.ts),
+ * standing straight on the lawn, which is carpeted with net lights after dark
+ * as on Baku's squares, and lit from its foot by floodlights.
  */
 
 /** The roundabout island's middle (OSM way 270087949) and its radius (12.9 to 14.2 m). */
 export const AZNEFT = { x: -145.07, z: 395.1 } as const;
 const ISLAND = 12.6;
-const DRUM = 5.3; // the granite drum the tree stands on
-const FENCE = 8.4;
+const CONE = 7.6; // the frame's base ring
 
-const TREE: FirSpec = {
-  height: 20,
-  radius: 4.6,
-  skirt: 1.35,
-  tiers: 13,
-  bough: 1.55,
+const TREE: LightConeSpec = {
+  height: 38,
+  radius: CONE,
+  ribs: 16,
+  rings: [0.35, 6.6, 12.3, 17.5, 22.2, 26.5, 30.3, 33.6],
+  skirt: 0.74,
+  segments: 96,
+  baubles: 24,
+  diamonds: 6,
+  rope: 0.32,
+  star: 3.4,
   seed: 1939,
-  strings: 72,
-  ledSpacing: 0.2,
-  baubles: 0.34,
-  baubleSize: [0.2, 0.32],
-  swagEvery: 3,
-  star: 2.3,
 };
-/** Phones: fewer, bigger boughs, a sixth of the bulbs (each brighter), the star and no other decorations. */
-const TREE_LOW: FirSpec = { ...TREE, radius: 5, tiers: 9, bough: 2.3, strings: 28, ledSpacing: 0.45, ledOut: 0.3, baubles: 0, swagEvery: 0 };
-const LOW_GAIN = 1;
-/** Desktops, from afar: the phone's coarser boughs, half the strings at twice the spacing, each bulb brighter. */
-const TREE_FAR: FirSpec = { ...TREE_LOW, strings: 36, ledSpacing: 0.4, star: 0 };
-const FAR_LOD = 260;
-const FAR_GAIN = 3.6;
+/** Phones: fewer ribs and segments, half the rope lights, fewer baubles and diamonds. */
+const TREE_LOW: LightConeSpec = { ...TREE, ribs: 12, segments: 48, baubles: 10, diamonds: 3, rope: 0.7 };
 
-const RED = new Color(0.3, 0.012, 0.02);
-const GOLD = new Color(1.0, 0.72, 0.33);
-const GRANITE = new Color(0.33, 0.31, 0.3);
 const BLACK = new Color(0.04, 0.04, 0.045);
 
 /** The net lights on the lawn: a lattice of bulbs drawn in the shader, and the tree's glow on the grass. Night only. */
@@ -102,11 +76,11 @@ float carpetHash( vec2 p ) {
 	float bulb = 1.0 - smoothstep( size * 0.5, size, length( f ) );
 	float energy = min( 1.0, ( 0.035 * 0.035 ) / ( size * size ) );
 	float h = carpetHash( cell );
-	float edge = smoothstep( ${(DRUM + 0.3).toFixed(2)}, ${(DRUM + 0.9).toFixed(2)}, r ) * ( 1.0 - smoothstep( ${(ISLAND - 0.8).toFixed(2)}, ${ISLAND.toFixed(2)}, r ) );
+	float edge = smoothstep( 0.9, 1.3, r ) * ( 1.0 - smoothstep( ${(ISLAND - 0.8).toFixed(2)}, ${ISLAND.toFixed(2)}, r ) );
 	vec3 bulbColor = mix( vec3( 1.0, 0.78, 0.5 ), vec3( 0.85, 0.92, 1.0 ), step( 0.85, h ) );
 	vec3 light = bulbColor * bulb * energy * ( 1.6 + 0.6 * h ) * edge;
 	// The tree's light falling on the lawn round it.
-	light += vec3( 1.0, 0.72, 0.45 ) * 0.09 * exp( - max( r - 4.5, 0.0 ) / 4.0 ) * ( 1.0 - smoothstep( ${(ISLAND - 1.5).toFixed(2)}, ${ISLAND.toFixed(2)}, r ) );
+	light += vec3( 0.9, 0.9, 1.0 ) * 0.07 * exp( - max( r - ${CONE.toFixed(1)}, 0.0 ) / 4.0 ) * ( 1.0 - smoothstep( ${(ISLAND - 1.5).toFixed(2)}, ${ISLAND.toFixed(2)}, r ) );
 	outgoingLight = light * night;
 }
 #include <opaque_fragment>`,
@@ -122,7 +96,7 @@ function carpetGeometry(terrain: Terrain, y0: number): BufferGeometry {
   const pos: number[] = [];
   const idx: number[] = [];
   for (let i = 0; i <= rings; i++) {
-    const r = DRUM + 0.2 + ((ISLAND - DRUM - 0.2) * i) / rings;
+    const r = 0.8 + ((ISLAND - 0.8) * i) / rings;
     for (let k = 0; k < segs; k++) {
       const a = (k / segs) * Math.PI * 2;
       const x = Math.cos(a) * r;
@@ -144,85 +118,46 @@ function carpetGeometry(terrain: Terrain, y0: number): BufferGeometry {
   return g;
 }
 
-/** The tree complex at Azneft, built at startup. */
+/** The tree at Azneft, built at startup. */
 export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Object3D | null } {
   const group = new Group();
   group.name = 'new-year-azneft';
   const low = QUALITY.low;
-  const rand = rng(31);
-  // The drum's top: level, a little over the highest ground under it.
-  let top = -Infinity;
+  // The frame stands level on its footings, on the highest ground under its base ring.
+  let top = terrain.heightAt(AZNEFT.x, AZNEFT.z);
   for (let k = 0; k < 16; k++) {
     const a = (k / 16) * Math.PI * 2;
-    top = Math.max(top, terrain.heightAt(AZNEFT.x + Math.cos(a) * DRUM, AZNEFT.z + Math.sin(a) * DRUM));
+    top = Math.max(top, terrain.heightAt(AZNEFT.x + Math.cos(a) * CONE, AZNEFT.z + Math.sin(a) * CONE));
   }
-  top = Math.max(top, terrain.heightAt(AZNEFT.x, AZNEFT.z)) + 0.45;
   const foot = new Vector3(AZNEFT.x, top, AZNEFT.z);
-
   const leds = new LedBuilder();
-  const tree = buildFir(low ? TREE_LOW : TREE, leds, foot);
-  const foliage = new Mesh(tree.foliage, firMaterial());
-  foliage.name = 'azneft-tree-foliage';
-  foliage.position.copy(foot);
-  foliage.castShadow = !low;
-  foliage.receiveShadow = true;
-  // Desktops: from afar a coarser tree with a quarter of the bulbs, the same outline.
-  const farLeds = low ? null : new LedBuilder();
-  const far = farLeds ? buildFir(TREE_FAR, farLeds, foot) : null;
-  const add = (o: Object3D) => group.add(o);
+  const tree = buildLightCone(low ? TREE_LOW : TREE, leds, foot);
 
+  // The frame, baubles and star: seen from across the bay, so always drawn.
+  const frame = new Mesh(tree.frame, decorMaterial());
+  frame.name = 'azneft-tree-frame';
+  frame.position.copy(foot);
+  frame.castShadow = !low;
+  frame.receiveShadow = true;
+  group.add(frame);
+  // The skirts of strings: their cables by day, their bulbs (added light) over them.
+  const veil = new Mesh(tree.curtain, curtainVeilMaterial());
+  veil.name = 'azneft-tree-cables';
+  veil.position.copy(foot);
+  veil.renderOrder = 1;
+  const bulbs = new Mesh(tree.curtain, curtainBulbMaterial());
+  bulbs.name = 'azneft-tree-strings';
+  bulbs.position.copy(foot);
+  bulbs.renderOrder = 2;
+  group.add(veil, bulbs);
+
+  // Floodlights in the lawn round the foot, aimed up the frame (computers only).
   const parts: BufferGeometry[] = [];
   if (!low) {
-    // The granite drum and the red cloth gathered round the tree's foot, with a gold hem.
-    parts.push(decorPart(new CylinderGeometry(DRUM, DRUM + 0.08, 2.2, 48).translate(foot.x, top - 1.1, foot.z), GRANITE, 0.25, 0));
-    parts.push(decorPart(new CylinderGeometry(DRUM + 0.12, DRUM + 0.12, 0.1, 48).translate(foot.x, top - 0.02, foot.z), GRANITE.clone().multiplyScalar(1.15), 0.3, 0));
-    const cloth = new CylinderGeometry(3.0, 4.3, 1.5, 64, 3, true);
-    {
-      const p = cloth.getAttribute('position');
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i);
-        const z = p.getZ(i);
-        const y = p.getY(i);
-        const a = Math.atan2(z, x);
-        const fold = 1 + 0.045 * Math.sin(a * 28) * (0.4 + (0.75 - y / 1.5));
-        p.setXYZ(i, x * fold, y, z * fold);
-      }
-      cloth.computeVertexNormals();
-    }
-    parts.push(decorPart(cloth.translate(foot.x, top + 0.75, foot.z), RED, 0.05, 0));
-    parts.push(decorPart(new TorusGeometry(4.32, 0.06, 6, 64).rotateX(Math.PI / 2).translate(foot.x, top + 0.06, foot.z), GOLD, 0.9, 0));
-
-    // Giant gift boxes round the drum, and a few on it.
-    const boxes: [number, number, number, number][] = [];
-    for (let k = 0; k < 14; k++) {
-      const a = (k / 14) * Math.PI * 2 + (rand() - 0.5) * 0.25;
-      const onDrum = k % 3 === 0;
-      const r = onDrum ? DRUM - 0.7 : DRUM + 0.9 + rand() * 0.7;
-      const s = onDrum ? 0.6 + rand() * 0.35 : 0.75 + rand() * 0.8;
-      boxes.push([a, r, s, onDrum ? 1 : 0]);
-    }
-    for (const [a, r, s, onDrum] of boxes) {
-      const x = foot.x + Math.cos(a) * r;
-      const z = foot.z + Math.sin(a) * r;
-      const y = onDrum ? top : terrain.heightAt(x, z);
-      const [wrap, ribbon] = WRAPS[Math.floor(rand() * WRAPS.length)];
-      const w = s * (0.9 + rand() * 0.4);
-      const d = s * (0.9 + rand() * 0.4);
-      const h = s * (0.7 + rand() * 0.5);
-      parts.push(...place(giftBox(w, h, d, wrap, ribbon), x, y - 0.02, z, rand() * Math.PI));
-      // Now and then a smaller one stacked on top.
-      if (!onDrum && rand() < 0.4) {
-        const [w2, r2] = WRAPS[Math.floor(rand() * WRAPS.length)];
-        const s2 = s * 0.55;
-        parts.push(...place(giftBox(s2, s2 * 0.8, s2, w2, r2), x, y + h + Math.min(w, d) * 0.12, z, rand() * Math.PI));
-      }
-    }
-
-    // Uplights at the drum's foot, aimed at the tree.
     for (let k = 0; k < 8; k++) {
       const a = ((k + 0.5) / 8) * Math.PI * 2;
-      const x = foot.x + Math.cos(a) * (DRUM + 0.45);
-      const z = foot.z + Math.sin(a) * (DRUM + 0.45);
+      const x = foot.x + Math.cos(a) * (CONE + 1.1);
+      const z = foot.z + Math.sin(a) * (CONE + 1.1);
       const y = terrain.heightAt(x, z);
       const fixture = new CylinderGeometry(0.16, 0.16, 0.34, 10).rotateZ(0.6).rotateY(-a);
       parts.push(decorPart(fixture.translate(x, y + 0.22, z), BLACK, 0.4, 0));
@@ -230,77 +165,23 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
       parts.push(decorPart(lens.translate(x, y + 0.22, z), new Color(1, 0.9, 0.75), 0.2, 1.2));
       parts.push(decorPart(new BoxGeometry(0.1, 0.2, 0.1).translate(x, y + 0.08, z), BLACK, 0.3, 0));
     }
-
-    // The fence: white posts with gold finials, two rails, the upper carrying a rope light.
-    parts.push(...fenceRing(terrain, foot.x, foot.z, FENCE, 36, 1.05, [leds, farLeds], rand));
-  }
-
-  // Into the scene: the tree always (it's a landmark across the bay at night), its trimmings near only.
-  const ledGeometry = leds.build();
-  const bulbs = ledGeometry ? new Mesh(ledGeometry, ledMaterial(low ? LOW_GAIN : 1)) : null;
-  if (bulbs) {
-    bulbs.name = 'azneft-tree-leds';
-    bulbs.renderOrder = 2;
-  }
-  if (low) {
-    add(nearAround(foliage, 0, 650));
-    if (bulbs) add(nearOnly(bulbs, 0, 650));
-  } else if (far && farLeds) {
-    // Near: the full tree and all its bulbs; beyond FAR_LOD meters the coarse one.
-    const lod = new LOD();
-    lod.name = 'azneft-tree-lod';
-    lod.position.copy(foot);
-    foliage.position.set(0, 0, 0);
-    const near = new Group();
-    near.add(foliage);
-    if (bulbs) {
-      bulbs.position.set(-foot.x, -foot.y, -foot.z);
-      near.add(bulbs);
-    }
-    const farGroup = new Group();
-    const farFoliage = new Mesh(far.foliage, foliage.material);
-    farFoliage.name = 'azneft-tree-foliage-far';
-    farFoliage.castShadow = true;
-    farFoliage.receiveShadow = true;
-    farGroup.add(farFoliage);
-    const farGeometry = farLeds.build();
-    if (farGeometry) {
-      const farBulbs = new Mesh(farGeometry, ledMaterial(FAR_GAIN));
-      farBulbs.name = 'azneft-tree-leds-far';
-      farBulbs.renderOrder = 2;
-      farBulbs.position.set(-foot.x, -foot.y, -foot.z);
-      farGroup.add(farBulbs);
-    }
-    lod.addLevel(near, 0);
-    lod.addLevel(farGroup, FAR_LOD);
-    add(lod);
-  }
-  if (tree.star) {
-    // The star, seen from across the bay.
-    const star = new Mesh(tree.star, decorMaterial());
-    star.name = 'azneft-tree-star';
-    star.position.copy(foot);
-    star.castShadow = !low;
-    add(low ? nearAround(star, 0, 650) : star);
-  }
-  if (tree.decor) {
-    // The baubles and beads, in the tree's own shadow (they cast none of their own).
-    const ornaments = new Mesh(tree.decor, decorMaterial());
-    ornaments.name = 'azneft-tree-ornaments';
-    ornaments.position.copy(foot);
-    ornaments.receiveShadow = true;
-    add(nearAround(ornaments, 380, 0));
-  }
-  if (parts.length) {
     const merged = mergeGeometries(parts);
     if (merged) {
-      const decor = new Mesh(merged, decorMaterial());
-      decor.name = 'azneft-tree-base';
-      decor.castShadow = true;
-      decor.receiveShadow = true;
-      add(nearOnly(decor, 380, 0));
+      const lamps = new Mesh(merged, decorMaterial());
+      lamps.name = 'azneft-tree-floods';
+      lamps.castShadow = true;
+      lamps.receiveShadow = true;
+      group.add(nearOnly(lamps, 220, 0));
     }
   }
+  const ledGeometry = leds.build();
+  if (ledGeometry) {
+    const rope = new Mesh(ledGeometry, ledMaterial(low ? 1.6 : 1));
+    rope.name = 'azneft-tree-leds';
+    rope.renderOrder = 3;
+    group.add(rope);
+  }
+
   let carpet: Object3D | null = null;
   if (!low) {
     const lawn = new Mesh(carpetGeometry(terrain, top), carpetMaterial());
@@ -312,7 +193,7 @@ export function createAzneftTree(terrain: Terrain): { group: Group; carpet: Obje
     lod.addLevel(lawn, 0);
     lod.addLevel(new Object3D(), ISLAND + 450);
     carpet = lod;
-    add(lod);
+    group.add(lod);
   }
   return { group, carpet };
 }

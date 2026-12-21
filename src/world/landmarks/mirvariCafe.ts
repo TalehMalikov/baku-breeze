@@ -1,4 +1,5 @@
 import { Group, Mesh, MeshStandardMaterial, type BufferGeometry, type Material } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cityLightUniforms, patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
@@ -344,7 +345,8 @@ export function createMirvariCafe(terrain: Terrain): { group: Group; footprints:
   const t = terraceGeometry(L);
   if (low) {
     // Phones: the terrace in one mesh of pale stone.
-    add('mirvari-terrace', mergeGeometries([t.sides, t.floor, t.steps]), new MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.6, metalness: 0 }), false);
+    const parts = [t.sides, t.floor, t.steps];
+    add('mirvari-terrace', mergeGeometries(parts) ?? t.sides, new MeshStandardMaterial({ color: 0xd8d4cc, roughness: 0.6, metalness: 0 }), false);
   } else {
     add('mirvari-terrace', t.sides, new MeshStandardMaterial({ color: 0xd6d2ca, roughness: 0.7, metalness: 0 }), false);
     add('mirvari-floor', t.floor, new MeshStandardMaterial({ color: 0xe9e6df, roughness: 0.16, metalness: 0 }), false);
@@ -378,25 +380,4 @@ function furnitureGeometry(L: Layout): BufferGeometry {
     }
   }
   return metal.build();
-}
-
-/** Concatenates non-indexed or indexed geometries with the same attributes (position, normal, uv) into one. */
-function mergeGeometries(list: BufferGeometry[]): BufferGeometry {
-  const b = new SurfaceBuilder();
-  for (const g of list) {
-    const p = g.getAttribute('position');
-    const nn = g.getAttribute('normal');
-    const uv = g.getAttribute('uv');
-    const idx = g.getIndex();
-    const count = idx ? idx.count : p.count;
-    for (let i = 0; i + 2 < count; i += 3) {
-      const ids = [i, i + 1, i + 2].map((v) => {
-        const k = idx ? idx.getX(v) : v;
-        return b.vertex([p.getX(k), p.getY(k), p.getZ(k)], [nn.getX(k), nn.getY(k), nn.getZ(k)], uv.getX(k), uv.getY(k));
-      });
-      b.tri(ids[0], ids[1], ids[2]);
-    }
-    g.dispose();
-  }
-  return b.build();
 }

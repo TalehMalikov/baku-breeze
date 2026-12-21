@@ -1,4 +1,5 @@
 import { Group, Mesh, type BufferGeometry, type Material } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DenizMallData } from '../../data/denizMallData';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
@@ -56,12 +57,22 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   const shape = new PetalShape(L);
   const walls = new GlassWalls(L, shape);
   const shell = shellMaterial();
-  // Phones get coarser petals and glass, which pays for the finer piers and glass walls.
-  add('deniz-petals', petalShells(L, shape, QUALITY.low), shell);
-  const piers = walls.piers();
-  add('deniz-piers', piers.white, shell);
   const dark = darkMaterial();
-  add('deniz-pier-slots', piers.dark, dark, false);
+  // Phones get coarser petals and glass, which pays for the finer piers and glass walls, and draw
+  // the parts that share a material as one mesh (the petals with the piers, the slots with the vents).
+  const petals = petalShells(L, shape, QUALITY.low);
+  const piers = walls.piers();
+  const phoneDark: BufferGeometry[] = [];
+  if (QUALITY.low) {
+    add('deniz-petals', mergeGeometries([petals, piers.white]) ?? petals, shell);
+    petals.dispose();
+    piers.white.dispose();
+    phoneDark.push(piers.dark);
+  } else {
+    add('deniz-petals', petals, shell);
+    add('deniz-piers', piers.white, shell);
+    add('deniz-pier-slots', piers.dark, dark, false);
+  }
   // Pale grey-green glass crossed by a light transom every 1.05 m (the walls' strong horizontal lines), thin mullions 3.6 m apart.
   add('deniz-glass', QUALITY.low ? walls.glass(10, 24) : walls.glass(), mallGlass('walls', { tint: 0x56655f, floor: 1.05, slab: 5.25, level: 0.13, band: 0.07, mullion: 0.004, frame: [0.6, 0.63, 0.62], metalness: 0.74, canopy: true }));
 
@@ -74,7 +85,11 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   add('deniz-podium', podium.panels, podiumMaterial());
   add('deniz-roof', podium.roof, roofMaterial());
   add('deniz-podium-trim', podium.trim, stoneTrimMaterial());
-  add('deniz-podium-vents', podium.vents, dark, false);
+  if (QUALITY.low) {
+    add('deniz-podium-vents', mergeGeometries([...phoneDark, podium.vents]) ?? podium.vents, dark, false);
+    for (const g of phoneDark) g.dispose();
+    podium.vents.dispose();
+  } else add('deniz-podium-vents', podium.vents, dark, false);
   // Phones keep the plain mirror glass; elsewhere the shops show through it.
   add('deniz-shop-glass', podium.shops, QUALITY.low ? mallGlass('shops', { tint: 0x557a84, floor: 4.15, slab: 8.3, level: 0.2, sea, band: 0.035, mullion: 0.022 }) : shopInteriorMaterial());
 

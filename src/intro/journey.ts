@@ -66,11 +66,11 @@ const INTRO_LAYER = 9;
 const TRAIN = { x: 505, y: 7.2, z0: 1240, heading: Math.PI } as const;
 /** m/s: gliding while the story is told, slowing to a drift once the invitation is up. */
 const SPEED = { story: 6, drift: 1.6 } as const;
-/** Where the journey lands: on the Boulevard south of Deniz Mall, looking up at the Flame Towers. */
-const LANDING = { x: -40, z: 1000, yaw: MathUtils.degToRad(80), pitch: MathUtils.degToRad(6) } as const;
+/** Where the journey lands: on the Boulevard by the sea railing south of Deniz Mall, the Flame Towers and the TV Tower ahead. */
+const LANDING = { x: -25, z: 960, yaw: MathUtils.degToRad(85), pitch: MathUtils.degToRad(3) } as const;
 
 /** The flight's arc: meters it climbs over the bay, and the height it comes in from over the water. */
-const FLIGHT = { rise: 70, approach: 34 } as const;
+const FLIGHT = { rise: 150, approach: 55 } as const;
 
 /** The mist over the sea while the city is built, and the clear air it lifts to. */
 const MIST = 0.0034;
@@ -136,10 +136,14 @@ const smoother = (t: number) => {
   return x * x * x * (x * (x * 6 - 15) + 10);
 };
 
-/** Progress along the flight with a starting speed `k` (in path lengths per duration) and a soft stop. */
+/**
+ * Progress along the flight: leaving the glass at speed `k` (path lengths per duration), surging to
+ * full speed in the first third, then a long glide down to a soft stop.
+ */
 const flightCurve = (x: number, k: number) => {
   const t = MathUtils.clamp(x, 0, 1);
-  return k * t + (10 - 6 * k) * t ** 3 + (8 * k - 15) * t ** 4 + (6 - 3 * k) * t ** 5;
+  const w = MathUtils.clamp(k / 4, 0, 0.5);
+  return (1 - w) * (6 * t * t - 8 * t ** 3 + 3 * t ** 4) + w * (1 - (1 - t) ** 4);
 };
 
 export async function startIntro(world: IntroWorld): Promise<Journey> {
@@ -293,6 +297,7 @@ export class Journey {
   ready(city: IntroCity): void {
     this.city = city;
     this.cityReady = true;
+    performance.mark('intro:ready');
     this.world.scene.remove(this.sea);
     this.sea.geometry.dispose();
     this.world.camera.layers.set(0);
@@ -308,6 +313,7 @@ export class Journey {
   private begin(): void {
     if (this.stage !== 'card') return;
     this.stage = 'story';
+    performance.mark('intro:story');
     this.story = 0;
     this.beganAt = performance.now();
     this.sound.start(T.line2);
@@ -322,6 +328,7 @@ export class Journey {
     this.skipRequested = true;
     if (this.stage === 'card') {
       this.stage = 'story';
+      performance.mark('intro:story');
       this.overlay.begun();
     }
     this.startBuild?.();
@@ -374,6 +381,7 @@ export class Journey {
   private timeline(s: number): void {
     if (this.stage === 'story' && this.cityReady && this.districtReady && s >= T.revealEarliest && !this.skipRequested) {
       this.stage = 'reveal';
+      performance.mark('intro:reveal');
       this.revealAt = s;
       this.line2OutAt = Math.max(T.line2MinOut, s + 4.5);
       this.sound.khazri();
@@ -396,6 +404,7 @@ export class Journey {
       cityLightUniforms.cityLights.value = 0.7 * (0.35 + 0.65 * lights);
       if (this.inviteAt >= 0 && s >= this.inviteAt && this.stage === 'reveal') {
         this.stage = 'invite';
+        performance.mark('intro:invite');
         this.overlay.invite(() => this.chooseEyes());
       }
     } else if (this.cityReady) {
@@ -475,6 +484,7 @@ export class Journey {
   private chooseEyes(): void {
     if (this.stage !== 'invite') return;
     this.stage = 'finale';
+    performance.mark('intro:finale');
     this.finaleAt = this.clock;
     this.overlay.chosen();
     this.sound.magic(F.magicIn[0] - 0.3);
@@ -566,10 +576,12 @@ export class Journey {
     const span = Math.hypot(fl.p3.x - fl.p0.x, fl.p3.z - fl.p0.z);
     fl.p1.copy(fl.p0).addScaledVector(out, span * 0.3);
     fl.p1.y += FLIGHT.rise;
-    fl.p2.copy(fl.p3).addScaledVector(fwd, -span * 0.42);
+    // Coming in over the water from the south-east (wide of Deniz Mall), turning to the landing view at the end.
+    fl.p2.copy(fl.p3).addScaledVector(this.v1.set(-fwd.x, 0, -fwd.z + 0.6).normalize(), span * 0.42);
     fl.p2.y += FLIGHT.approach;
     // What the camera looks at: far out ahead of the window at first, then the city in front of the landing.
-    fl.from.copy(fl.p0).addScaledVector(out, 1500);
+    fl.from.copy(fl.p0).addScaledVector(out, 520);
+    fl.from.y = SURFACE_Y;
     fl.to.copy(fl.p3).addScaledVector(fwd, 400);
     fl.to.y += 400 * Math.tan(LANDING.pitch);
     // Rough length of the curve.
@@ -596,6 +608,7 @@ export class Journey {
     const { camera, post, scene } = this.world;
     const finish = () => {
       this.stage = 'done';
+      performance.mark('intro:done');
       this.active = false;
       const ground = Math.max(this.city!.terrain.heightAt(LANDING.x, LANDING.z), 0);
       player.restore('walk', LANDING.x, ground + 1.7, LANDING.z, LANDING.yaw, LANDING.pitch);

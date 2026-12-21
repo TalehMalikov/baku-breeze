@@ -75,22 +75,23 @@ void main() {
 		float reach = smoothstep( 0.0, 1.0, uMagic * 1.25 - inner * 0.85 );
 		vec2 q = vPane * 3.2;
 		vec2 flow = vec2( mFbm( q + vec2( t * 0.22, - t * 0.15 ) ), mFbm( q + vec2( 4.3 - t * 0.18, 1.7 + t * 0.2 ) ) );
-		float veins = mFbm( q * 1.6 + flow * 2.4 + vec2( 0.0, t * 0.35 ) );
-		veins = pow( smoothstep( 0.5, 0.85, veins ), 2.2 );
+		// Thin threads of light (contours of the flowing noise), like frost drawn in gold.
+		float c = mFbm( q * 1.1 + flow * 2.2 + vec2( 0.0, t * 0.3 ) ) * 7.0 - t * 0.25;
+		float veins = pow( 1.0 - abs( fract( c ) * 2.0 - 1.0 ), 16.0 ) * smoothstep( 0.38, 0.62, mFbm( q * 0.6 - t * 0.12 ) );
 		float rim = exp( d / 0.03 );
 		float sparkle = step( 0.988, mHash( floor( vPane * 160.0 ) + floor( t * 9.0 ) ) ) * 1.2;
 		vec3 gold = vec3( 1.0, 0.72, 0.36 );
 		vec3 white = vec3( 1.0, 0.93, 0.82 );
-		col += ( gold * ( veins * 0.32 + 0.008 ) + white * sparkle * ( 0.15 + veins ) ) * reach * uMagic;
-		col += mix( gold, white, 0.4 ) * rim * uMagic * 0.35;
+		col += ( gold * ( veins * 0.45 + 0.004 ) + white * sparkle * ( 0.08 + veins ) ) * reach * uMagic;
+		col += gold * rim * uMagic * 0.3;
 	}
 	if ( uDissolve > 0.0 ) {
 		// Burns away from the middle out, along a ragged glowing edge.
 		float n = mFbm( vPane * 5.0 + 3.7 ) * 0.55 + ( 1.0 - inner ) * 0.45 + length( vPane / uHalf ) * 0.15;
 		float edge = uDissolve * 1.25 - n;
 		if ( edge > 0.04 ) discard;
-		float burn = exp( - abs( edge ) / 0.02 );
-		col += vec3( 1.0, 0.72, 0.38 ) * burn * 1.1 + vec3( 1.0, 0.95, 0.85 ) * pow( burn, 6.0 ) * 2.4;
+		float burn = exp( - abs( edge ) / 0.012 );
+		col += vec3( 1.0, 0.66, 0.3 ) * burn * 0.7 + vec3( 1.0, 0.9, 0.7 ) * pow( burn, 8.0 ) * 1.2;
 	}
 	gl_FragColor = vec4( col, 1.0 );
 }`;

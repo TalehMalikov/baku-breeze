@@ -101,7 +101,7 @@ vec3 tvLed( float h ) {
 	float t = mod( tvTime + 40.0, 240.0 );
 	float toFlag = smoothstep( 118.0, 128.0, t ) * ( 1.0 - smoothstep( 168.0, 178.0, t ) );
 	float toLime = smoothstep( 168.0, 178.0, t ) * ( 1.0 - smoothstep( 228.0, 238.0, t ) );
-	vec3 blue = vec3( 0.05, 0.3, 1.0 );
+	vec3 blue = vec3( 0.025, 0.2, 1.0 );
 	vec3 flag = mix( vec3( 0.12, 0.8, 0.1 ), vec3( 1.0, 0.08, 0.1 ), smoothstep( 62.0, 66.0, h ) );
 	flag = mix( flag, vec3( 0.0, 0.48, 1.0 ), smoothstep( 128.0, 132.0, h ) );
 	vec3 lime = vec3( 0.6, 1.0, 0.08 );
@@ -137,17 +137,21 @@ const COLOR = /* glsl */ `
 		tvRough = 0.7;
 	} else if ( tvKind < 2.5 ) {
 		// White-painted concrete: a faint mottle, darker streaks where rain runs down, the lines of the 4 m formwork lifts.
-		float col = floor( ( tvA + 3.14159 ) / 6.2832 * 120.0 );
-		float streak = tvHash( vec2( col, 7.0 ) ) * tvHash( vec2( floor( col / 3.0 ), 3.0 ) );
-		float mottle = tvHash( vec2( col, floor( tvH / 4.0 ) ) );
-		vec3 c = vec3( 0.78, 0.78, 0.755 ) * ( 0.96 + 0.05 * mottle * ( 1.0 - tvFar ) );
-		c *= 1.0 - 0.09 * streak * ( 1.0 - 0.5 * tvFar );
+		// Streaks: smooth noise round the tower (seamless: 120 cells to a turn), fading in and out with height.
+		float sx = ( tvA + 3.14159 ) / 6.2832 * 120.0;
+		float s0 = floor( sx );
+		float sf = smoothstep( 0.0, 1.0, fract( sx ) );
+		float streak = mix( tvHash( vec2( mod( s0, 120.0 ), 7.0 ) ), tvHash( vec2( mod( s0 + 1.0, 120.0 ), 7.0 ) ), sf );
+		streak *= smoothstep( 0.3, 0.8, mix( tvHash( vec2( mod( s0, 120.0 ), floor( tvH / 9.0 ) ) ), tvHash( vec2( mod( s0 + 1.0, 120.0 ), floor( tvH / 9.0 ) ) ), sf ) );
+		float mottle = tvHash( vec2( floor( sx / 2.0 ), floor( tvH / 4.0 ) ) );
+		vec3 c = vec3( 0.78, 0.78, 0.755 ) * ( 0.975 + 0.035 * mottle * ( 1.0 - tvFar ) );
+		c *= 1.0 - 0.08 * streak * ( 1.0 - 0.5 * tvFar );
 		float lift = tvLine( tvH / 4.0, 0.004, tvFwH / 4.0 * 1.5 ) * ( 1.0 - tvFar );
 		c *= 1.0 - 0.1 * lift;
 		// Grime gathers just above each lift line and at the foot.
 		c *= 1.0 - 0.05 * ( 1.0 - smoothstep( 0.0, 0.6, fract( tvH / 4.0 ) ) ) * ( 1.0 - tvFar );
 		c *= 0.9 + 0.1 * smoothstep( 8.0, 20.0, tvH );
-		float wash = 0.95 - 0.3 * smoothstep( 20.0, 150.0, tvH );
+		float wash = 0.7 - 0.2 * smoothstep( 20.0, 150.0, tvH );
 		float glowIn = 0.0;
 		if ( tvKind < 1.5 ) {
 			// Little windows straight up from the lattice windows, every 11 m, small and tall by turns, with a stain under each.
@@ -186,8 +190,8 @@ const COLOR = /* glsl */ `
 			tvRough = mix( 0.8, 0.45, slot * lat );
 			tvMetal = 0.3 * slot * lat;
 			// Lit from inside after dark.
-			glowIn = slot * ( 1.0 - lat ) * 2.2;
-			tvEmit += tvLedC * slot * lat * 0.5;
+			glowIn = slot * ( 1.0 - lat ) * 1.6;
+			tvEmit += tvLedC * slot * lat * 0.35;
 		}
 		tvCol = c;
 		tvEmit += c * tvLedC * wash + tvLedC * glowIn;
@@ -195,15 +199,15 @@ const COLOR = /* glsl */ `
 		// A tray's fascia: white panels with fine joints, lines of LEDs along its top and bottom edges.
 		float n = vTvTag.w;
 		float x = ( tvA + 3.14159 ) / 6.2832 * n;
-		float joint = tvLine( x, 0.012, tvFa / 6.2832 * n * 1.5 ) * ( 1.0 - tvFar );
+		float joint = tvLine( x, 0.006, tvFa / 6.2832 * n * 1.5 ) * ( 1.0 - tvFar );
 		float y0 = vTvTag.y;
 		float y1 = vTvTag.z;
 		float lip = tvBand( tvH, y1 - 0.18, y1, tvFwH ) + tvBand( tvH, y0, y0 + 0.18, tvFwH );
-		vec3 c = vec3( 0.8, 0.8, 0.78 ) * ( 1.0 - 0.18 * joint );
-		c *= 1.0 - 0.06 * smoothstep( y0 + 0.5, y0, tvH ); // a little grime on the bottom edge
+		vec3 c = vec3( 0.8, 0.8, 0.78 ) * ( 1.0 - 0.07 * joint );
+		c *= 1.0 - 0.07 * ( 1.0 - smoothstep( y0, y0 + 0.6, tvH ) ); // a little grime on the bottom edge
 		tvCol = c;
 		tvRough = 0.55;
-		tvEmit = c * tvLedC * 1.1 + mix( tvLedC, vec3( 0.9, 0.95, 1.0 ), 0.35 ) * lip * 2.4;
+		tvEmit = c * tvLedC * 0.75 + mix( tvLedC, vec3( 0.9, 0.95, 1.0 ), 0.35 ) * lip * 2.2;
 	} else if ( tvKind < 4.5 ) {
 		// The mast: red and white bands, panel seams every 2 m.
 		float h = tvH;
@@ -211,12 +215,14 @@ const COLOR = /* glsl */ `
 		vec3 white = vec3( 0.8, 0.8, 0.78 );
 		vec3 c = mix( white, vec3( 0.55, 0.05, 0.035 ), red );
 		c = mix( c, vec3( 0.62, 0.63, 0.63 ), step( 286.0, h ) );
-		float seam = max( tvLine( h / 2.0, 0.01, tvFwH / 2.0 * 1.5 ), tvLine( ( tvA + 3.14159 ) / 6.2832 * 8.0, 0.01, tvFa / 6.2832 * 8.0 * 1.5 ) ) * ( 1.0 - tvFar );
-		c *= 1.0 - 0.15 * seam;
+		// Bolted flanges between the mast's sections every 6.5 m, a cable tray up one side.
+		float seam = tvLine( ( h - 200.8 ) / 6.5, 0.012, tvFwH / 6.5 * 1.5 ) * ( 1.0 - tvFar );
+		float tray = ( 1.0 - smoothstep( 0.09, 0.09 + tvArc * 1.5, abs( tvA - 1.2 ) * tvR ) ) * ( 1.0 - tvFar );
+		c *= ( 1.0 - 0.2 * seam ) * ( 1.0 - 0.35 * tray );
 		tvCol = c;
 		tvRough = 0.5;
 		tvMetal = 0.2;
-		tvEmit = mix( white, c, 0.5 ) * tvLedC * 0.55;
+		tvEmit = mix( white, c, 0.5 ) * tvLedC * 0.42;
 	} else if ( tvKind < 5.5 ) {
 		// The base building: cream render in bands of windows, a storey to each.
 		float storeys = vTvTag.y;
@@ -253,7 +259,7 @@ const COLOR = /* glsl */ `
 		vec3 c = vec3( 0.8, 0.8, 0.78 ) * ( 0.97 + 0.03 * tvHash( vec2( floor( x * 3.0 ), 1.0 ) ) );
 		tvCol = mix( c, vec3( 0.04, 0.05, 0.06 ), hole );
 		tvRough = mix( 0.6, 0.1, hole );
-		tvEmit = c * tvLedC * 0.95 + vec3( 0.75, 0.88, 1.0 ) * hole * 3.0;
+		tvEmit = c * tvLedC * 0.7 + vec3( 0.75, 0.88, 1.0 ) * hole * 3.0;
 	} else if ( tvKind < 8.5 ) {
 		// A soffit: pale gray with a ring of downlights.
 		float n = 36.0;
@@ -261,13 +267,13 @@ const COLOR = /* glsl */ `
 		float lamp = ( 1.0 - smoothstep( 0.12, 0.2, abs( fract( x ) - 0.5 ) * 6.2832 / n * tvR ) ) * ( 1.0 - smoothstep( 0.12, 0.2, abs( tvR - vTvTag.y ) ) );
 		tvCol = vec3( 0.62, 0.62, 0.6 );
 		tvRough = 0.7;
-		tvEmit = tvCol * tvLedC * 0.8 + vec3( 1.0, 0.92, 0.8 ) * lamp * 4.0;
+		tvEmit = tvCol * tvLedC * 0.55 + vec3( 1.0, 0.92, 0.8 ) * lamp * 4.0;
 	} else if ( tvKind < 9.5 ) {
 		// Glazing: dark glass in narrow panes; warm light inside after dark (the restaurant brightest).
 		float rest = vTvTag.w;
 		float n = mix( 64.0, 96.0, rest );
 		float x = ( tvA + 3.14159 ) / 6.2832 * n;
-		float mull = tvLine( x, 0.04, tvFa / 6.2832 * n * 1.5 );
+		float mull = tvLine( x, mix( 0.04, 0.025, rest ), tvFa / 6.2832 * n * 1.5 );
 		float v = ( tvH - vTvTag.y ) / max( vTvTag.z - vTvTag.y, 0.1 );
 		float fwv = tvFwH / max( vTvTag.z - vTvTag.y, 0.1 );
 		mull = max( mull, tvLine( v, 0.04, fwv * 1.5 ) );
@@ -277,10 +283,12 @@ const COLOR = /* glsl */ `
 		tvCol = mix( vec3( 0.025, 0.035, 0.045 ), vec3( 0.2, 0.2, 0.2 ), mull );
 		tvRough = mix( 0.05, 0.5, mull );
 		tvMetal = mix( 0.6, 0.3, mull );
-		// Inside: the restaurant's warm lamps and tables, the technical floors cooler and patchier.
-		vec3 warm = vec3( 1.0, 0.74, 0.46 ) * ( 0.75 + 0.5 * h ) * ( 0.7 + 0.3 * smoothstep( 0.2, 0.8, v ) );
-		vec3 cool = vec3( 0.8, 0.88, 1.0 ) * step( 0.5, h ) * 0.6;
-		tvEmit = mix( cool, warm * 1.4, rest ) * ( 1.0 - mull );
+		// Inside: the restaurant's warm light, brightest at table height, varying a little from bay to
+		// bay; the technical floors mostly dark with a few cool lit rooms.
+		float tables = 0.7 + 0.3 * tvBand( v, 0.15, 0.55, fwv * 2.0 );
+		vec3 warm = vec3( 1.0, 0.72, 0.42 ) * ( 0.8 + 0.2 * h ) * mix( tables, 0.8, far );
+		vec3 cool = vec3( 0.78, 0.86, 1.0 ) * step( 0.68, h ) * ( 0.25 + 0.2 * fract( h * 9.7 ) );
+		tvEmit = mix( cool, warm * 0.8, rest ) * ( 1.0 - mull );
 		tvDay = vec3( 0.9, 0.75, 0.55 ) * 0.02 * rest * ( 1.0 - mull );
 	} else if ( tvKind < 10.5 ) {
 		// Flat roofs: gray membrane in strips, a little patchy.

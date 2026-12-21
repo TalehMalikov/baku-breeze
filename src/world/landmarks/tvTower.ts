@@ -123,27 +123,36 @@ function buildTower(b: MeshBuilder, g: number, low: boolean): void {
   // The equipment deck: a concrete core, two steel grating platforms, panel antennas and microwave dishes.
   lathe([TK.shaft, 0, 0, 0], [[4.6, 186.6], [4.6, 200.8]], fine);
   for (const y of [190.8, 196.6]) {
-    lathe([TK.steel, 0.5, 0, 0], [[4.6, y], [9.2, y]], fine);
-    lathe([TK.steel, 0.5, 0, 0], [[9.2, y], [9.2, y + 0.35]], fine);
-    lathe([TK.steel, 0.5, 0, 0], [[9.2, y + 0.35], [4.6, y + 0.35]], fine);
+    lathe([TK.steel, 0.32, 0, 0], [[4.6, y], [9.2, y]], fine);
+    lathe([TK.steel, 0.32, 0, 0], [[9.2, y], [9.2, y + 0.3]], fine);
+    lathe([TK.steel, 0.32, 0, 0], [[9.2, y + 0.3], [4.6, y + 0.3]], fine);
   }
-  const panels = low ? 6 : 12;
-  for (const [y0, r, phase] of [[191.4, 5.3, 0.2], [197.2, 5.1, 0.45]] as const) {
+  // Steel posts round the deck's rim from the dome to the mast's foot.
+  b.tag = [TK.steel, 0.3, 0, 0];
+  const posts = low ? 6 : 12;
+  for (let k = 0; k < posts; k++) {
+    const a = 0.13 + (k / posts) * Math.PI * 2;
+    const [x, , z] = at(8.7, a, 0);
+    b.box(x, z, g + 185.4, g + 200.8, 0.22, 0.22, a);
+  }
+  // Panel antennas, white and gray, crowded round the platforms' edges.
+  const panels = low ? 8 : 18;
+  for (const [y0, r, phase] of [[187.0, 7.2, 0.05], [191.1, 8.3, 0.2], [196.9, 8.1, 0.45]] as const) {
     for (let k = 0; k < panels; k++) {
-      const a = phase + (k / panels) * Math.PI * 2;
-      b.tag = [TK.steel, k % 3 === 0 ? 0.55 : 0.85, 0, 0];
-      const [x, , z] = at(r, a, 0);
-      b.box(x, z, g + y0, g + y0 + (k % 2 ? 2.6 : 3.1), 0.55, 0.28, a + Math.PI / 2);
+      if (y0 < 190 && k % 2) continue;
+      const a = phase + ((k + 0.3 * Math.sin(k * 7.1)) / panels) * Math.PI * 2;
+      b.tag = [TK.steel, k % 3 === 0 ? 0.45 : 0.85, 0, 0];
+      const [x, , z] = at(r - (k % 2) * 0.6, a, 0);
+      b.box(x, z, g + y0, g + y0 + (k % 2 ? 2.4 : 3.2), 0.5, 0.25, a + Math.PI / 2);
     }
   }
   if (!low) {
-    b.tag = [TK.dish, 0, 0, 0];
-    for (const [y, a, r] of [[192.2, 0.7, 0.9], [192.0, 2.4, 0.75], [192.3, 4.1, 0.9], [198.0, 1.5, 0.7], [197.9, 3.3, 0.85], [198.1, 5.4, 0.7]] as const) {
-      const c = at(7.0, a, y);
-      drum(b, c, [Math.cos(a), 0, Math.sin(a)], r, 0.55, 12);
-      b.tag = [TK.steel, 0.5, 0, 0];
-      strut(b, at(5.0, a, y - 0.1), at(7.0, a, y - 0.1), 0.15);
-      b.tag = [TK.dish, 0, 0, 0];
+    // Microwave links: dark radome drums on short arms.
+    for (const [y, a, r] of [[192.4, 0.7, 0.95], [192.1, 2.4, 0.8], [192.5, 4.1, 0.95], [193.6, 5.3, 0.6], [198.2, 1.5, 0.75], [198.0, 3.3, 0.9], [198.3, 5.4, 0.7]] as const) {
+      b.tag = [TK.steel, 0.26, 0, 0];
+      drum(b, at(7.4, a, y), [Math.cos(a), 0, Math.sin(a)], r, 0.6, 12);
+      b.tag = [TK.steel, 0.4, 0, 0];
+      strut(b, at(5.0, a, y - 0.1), at(7.4, a, y - 0.1), 0.15);
     }
   }
 

@@ -3,6 +3,7 @@ import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import { DrapeBuilder } from '../drape';
 import { addGroundDetail, GROUND_KIND } from '../groundDetail';
+import { patchMaterial } from '../../render/patches';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from '../surfaces';
 import type { Terrain } from '../terrain';
 import { plantTrees, type TreeSpot } from '../trees';
@@ -307,27 +308,21 @@ export function buildTowerSite(b: MeshBuilder, terrain: Terrain, g: number, low:
     return { extras, footprints };
   }
 
-  extras.push(groundsMesh(terrain, ring));
+  extras.push(woodsMesh(terrain), groundsMesh(terrain, ring));
   extras.push(detailMesh(terrain, g));
   plantTrees(treeSpots(ring));
   return { extras, footprints };
 }
 
-/** The woods' floor, the lawns inside the fence, the forecourt's paving and the service road, draped on the ground. */
+/** The lawns inside the fence, the forecourt's paving and the service road, draped on the ground. */
 function groundsMesh(terrain: Terrain, ring: V2[]): Mesh {
   const builder = new DrapeBuilder(terrain, DRAPE_LIFT + 0.01, true);
-  const fill = (poly: V2[]) => {
-    const contour = poly.map(([x, z]) => new Vector2(x, z));
-    for (const [a, b, c] of ShapeUtils.triangulateShape(contour, [])) builder.triangle(contour[a].x, contour[a].y, contour[b].x, contour[b].y, contour[c].x, contour[c].y);
-  };
   builder.setSurface(GROUND_KIND.grass);
-  builder.setColor(new Color('#69694a'));
-  for (const w of WOODS) fill(w);
-  builder.setColor(new Color('#8a8a5e'));
-  fill(GROUNDS);
+  builder.setColor(new Color('#7d9568'));
+  fill(builder, GROUNDS);
   builder.setSurface(GROUND_KIND.plaza);
   builder.setColor(new Color('#bcb5a6'));
-  fill(offsetRing(ring, 7));
+  fill(builder, offsetRing(ring, 7));
   builder.setColor(new Color('#6a6c70'));
   for (const [line, half] of [[LOOP, 2.75], [SPUR, 3.2]] as const) {
     builder.setSurface(GROUND_KIND.service, half);
@@ -336,6 +331,43 @@ function groundsMesh(terrain: Terrain, ring: V2[]): Mesh {
   const material = surfaceMaterial();
   addGroundDetail(material);
   return surfaceMesh(builder.build(), material, LAYER.areas + 0.6, 'tv-tower-grounds');
+}
+
+/** The pine woods' floor: dry needles and earth, darker in patches, under the trees. */
+function woodsMesh(terrain: Terrain): Mesh {
+  const builder = new DrapeBuilder(terrain, DRAPE_LIFT + 0.01, true);
+  builder.setColor(new Color('#6f6549'));
+  for (const w of WOODS) fill(builder, w);
+  const material = surfaceMaterial();
+  patchMaterial(material, 'tv-woods-floor', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vTvWood;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTvWood = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vTvWood;\n${WOOD_NOISE}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+	float tvN = tvWoodNoise( vTvWood * 0.08 ) * 0.6 + tvWoodNoise( vTvWood * 0.5 ) * 0.4;
+	diffuseColor.rgb *= mix( vec3( 0.55, 0.6, 0.5 ), vec3( 1.15, 1.08, 0.95 ), tvN );`,
+      );
+  });
+  return surfaceMesh(builder.build(), material, LAYER.areas + 0.5, 'tv-tower-woods');
+}
+
+const WOOD_NOISE = /* glsl */ `
+float tvWoodHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float tvWoodNoise( vec2 p ) {
+	vec2 i = floor( p );
+	vec2 f = fract( p );
+	f = f * f * ( 3.0 - 2.0 * f );
+	return mix( mix( tvWoodHash( i ), tvWoodHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( tvWoodHash( i + vec2( 0.0, 1.0 ) ), tvWoodHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}
+`;
+
+function fill(builder: DrapeBuilder, poly: V2[]): void {
+  const contour = poly.map(([x, z]) => new Vector2(x, z));
+  for (const [a, b, c] of ShapeUtils.triangulateShape(contour, [])) builder.triangle(contour[a].x, contour[a].y, contour[b].x, contour[b].y, contour[c].x, contour[c].y);
 }
 
 /** A road ribbon along a line, mitered at its bends, with (along, across) coordinates for the ground's detail. */

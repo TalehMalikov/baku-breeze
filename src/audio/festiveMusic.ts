@@ -156,26 +156,22 @@ export class FestiveMusic {
       v.level = this.season ? loudness(d) : 0;
       loudest = Math.max(loudest, v.level);
     }
-    if (!this.buffer) {
-      if (!this.rendering && this.wantOn && this.season) {
-        this.rendering = true;
-        renderMedley().then(
-          (buffer) => {
-            this.buffer = buffer;
-            this.start();
-          },
-          (err: unknown) => console.warn('New Year music unavailable:', err),
-        );
-      }
-      return;
+    if (!this.buffer && !this.rendering && this.wantOn && this.season) {
+      this.rendering = true;
+      renderMedley().then(
+        (buffer) => {
+          this.buffer = buffer;
+          this.start();
+        },
+        (err: unknown) => console.warn('New Year music unavailable:', err),
+      );
     }
-    if (!this.playing) return;
     // Asleep while there's nothing to hear (saves the battery); awake again on the way back.
-    const audible = this.wantOn && loudest > 0;
+    const audible = this.playing && this.wantOn && loudest > 0;
     this.quietFor = audible ? 0 : this.quietFor + dt;
     if (audible && ctx.state === 'suspended') ctx.resume().catch(() => undefined);
     else if (this.quietFor > 3 && ctx.state === 'running') ctx.suspend().catch(() => undefined);
-    if (ctx.state !== 'running') return;
+    if (!this.playing || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     for (const v of this.voices) {
       if (Math.abs(v.level - v.sent) < 0.002) continue;

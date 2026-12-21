@@ -87,7 +87,7 @@ export function tvTowerMaterial(): MeshStandardMaterial {
 const BEACON_VERTEX = /* glsl */ `
 if ( tag.x > 12.5 ) {
 	vec3 tvC = tvAxis + tag.yzw;
-	float tvS = 1.0 + cityLights * clamp( distance( cameraPosition, ( modelMatrix * vec4( tvC, 1.0 ) ).xyz ) / 200.0, 0.0, 40.0 );
+	float tvS = 1.0 + cityLights * clamp( distance( cameraPosition, ( modelMatrix * vec4( tvC, 1.0 ) ).xyz ) / 120.0, 0.0, 40.0 );
 	transformed = tvC + ( transformed - tvC ) * tvS;
 }`;
 
@@ -336,7 +336,7 @@ const COLOR = /* glsl */ `
 		float blink = mix( 1.0, smoothstep( 0.0, 0.05, f ) * ( 1.0 - smoothstep( 0.45, 0.5, f ) ), flash );
 		tvCol = vec3( 0.3, 0.025, 0.02 );
 		tvRough = 0.3;
-		tvEmit = vec3( 1.0, 0.1, 0.04 ) * mix( 4.0, 9.0, flash ) * blink;
+		tvEmit = vec3( 1.0, 0.1, 0.04 ) * mix( 2.0, 3.6, flash ) * blink;
 	}
 	diffuseColor.rgb = tvCol;
 `;

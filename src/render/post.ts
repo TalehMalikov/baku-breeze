@@ -48,7 +48,10 @@ vec4 scrubTexel( vec4 c ) {
  * The outset is the exact inverse of the inset: three.js's outset leaves an eighth of the red
  * primary in blue, which turned the flag's red, red buses and the Flame Towers' red flames pink.
  */
-export const TONE_LOOK = { power: 1.08, saturation: 1.25 };
+export const TONE_LOOK = { power: 1.1, saturation: 1.38 };
+/** S-curve strength in display space: deeper shadows and brighter highlights, so the city doesn't read pale. */
+const TONE_S_CURVE = 0.4;
+const TONE_WHITE_BALANCE = [0.96, 1.0, 1.06];
 const AGX_INSET = new Matrix3().set(
   0.856627153315983, 0.0951212405381588, 0.0482516061458583,
   0.137318972929847, 0.761241990602591, 0.101439036467562,
@@ -62,6 +65,8 @@ vec3 CustomToneMapping( vec3 color ) {
 	const float AgxMinEv = - 12.47393;
 	const float AgxMaxEv = 4.026069;
 	color *= toneMappingExposure / 0.6;
+	// A slightly cool white balance: clear-air daylight, so limestone reads gray-beige rather than yellow.
+	color *= vec3( ${TONE_WHITE_BALANCE.map((v) => v.toFixed(3)).join(', ')} );
 	color = LINEAR_SRGB_TO_LINEAR_REC2020 * color;
 	color = AgXInsetMatrix * color;
 	color = max( color, 1e-10 );
@@ -71,6 +76,7 @@ vec3 CustomToneMapping( vec3 color ) {
 	color = agxDefaultContrastApprox( color );
 	// The look, in AgX's display-encoded space: a touch more contrast and color.
 	color = pow( max( color, vec3( 0.0 ) ), vec3( toneLook.x ) );
+	color = mix( color, color * color * ( 3.0 - 2.0 * color ), ${TONE_S_CURVE.toFixed(2)} );
 	float toneLuma = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
 	color = toneLuma + toneLook.y * ( color - toneLuma );
 	color = AgXOutsetMatrix * color;

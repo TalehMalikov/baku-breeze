@@ -8,7 +8,7 @@ import { addGroundDetail } from './groundDetail';
 import type { Terrain } from './terrain';
 
 const EMBANKMENT_BOTTOM = -1.5; // meters; the shore wall reaches below the water
-const GROUND_COLOR = 0xb3a994;
+const GROUND_COLOR = 0xa29e94; // gray-beige: warmer read as dust from above
 const EMBANKMENT_COLOR = 0x9a9282;
 
 /** Part of a land ring inside one terrain cell. */

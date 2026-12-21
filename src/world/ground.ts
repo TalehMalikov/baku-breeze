@@ -11,7 +11,7 @@ export function createGround(): Mesh {
   geometry.rotateX(-Math.PI / 2);
 
   const material = new MeshStandardMaterial({
-    color: 0xb3a994,
+    color: 0xa29e94,
     roughness: 0.95,
     metalness: 0,
     // Push the ground back in depth so lines drawn on it don't z-fight at grazing angles.

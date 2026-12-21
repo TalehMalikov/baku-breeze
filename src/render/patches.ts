@@ -32,7 +32,7 @@ function replace(source: string, find: string, add: string): string {
  * of every surface, a little less on surfaces facing straight up, which see
  * mostly sky.
  */
-const BOUNCE = { side: 0.034, up: 0.024, tint: [1.0, 0.93, 0.8] };
+const BOUNCE = { side: 0.034, up: 0.024, tint: [1.0, 0.96, 0.9] };
 
 export function addBounce(material: Material): void {
   patchMaterial(material, 'bounce', (shader) => {

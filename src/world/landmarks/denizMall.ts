@@ -1,4 +1,5 @@
 import { Group, Mesh, type BufferGeometry, type Material } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DenizMallData } from '../../data/denizMallData';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
@@ -8,6 +9,9 @@ import { normalize, SurfaceBuilder } from './denizKit';
 import { copperMaterial, darkMaterial, latticeMaterial, mallGlass, podiumMaterial, roofMaterial, shellMaterial, stoneTrimMaterial } from './denizMaterials';
 import { GlassWalls, HALF, PETALS, PetalShape, petalShells, PODIUM_TOP, type MallLayout } from './denizPetals';
 import { MeshBuilder, ringArea, toV2, type V2, type V3 } from './meshBuilder';
+import { shopInteriorMaterial } from './denizShops';
+import { createDenizCafes } from './denizCafe';
+import { QUALITY } from '../../render/quality';
 
 /**
  * Deniz Mall (2023) at the end of its pier on the Boulevard: a lotus of eight
@@ -53,15 +57,27 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   const shape = new PetalShape(L);
   const walls = new GlassWalls(L, shape);
   const shell = shellMaterial();
-  add('deniz-petals', petalShells(L, shape), shell);
-  const piers = walls.piers();
-  add('deniz-piers', piers.white, shell);
   const dark = darkMaterial();
-  add('deniz-pier-slots', piers.dark, dark, false);
-  add('deniz-glass', walls.glass(), mallGlass('walls', { tint: 0x4a7f86, floor: 1.4, slab: 5.2, level: 0.13, band: 0.05, mullion: 0.01, frame: [0.52, 0.56, 0.57] }));
+  // Phones get coarser petals and glass, which pays for the finer piers and glass walls, and draw
+  // the parts that share a material as one mesh (the petals with the piers, the slots with the vents).
+  const petals = petalShells(L, shape, QUALITY.low);
+  const piers = walls.piers();
+  const phoneDark: BufferGeometry[] = [];
+  if (QUALITY.low) {
+    add('deniz-petals', mergeGeometries([petals, piers.white]) ?? petals, shell);
+    petals.dispose();
+    piers.white.dispose();
+    phoneDark.push(piers.dark);
+  } else {
+    add('deniz-petals', petals, shell);
+    add('deniz-piers', piers.white, shell);
+    add('deniz-pier-slots', piers.dark, dark, false);
+  }
+  // Pale grey-green glass crossed by a light transom every 1.05 m (the walls' strong horizontal lines), thin mullions 3.6 m apart.
+  add('deniz-glass', QUALITY.low ? walls.glass(10, 24) : walls.glass(), mallGlass('walls', { tint: 0x3a6a88, floor: 1.05, slab: 5.25, level: 0.13, band: 0.05, mullion: 0.004, frame: [0.3, 0.34, 0.37], metalness: 0.72, canopy: true }));
 
   const b = bud(L);
-  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x2b5966, floor: 2.1, slab: 4.2, level: 0.2, metalness: 0.62 }));
+  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x2c5f72, floor: 2.1, slab: 4.2, level: 0.2, metalness: 0.66, diagrid: true }));
   add('deniz-bud-copper', b.copper, copperMaterial());
   add('deniz-bud-lattice', b.metal, latticeMaterial());
 
@@ -69,8 +85,15 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
   add('deniz-podium', podium.panels, podiumMaterial());
   add('deniz-roof', podium.roof, roofMaterial());
   add('deniz-podium-trim', podium.trim, stoneTrimMaterial());
-  add('deniz-podium-vents', podium.vents, dark, false);
-  add('deniz-shop-glass', podium.shops, mallGlass('shops', { tint: 0x557a84, floor: 4.15, slab: 8.3, level: 0.2, sea, band: 0.035, mullion: 0.022 }));
+  if (QUALITY.low) {
+    add('deniz-podium-vents', mergeGeometries([...phoneDark, podium.vents]) ?? podium.vents, dark, false);
+    for (const g of phoneDark) g.dispose();
+    podium.vents.dispose();
+  } else add('deniz-podium-vents', podium.vents, dark, false);
+  // Phones keep the plain mirror glass; elsewhere the shops show through it.
+  add('deniz-shop-glass', podium.shops, QUALITY.low ? mallGlass('shops', { tint: 0x557a84, floor: 4.15, slab: 8.3, level: 0.2, sea, band: 0.035, mullion: 0.022 }) : shopInteriorMaterial());
+
+  if (!QUALITY.low) group.add(createDenizCafes(L, terrain));
 
   return { group, footprints: [footprintFromRing(podiumRing), ...podium.stairs.map((r) => footprintFromRing(r))] };
 }
@@ -186,16 +209,17 @@ function podiumGeometry(
   // A plinth under the glass.
   band(panels, rShop + 0.15, -0.3, rShop + 0.15, 0.05, fixed(1, 0));
   band(panels, rShop + 0.15, 0.05, rShop, 0.05, fixed(0, 1));
-  // Vents along the fascia: dark slots every 6 m.
+  // Vents along the fascia: rows of small dark louvres every 3 m, in runs of seven with plain panels between.
   const fy = (f: number, a: number) => shopTop(a) + (PODIUM_TOP - shopTop(a)) * f;
   const fr = (f: number) => R + 0.3 - (FASCIA_BACK + 0.3) * f + 0.03;
-  const nv = Math.round((2 * Math.PI * R) / 6);
+  const nv = Math.round((2 * Math.PI * R) / 3);
   for (let k = 0; k < nv; k++) {
-    const a0 = L.phase + ((k + 0.2) / nv) * Math.PI * 2;
-    const a1 = L.phase + ((k + 0.75) / nv) * Math.PI * 2;
+    if (k % 12 >= 7) continue;
+    const a0 = L.phase + ((k + 0.12) / nv) * Math.PI * 2;
+    const a1 = L.phase + ((k + 0.88) / nv) * Math.PI * 2;
     const am = (a0 + a1) / 2;
     const [nr, ny] = fascia(am);
-    vents.flat([at(fr(0.35), a0, fy(0.35, a0)), at(fr(0.35), a1, fy(0.35, a1)), at(fr(0.62), a1, fy(0.62, a1)), at(fr(0.62), a0, fy(0.62, a0))], normalize([nr * Math.cos(am), ny, nr * Math.sin(am)]));
+    vents.flat([at(fr(0.5), a0, fy(0.5, a0)), at(fr(0.5), a1, fy(0.5, a1)), at(fr(0.66), a1, fy(0.66, a1)), at(fr(0.66), a0, fy(0.66, a0))], normalize([nr * Math.cos(am), ny, nr * Math.sin(am)]));
   }
 
   // The roof terrace: from the coping in to the glass walls' octagon.

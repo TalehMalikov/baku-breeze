@@ -59,6 +59,13 @@ import { SoundButton } from './ui/soundButton';
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
 
+// The cinematic intro at /intro/ (intro/index.html): a night train into Baku while the city loads.
+// Its code is its own chunk, fetched only on that page.
+const INTRO = document.documentElement.dataset.page === 'intro';
+const introModule = INTRO ? await import('./intro/journey') : null;
+// The data folder: the intro page sits one folder down, so a relative base starts one level up.
+const ROOT = INTRO && !import.meta.env.BASE_URL.startsWith('/') ? `../${import.meta.env.BASE_URL}` : import.meta.env.BASE_URL;
+
 const container = document.getElementById('app');
 if (!container) throw new Error('Missing #app container');
 
@@ -82,7 +89,7 @@ const post = new PostProcessing(renderer, scene, camera);
 const lighting = new Lighting(renderer, scene);
 lighting.nightSky.setPixelRatio(renderer.getPixelRatio());
 const START_HOUR = 13; // Baku local time: the sun near its highest, in any season
-const startTime = readTimeFromHash() ?? bakuToday(START_HOUR);
+const startTime = readTimeFromHash() ?? introModule?.introTime() ?? bakuToday(START_HOUR);
 lighting.setTime(startTime);
 scene.add(createGround());
 
@@ -94,7 +101,9 @@ window.addEventListener('resize', () => {
 });
 
 const hud = new Hud();
-hud.setStatus('Loading Baku…');
+// The intro starts drawing its carriage at once and covers the loading with its story.
+const intro = introModule ? await introModule.startIntro({ renderer, scene, camera, post, lighting, hud }) : null;
+if (!intro) hud.setStatus('Loading Baku…');
 
 let data;
 let terrain;
@@ -103,7 +112,7 @@ let props: PropsData | null = null;
 let busStopsData: BusStopsData | null = null;
 let junctionInfo: JunctionsData | null = null;
 try {
-  const base = `${import.meta.env.BASE_URL}data/`;
+  const base = `${ROOT}data/`;
   const [cityData, terrainData, landmarkData, propsData, stopsData, junctionsData] = await Promise.all([
     loadCityData(`${base}area-a.json`),
     loadTerrainData(`${base}terrain-a.bin`),
@@ -133,8 +142,11 @@ try {
   terrain = new Terrain(terrainData);
 } catch (err) {
   hud.setStatus('Could not load the city data. Run npm run data:fetch, then reload.');
+  intro?.fail();
   throw err;
 }
+// The intro builds the city only once the journey has begun (the build holds up the page for seconds).
+if (intro) await intro.begun;
 // Azadliq Square and the avenue before Government House are ours: laid before the district's hole is cut.
 const azadliq = createAzadliqGround(terrain);
 prepareDriveAtBaku();
@@ -145,12 +157,14 @@ const crossroads = new Crossroads(data, junctionInfo, terrain, landmarks?.oldCit
 const city = createCity(data, terrain, landmarks, (builder) => crossroads.paint(builder));
 joinAzadliqGround(city.group, azadliq);
 scene.add(city.group);
+if (intro) await intro.breathe();
 // Nor do they stand in Highland Park's stairs or the funicular's cutting.
 if (props) props = highlandProps(props);
 // The floodlight masts along the square (their light joins the street lamps' when it is baked).
 const masts = createAzadliqMasts(terrain);
 if (masts) scene.add(masts);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
+if (intro) await intro.breathe();
 // The traffic drives the avenue's nine lanes before Government House (OSM maps four).
 const traffic = new Traffic(azadliqTraffic(data), terrain);
 // No cars down the odd street the district built over.
@@ -173,6 +187,7 @@ const pedestrians = new Pedestrians(data, terrain, {
 traffic.yieldTo(pedestrians.walkers);
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group, crossroads.group);
+if (intro) await intro.breathe();
 if (busStops) scene.add(busStops.group);
 // The Mirvari's sightseeing trips round the bay from the pier by the Sea Terminal.
 const boatTour = new BoatTour(terrain);
@@ -217,18 +232,20 @@ farShadow.addCasters(city.group);
 // The district from DriveAtBaku's map (his circuit; the Government House district on phones) arrives in the background.
 const district = DAB_ON ? new DriveAtBaku() : null;
 // Readied hidden, like the rest of the city, so it doesn't stall when it first comes into view.
-district
-  ?.load(`${import.meta.env.BASE_URL}data/dab/`, terrain, scene, farShadow, renderer, camera, (root) => warmUp(renderer, scene, camera, root))
+const districtLoading = district
+  ?.load(`${ROOT}data/dab/`, terrain, scene, farShadow, renderer, camera, (root) => warmUp(renderer, scene, camera, root))
   .catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
 
 // Prepare every shader, texture and buffer now, behind the loading message, so
 // nothing stalls the first time it comes into view (on phones, for up to seconds).
 // The lighting first, so the shaders compile for the sky's reflections and the sun as they'll be drawn.
 lighting.update(performance.now(), camera.position);
+if (intro) await intro.breathe();
 await warmUp(renderer, scene, camera);
 // Compiled and uploaded with the rest above; now shown only if it's the season on the clock.
 setSeasonDate(startTime);
-hud.setStatus(null);
+// With the intro, the regular hint waits until the journey lands in the city.
+if (!intro) hud.setStatus(null);
 
 const timePanel = new TimePanel(startTime, (t) => {
   lighting.setTime(t);
@@ -266,9 +283,11 @@ onSeason((on) => {
   music.setSeason(on);
   soundButton.setSeason(on);
 });
+// The city is built: the intro reveals it, and hands over to the player when it lands.
+intro?.ready({ player, music, terrain, district: districtLoading ?? null });
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -297,10 +316,16 @@ renderer.setAnimationLoop((timestamp) => {
   const dt = Math.min(timer.getDelta(), 0.1);
 
   boatTour.update(dt, camera);
-  touch.update(dt);
-  player.update(dt, input);
-  input.endFrame();
-  player.applyTo(camera, dt);
+  if (intro?.active) {
+    // The journey drives the camera until it lands in the city.
+    intro.update(dt, camera);
+    input.endFrame();
+  } else {
+    touch.update(dt);
+    player.update(dt, input);
+    input.endFrame();
+    player.applyTo(camera, dt);
+  }
 
   // Keep the shadowed area just ahead of the camera, sized to how much ground is in view.
   const sun = lighting.sun;

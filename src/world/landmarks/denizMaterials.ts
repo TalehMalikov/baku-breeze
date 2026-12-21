@@ -71,9 +71,9 @@ export function stoneTrimMaterial(): MeshStandardMaterial {
   return new MeshStandardMaterial({ color: 0xc9c5bc, roughness: 0.7, metalness: 0 });
 }
 
-/** Copper cladding in fine vertical louvers with panel joints; floodlit orange after dark. */
+/** Copper cladding in fine vertical louvers with panel joints; floodlit orange-pink after dark. */
 export function copperMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({ color: 0xa8653c, roughness: 0.38, metalness: 0.5 });
+  const material = new MeshStandardMaterial({ color: 0xbd6f55, roughness: 0.4, metalness: 0.38 });
   patchMaterial(material, 'deniz-copper', (shader) => {
     shader.uniforms.cityLights = cityLightUniforms.cityLights;
     shader.vertexShader = shader.vertexShader
@@ -99,9 +99,9 @@ export function copperMaterial(): MeshStandardMaterial {
         '#include <emissivemap_fragment>',
         /* glsl */ `#include <emissivemap_fragment>
 	if ( cityLights > 0.0 ) {
-		// Floodlit softly: warm, and paler than the copper's own colour, so it reads bronze rather than flaming orange.
-		vec3 cLit = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), 0.35 );
-		totalEmissiveRadiance += cLit * vec3( 1.0, 0.82, 0.62 ) * 0.14 * cityLights;
+		// Floodlit warm white, so the copper glows salmon-pink as in night photos rather than flaming orange.
+		vec3 cLit = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), 0.15 );
+		totalEmissiveRadiance += cLit * vec3( 1.0, 0.84, 0.74 ) * 0.2 * cityLights;
 	}`,
       );
   });
@@ -143,9 +143,9 @@ export function mallGlass(
 		vec2 ddW = max( fwidth( ddS ), vec2( 1e-4 ) );
 		vec2 ddF = 0.5 - abs( fract( ddS ) - 0.5 );
 		float ddFar = smoothstep( 0.2, 0.6, max( ddW.x, ddW.y ) );
-		float ddL = max( 1.0 - smoothstep( 0.045, 0.045 + ddW.x * 1.5, ddF.x ), 1.0 - smoothstep( 0.045, 0.045 + ddW.y * 1.5, ddF.y ) );
-		ddL = mix( ddL, 0.3, ddFar );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.68, 0.7 ), ddL );
+		float ddL = max( 1.0 - smoothstep( 0.022, 0.022 + ddW.x * 1.5, ddF.x ), 1.0 - smoothstep( 0.022, 0.022 + ddW.y * 1.5, ddF.y ) );
+		ddL = mix( ddL, 0.1, ddFar );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.56, 0.59, 0.62 ), ddL );
 		gFrame = max( gFrame, ddL );
 	}
 #include <alphamap_fragment>`,
@@ -153,8 +153,8 @@ export function mallGlass(
     });
   }
   if (o.canopy) {
-    // Under the petals the glass mirrors their pale grey undersides, not the open sky, and its
-    // thin mullions show much fainter than the transoms.
+    // Under the petals the glass mirrors the sky darker and greener (the petals shade part of it),
+    // and its thin mullions show much fainter than the transoms.
     patchMaterial(material, `deniz-canopy-${key}`, (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <alphamap_fragment>',
@@ -171,7 +171,7 @@ export function mallGlass(
 	{
 		vec3 dcR = inverseTransformDirection( reflect( - geometryViewDir, normal ), viewMatrix );
 		float dcUp = smoothstep( -0.15, 0.3, dcR.y );
-		radiance = mix( radiance, iblIrradiance * RECIPROCAL_PI * 0.45, dcUp * 0.85 );
+		radiance = mix( radiance, radiance * vec3( 0.5, 0.72, 0.78 ), dcUp * 0.7 );
 	}`,
       );
     });
@@ -184,8 +184,8 @@ export function mallGlass(
 		float mD = fract( vFacade.y / ${o.slab.toFixed(2)} );
 		float mW = max( fwidth( vFacade.y / ${o.slab.toFixed(2)} ), 1e-4 );
 		float mLine = ( 1.0 - smoothstep( 0.1, 0.1 + mW * 1.5, mD ) ) * ( 1.0 - 0.7 * gFar );
-		gFrame = max( gFrame, mLine * 0.8 );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.33, 0.35 ), mLine * 0.8 );
+		gFrame = max( gFrame, mLine * 0.6 );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.16, 0.19, 0.21 ), mLine * 0.8 );
 	}
 #include <alphamap_fragment>`,
     );

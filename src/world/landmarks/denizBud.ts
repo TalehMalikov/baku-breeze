@@ -27,7 +27,7 @@ const CORE: [number, number][] = [
 ];
 const SEPALS = 3;
 /** A sepal's angular half-width at its foot, and where it rises from and ends. */
-const SEPAL_HALF = (36 * Math.PI) / 180;
+const SEPAL_HALF = (42 * Math.PI) / 180;
 /** The sepals narrow to this share of their foot's width before closing. */
 const SEPAL_TOP_RATIO = 0.68;
 /** Width of the steel lattice up each slot, meters. */
@@ -38,9 +38,10 @@ const SEPAL_TIP = 61.5;
 const SEPAL_SLANT = 13;
 const SEPAL_GAP = 0.7; // stands this far off the glass
 const SEPAL_THICK = 0.3;
-/** The sepals wrap round the bud as they rise (radians turned by the tip), so their top edges slant, as in photos. */
+/** The sepals wrap round the bud as they rise (radians turned by the tip), so their top edges slant, as in photos;
+ * centred on mid-height, so each still faces where it did (one toward the sea). */
 const SEPAL_TWIST = 0.42;
-const twist = (f: number) => SEPAL_TWIST * Math.min(Math.max(f, 0), 1.25) ** 2;
+const twist = (f: number) => SEPAL_TWIST * (Math.min(Math.max(f, 0), 1.25) ** 2 - 0.3);
 const LANTERN: { r: number; y0: number; y1: number } = { r: 2.4, y0: 66.6, y1: 69.6 };
 
 /** A sepal's angular half-width at f (0 at its foot, 1 at its tip): narrowing up the bud, closing in a rounded point. */

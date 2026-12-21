@@ -74,10 +74,10 @@ export function createDenizMall(data: DenizMallData, terrain: Terrain): { group:
     add('deniz-pier-slots', piers.dark, dark, false);
   }
   // Pale grey-green glass crossed by a light transom every 1.05 m (the walls' strong horizontal lines), thin mullions 3.6 m apart.
-  add('deniz-glass', QUALITY.low ? walls.glass(10, 24) : walls.glass(), mallGlass('walls', { tint: 0x56655f, floor: 1.05, slab: 5.25, level: 0.13, band: 0.07, mullion: 0.004, frame: [0.6, 0.63, 0.62], metalness: 0.74, canopy: true }));
+  add('deniz-glass', QUALITY.low ? walls.glass(10, 24) : walls.glass(), mallGlass('walls', { tint: 0x3a6a88, floor: 1.05, slab: 5.25, level: 0.13, band: 0.05, mullion: 0.004, frame: [0.3, 0.34, 0.37], metalness: 0.72, canopy: true }));
 
   const b = bud(L);
-  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x4f6069, floor: 2.1, slab: 4.2, level: 0.2, metalness: 0.7, diagrid: true }));
+  add('deniz-bud-glass', b.glass, mallGlass('bud', { tint: 0x2c5f72, floor: 2.1, slab: 4.2, level: 0.2, metalness: 0.66, diagrid: true }));
   add('deniz-bud-copper', b.copper, copperMaterial());
   add('deniz-bud-lattice', b.metal, latticeMaterial());
 

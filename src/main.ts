@@ -30,7 +30,7 @@ import { PostProcessing, TONE_LOOK } from './render/post';
 import { FrameGovernor } from './render/frameGovernor';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
-import { warmUp } from './render/warmUp';
+import { warmUp, warmUpShownFirst } from './render/warmUp';
 import { Hud } from './ui/hud';
 import { LoadingCard } from './ui/loading';
 import { ContextMenu } from './ui/contextMenu';
@@ -295,8 +295,10 @@ const districtLoading = districtNow
 lighting.update(performance.now(), camera.position);
 await breathe(0.97, 3);
 mark('warmUp');
-await warmUp(renderer, scene, camera);
+// What is hidden (close-up detail, vehicles, lights for other hours...) is compiled just after, while the intro runs on.
+const { hidden: hiddenCompiled } = await warmUpShownFirst(renderer, scene, camera);
 mark('warm');
+void hiddenCompiled.then(() => mark('warm-hidden'));
 // The district readied with the city: its ground heights for walking (after everything was placed, as when it comes later) and its far shadows.
 if (districtNow) district?.finish(terrain, farShadow);
 // Compiled and uploaded with the rest above; now shown only if it's the season on the clock.

@@ -119,6 +119,20 @@ Modeled in code (`src/render/snowCover.ts`, `src/render/season.ts`, `src/world/s
 
 The round 15 polish (roads by lanes, cars in snow, headlights in the flakes) was compared with the same set plus these press pages, for reference only: Oxu.az (https://oxu.az/cemiyyet/baki-qar-icinde-foto-video), Qafqazinfo (https://qafqazinfo.az/news/detail/baki-qar-icinde-fotolar-176706, https://qafqazinfo.az/news/detail/bakiya-qar-yagir-bu-yollarda-hereket-cetinlesdi-fotolar-496087), Primeinfo (https://primeinfo.az/2026/01/bakiya-qar-yagir-bu-yollarda-hereket-cetinlesdi-foto/) and a Dreamstime preview (https://www.dreamstime.com/editorial-stock-photo-streets-baku-snow-winter-day-cold-snowfall-image65652208).
 
+## Azneft underpass (2026-12-22)
+
+Modeled in code (`src/world/landmarks/azneftUnderpass.ts`, `azneftMaterial.ts`, `azneftIron.ts`); nothing downloaded is shipped, and the gates' ironwork is drawn in code on a canvas. The entrances and tunnels follow OpenStreetMap's ways for them (credited under Map data). The pavilion, stairwells, escalators and hall were checked against these Wikimedia Commons photos, looked at only:
+
+- https://commons.wikimedia.org/wiki/File:%D0%91%D0%B0%D0%BA%D1%83,_%D0%BF%D0%B5%D1%80%D0%B5%D1%85%D0%BE%D0%B4.jpg ("Баку, переход", CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Baku_20170508_121717.jpg (CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Baku_15_11_18_099000.jpeg (Robot8A, CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Four_Seasons_Hotel_Baku.jpg (CC BY-SA 4.0)
+- https://commons.wikimedia.org/wiki/File:Azneft_Square,_Baku,_2012.jpg and other 2012–2013 photos of Neftchilar Avenue (public domain)
+- https://commons.wikimedia.org/wiki/File:Sabayil,_Baku,_Azerbaijan_-_panoramio_(43).jpg to (47) (CC BY-SA 3.0)
+- https://commons.wikimedia.org/wiki/File:Azneft_square,_view_from_the_waterfront.jpg (from Flickr, CC BY 2.0)
+
+Press and stock photos were compared side by side for reference only (nothing from them is in the repository): 1news.az's gallery of 15 March 2024 (https://1news.az/images/2024/03/15/20240315033236581), Day.Az (January 2026, https://news.day.az/society/1811482.html), Moderator.az (January 2026, https://moderator.az/az/foto/944149/bu-erazide-sernisinlerin-illerle-yasadii-cetinlik-aradan-qalxir-foto/) and an Alamy preview (P8E2FR).
+
 ## Intro traveller (2026-12-21)
 
 The intro's traveller (`public/intro/traveller.glb`, and `traveller-low.glb` for phones) is a human model made in Blender with MPFB (MakeHuman for Blender), shaped, dressed and posed by `tools/avatar/build_avatar.py` and compressed by `tools/avatar/pack.mjs`. The owner's photos were looked at only: nothing of them is in the model or its textures.

@@ -173,9 +173,18 @@ let shared: MeshStandardMaterial | null = null;
 /** The iron material (shared). */
 export function academyIron(): MeshStandardMaterial {
   if (shared) return shared;
-  const tex = atlas();
+  shared = ironMaterial(atlas(), 'academy-iron');
+  return shared;
+}
+
+/**
+ * Black iron with pierced work cut out by `tex` (an atlas of four tiles laid
+ * out as the Academy's): other landmarks' iron with their own patterns, drawn
+ * by the same shader program.
+ */
+export function ironMaterial(tex: CanvasTexture, name: string): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0x1b1c1e, roughness: 0.55, metalness: 0.55, side: DoubleSide });
-  m.name = 'academy-iron';
+  m.name = name;
   patchMaterial(m, 'academy-iron', (shader) => {
     shader.uniforms.ironAtlas = { value: tex };
     shader.vertexShader = shader.vertexShader
@@ -210,7 +219,6 @@ export function academyIron(): MeshStandardMaterial {
         '#include <metalnessmap_fragment>\n\tif ( vIronTag.x > 2.5 ) metalnessFactor = 0.0;',
       );
   });
-  shared = m;
   return m;
 }
 

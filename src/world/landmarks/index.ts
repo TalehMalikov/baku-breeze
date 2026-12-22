@@ -4,6 +4,7 @@ import { createBulbul } from '../bulbul';
 import type { Footprint } from '../buildings';
 import type { Terrain } from '../terrain';
 import { createAcademy } from './academy';
+import { createAzneftUnderpass } from './azneftUnderpass';
 import { createBakuEye, updateBakuEye } from './bakuEye';
 import { createCityWalls } from './cityWalls';
 import { siteUniforms } from './crescentSite';
@@ -77,6 +78,7 @@ export function createLandmarks(data: LandmarkData, terrain: Terrain): { group: 
     createSahilGarden(terrain),
     createAcademy(terrain),
     createStNinaSchool(terrain),
+    createAzneftUnderpass(terrain),
     createPortBaku(data, terrain),
     createTvTower(terrain),
     ...(data.denizMall ? [createDenizMall(data.denizMall, terrain)] : []),

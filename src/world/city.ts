@@ -8,6 +8,7 @@ import { CollisionWorld, footprintFromPolygon } from './collision';
 import { dabBuildings } from './driveAtBaku';
 import { createLand } from './land';
 import { createLandmarks } from './landmarks';
+import { AZNEFT_REPLACED } from './landmarks/azneftUnderpass';
 import { CRYSTAL_REPLACED } from './landmarks/crystalHall';
 import { GOVERNMENT_SQUARE_CLEARED } from './landmarks/governmentHouse';
 import { ACADEMY_REPLACED } from './landmarks/academy';
@@ -41,7 +42,7 @@ export function createCity(
   // The Government House district is drawn from DriveAtBaku's map instead (see driveAtBaku.ts).
   const district = dabBuildings(data);
   // Bülbül Avenue's buildings (the block over Sahil metro among them, which his map paves over) are bulbul/*.ts's.
-  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...FOUNTAIN_SQUARE_REPLACED, ...ACADEMY_REPLACED, ...SCHOOL_REPLACED, ...PORT_BAKU_REPLACED, ...BULBUL_REPLACED, ...MIRVARI_REPLACED, ...CRYSTAL_REPLACED] : []), ...district]);
+  const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...FOUNTAIN_SQUARE_REPLACED, ...ACADEMY_REPLACED, ...SCHOOL_REPLACED, ...PORT_BAKU_REPLACED, ...BULBUL_REPLACED, ...MIRVARI_REPLACED, ...CRYSTAL_REPLACED, ...AZNEFT_REPLACED] : []), ...district]);
   performance.mark('load:c-start');
   const { group: buildings, footprints } = createBuildings(data, terrain, skip);
   performance.mark('load:c-buildings');

@@ -251,6 +251,10 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 		// A bare tree's twigs (world/treeMaterials.ts) hold little of it; its boughs do.
 		cover *= 1.0 - 0.75 * SNOW_BARE;
 		#endif
+		#ifdef SNOW_SHELTER
+		// Under a roof or underground, as the material's own patch says (the Azneft pavilion's floor under its dome).
+		cover *= 1.0 - SNOW_SHELTER;
+		#endif
 		cover *= clear;
 		float wet = 0.0;
 		float slush = 0.0; // how much of the snow is trodden or driven into gray slush

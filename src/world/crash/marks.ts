@@ -62,8 +62,8 @@ float mRough = 0.5;
 	float n = mNoise( p * 2.3 + seed * 9.0 ) * 0.6 + mNoise( p * 5.9 + seed * 4.0 ) * 0.28 + mNoise( p * 15.0 + seed ) * 0.12;
 	if ( kind == ${MARK.pool} || kind == ${MARK.oil} ) {
 		float grown = 1.0 - exp( - 3.2 * vMarkHow.z / vMarkHow.w );
-		float edge = ( 0.12 + 0.68 * sqrt( grown ) );
-		float r = length( p ) + ( n - 0.5 ) * 0.52;
+		float edge = ( 0.12 + 0.56 * sqrt( grown ) );
+		float r = length( p ) + ( n - 0.5 ) * 0.46;
 		float inside = edge - r;
 		a = smoothstep( - px, max( px, 0.012 ), inside );
 		if ( kind == ${MARK.pool} ) {

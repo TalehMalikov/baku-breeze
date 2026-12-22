@@ -43,7 +43,8 @@ void main() {
 	vec2 r = fract( vec2( n * 0.754877 + puff.z, n * 0.569840 + puff.w ) ) - 0.5;
 	vec3 p = at.xyz;
 	p.xz += r * ( flame ? vec2( 0.95, 0.8 ) * ( 0.5 + 0.6 * how.z ) : vec2( 0.6 ) );
-	p.xz -= how.xy * age * exp( - age * 0.3 );
+	// Trailing behind a car still moving.
+	p.xz -= how.xy * min( 1.0, 7.0 / ( length( how.xy ) + 0.01 ) ) * age * exp( - age * 0.3 ) * ( flame ? 0.25 : 0.6 );
 	float size;
 	if ( flame ) {
 		p.y += age * ( 1.1 + 0.9 * how.z ) + 0.05;
@@ -63,6 +64,9 @@ void main() {
 	}
 	// The fire under it lights the smoke from below.
 	vGlow += vec3( 1.0, 0.33, 0.07 ) * how.z * 1.1 * exp( - max( p.y - at.y, 0.0 ) * 0.9 );
+	float dark = clamp( lampCityLights / 0.7, 0.0, 1.0 );
+	// Flames look brighter by day only because the camera is stopped down: at night they'd burn out to white.
+	if ( flame ) vGlow = vec3( mix( 5.0, 1.7, dark ) );
 	vCorner = corner;
 	vSeed = puff.w * 17.0 + n;
 	vec4 mv = viewMatrix * vec4( p, 1.0 );
@@ -71,7 +75,13 @@ void main() {
 	mv.xy += c * size;
 	// Faint right in front of the eye.
 	vPuff.w *= smoothstep( 0.6, 2.2, - mv.z );
-	gl_Position = projectionMatrix * mv;
+	if ( puff.y == 0.0 ) {
+		// The first of the pack is the firelight on the road round the car, wavering.
+		float waver = 0.8 + 0.12 * sin( smokeTime * 11.0 + puff.z * 9.0 ) + 0.08 * sin( smokeTime * 23.0 );
+		vPuff = vec4( 0.0, 2.0, 0.0, how.z * dark * waver );
+		mv = viewMatrix * vec4( at.x + corner.x * 7.0, at.y - 0.76, at.z + corner.y * 7.0, 1.0 );
+	}
+	gl_Position = puff.y == 0.0 && vPuff.w < 0.01 ? vec4( 2.0, 2.0, 2.0, 1.0 ) : projectionMatrix * mv;
 }`;
 
 const FRAGMENT = /* glsl */ `
@@ -86,6 +96,12 @@ float sNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * (
 void main() {
 	float d = length( vCorner );
 	float n = sNoise( vCorner * 1.9 + vSeed * 3.7 ) * 0.65 + sNoise( vCorner * 4.7 + vSeed ) * 0.35;
+	if ( vPuff.y > 1.5 ) {
+		float l = max( 1.0 - d, 0.0 ) / ( 0.06 + d * d * 5.0 ) * 0.055 * vPuff.w;
+		if ( l < 0.0005 ) discard;
+		gl_FragColor = vec4( vec3( 1.0, 0.36, 0.08 ) * l, 0.0 );
+		return;
+	}
 	if ( vPuff.y > 0.5 ) {
 		// A tongue of flame: white-yellow at the root, orange, then red as it goes out.
 		float w = d + ( n - 0.5 ) * 0.9;
@@ -94,7 +110,7 @@ void main() {
 		float heat = clamp( ( 1.0 - w ) * 1.2 - vPuff.x * 0.7, 0.0, 1.0 );
 		vec3 c = mix( vec3( 1.0, 0.09, 0.008 ), vec3( 1.0, 0.42, 0.07 ), heat );
 		c = mix( c, vec3( 1.0, 0.75, 0.32 ), heat * heat );
-		gl_FragColor = vec4( c * a * 5.0, a * 0.35 );
+		gl_FragColor = vec4( c * a * vGlow.x, a * 0.35 );
 		return;
 	}
 	float a = ( 1.0 - smoothstep( 0.15, 1.0, d + ( n - 0.5 ) * 0.75 ) ) * vPuff.w;

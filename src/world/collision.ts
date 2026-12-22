@@ -154,6 +154,26 @@ export class CollisionWorld {
     }
   }
 
+  /**
+   * Calls fn with every wall and shore segment filed in the cells the box touches, once each
+   * (segments are filed a cell wide, so a box grown by up to a cell finds all within reach).
+   */
+  forSegments(minX: number, minZ: number, maxX: number, maxZ: number, fn: (ax: number, az: number, bx: number, bz: number) => void): void {
+    this.stamp++;
+    for (let ix = Math.floor(minX / CELL); ix <= Math.floor(maxX / CELL); ix++) {
+      for (let iz = Math.floor(minZ / CELL); iz <= Math.floor(maxZ / CELL); iz++) {
+        const list = this.segmentCells.get(key(ix, iz));
+        if (!list) continue;
+        for (const s of list) {
+          if (this.seen[s] === this.stamp) continue;
+          this.seen[s] = this.stamp;
+          const o = s * 4;
+          fn(this.segments[o], this.segments[o + 1], this.segments[o + 2], this.segments[o + 3]);
+        }
+      }
+    }
+  }
+
   /** True if a circle here is clear of walls, shorelines, buildings and the sea. */
   isFree(x: number, z: number, radius: number): boolean {
     if (this.footprintAt(x, z)) return false;

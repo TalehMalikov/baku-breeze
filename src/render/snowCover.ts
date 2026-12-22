@@ -1,4 +1,4 @@
-import { Vector3, type Material } from 'three';
+import { DataTexture, RGFormat, Vector3, Vector4, type Material, type Texture } from 'three';
 import { LANE_WIDTH } from '../data/cityData';
 import { JUNCTION_KIND } from '../world/junctionPaint';
 import { patchMaterial } from './patches';
@@ -30,9 +30,24 @@ export interface SnowOptions {
   amount?: number;
   /** 0..1: how much of it is trodden or driven into wet slush (paving, squares). */
   trodden?: number;
-  /** Asphalt without road data, kept slushy: told from paving by how dark it is, or all of it. */
-  road?: 'albedo' | 'all';
+  /**
+   * Asphalt without road data, kept slushy: told from paving by how dark it is, or all of it; or
+   * (the DriveAtBaku district, on desktops) told by the distance from his kerbs (world/snowKerbs.ts),
+   * which lays its snow by lanes as on our roads.
+   */
+  road?: 'albedo' | 'all' | 'field';
 }
+
+/** Meters from the kerb the kerb distances span (negative: outside the carriageway). */
+export const SNOW_KERB_RANGE = [-3, 29] as const;
+
+/** The DriveAtBaku district's kerb distances (world/snowKerbs.ts fills them in the first time winter shows). */
+export const snowKerbUniforms = {
+  snowKerb: { value: new DataTexture(new Uint8Array([0, 0]), 1, 1, RGFormat) as Texture },
+  /** x0, z0 and 1 / the size, in meters. */
+  snowKerbRect: { value: new Vector4(0, 0, 1, 1) },
+};
+snowKerbUniforms.snowKerb.value.needsUpdate = true;
 
 function options(material: Material): SnowOptions & { amount: number; trodden: number } {
   const o = material.userData.snow as SnowOptions | number | undefined;
@@ -81,7 +96,7 @@ const ROAD = /* glsl */ `
 // along: meters along (tread streaks); p: world x/z (the tracks wander with it, so a lane arrow's patch
 // agrees with the road under it); busy: 0 a side street .. 1 an avenue; pw: meters per pixel across.
 vec3 snowLane( float u, float ridge, float kerb, float along, vec2 p, float busy, float pw, float fine, float broad ) {
-	float uw = u + ( snowNoise( p * 0.021 ) - 0.5 ) * 0.5 + ( snowNoise( p * 0.083 + 7.0 ) - 0.5 ) * 0.22;
+	float uw = u + ( snowNoise( p * 0.016 ) - 0.5 ) * 0.42 + ( snowNoise( p * 0.061 + 7.0 ) - 0.5 ) * 0.1;
 	float tw = mix( 0.15, 0.26, busy ); // a worn track's half width
 	float d1 = abs( abs( uw ) - 0.78 );
 	// Another car's tracks, a little to one side.
@@ -104,7 +119,7 @@ vec3 snowLane( float u, float ridge, float kerb, float along, vec2 p, float busy
 	float heap = 1.0 - smoothstep( 0.35 + 0.45 * broad, 1.05 + 0.5 * broad, kerb + ( fine - 0.5 ) * 0.4 );
 	cover = max( cover, heap );
 	slush = mix( slush, 0.25 * ( 1.0 - heap ), heap );
-	return vec3( cover, clamp( slush, 0.0, 1.0 ), mix( 0.5, 0.25, ridge ) * ( 1.0 - heap ) );
+	return vec3( cover, clamp( slush, 0.0, 1.0 ), mix( 0.45, 0.25, ridge ) * ( 0.6 + 0.6 * busy ) * ( 1.0 - heap ) );
 }
 // A road. e: meters from its kerb; laneW and lanes from there to the middle (two-way, either kerb) or
 // the far kerb (one-way); kerb: meters to the nearer kerb; twoWay 1 or 0.
@@ -215,7 +230,7 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 			slush = trod;
 			wet = trod;
 		}
-		if ( snowSurface.z > 1.5 || ( snowSurface.z > 0.5 && dot( diffuseColor.rgb, vec3( 0.333 ) ) < 0.11 ) ) {
+		if ( ( snowSurface.z > 1.5 && snowSurface.z < 2.5 ) || ( snowSurface.z > 0.5 && snowSurface.z < 1.5 && dot( diffuseColor.rgb, vec3( 0.333 ) ) < 0.11 ) ) {
 			// Ground without road data (the avenues): dark is asphalt, wet, with gray slush lying in
 			// smears and a little whiter snow in the quiet spots.
 			float smear = snowNoise( snowP.xz * vec2( 0.9, 0.45 ) + 11.0 ) * 0.55 + snowFine * 0.45;
@@ -223,6 +238,24 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 			slush = mix( 0.95, 0.6, snowBroad );
 			wet = 1.0;
 		}
+		#ifdef SNOW_FIELD
+		{
+			// The DriveAtBaku district's ground (world/snowKerbs.ts): his carriageway by the meters from
+			// his kerbs, laid by lanes as on our roads (main avenues all); his pavements trodden as above.
+			vec2 kerb = textureLod( snowKerb, ( snowP.xz - snowKerbRect.xy ) * snowKerbRect.zw, 0.0 ).rg;
+			float e = kerb.r * ${(SNOW_KERB_RANGE[1] - SNOW_KERB_RANGE[0]).toFixed(1)} + ${SNOW_KERB_RANGE[0].toFixed(1)};
+			if ( e > 0.0 ) {
+				vec3 road = snowRoad( e, 3.4, 8.0, e, 1.0, ( snowP.x + snowP.z ) * 0.7, snowP.xz, 0.85, snowPx * 0.6, snowFine, snowBroad );
+				// The junctions (round a sharp corner of the kerb) and far out in the widest, churned.
+				road = mix( road, snowChurn( snowP.xz, 0.7, snowFine, snowBroad ), max( smoothstep( 0.3, 0.7, kerb.g ) * smoothstep( 0.6, 2.0, e ), smoothstep( 13.0, 18.0, e ) ) );
+				cover = road.x;
+				slush = road.y;
+				brown = road.z;
+				soft = 1.0;
+				wet = 1.0;
+			}
+		}
+		#endif
 		${GROUND}
 		cover *= snowSurface.x;
 		// Patchy edges: the cover is a threshold on the drift noise, so thin snow lies in patches
@@ -259,16 +292,19 @@ export function addSnow(material: Material): void {
   const o = options(material);
   // Nor on water or anything see-through (glass, glows, foam).
   if (o.amount <= 0 || material.transparent) return;
-  const surface = { value: new Vector3(o.amount, o.trodden, o.road === 'all' ? 2 : o.road === 'albedo' ? 1 : 0) };
-  patchMaterial(material, QUALITY.low ? 'snow-lean' : 'snow', (shader) => {
+  const field = o.road === 'field' && !QUALITY.low;
+  const surface = { value: new Vector3(o.amount, o.trodden, field ? 3 : o.road === 'all' || o.road === 'field' ? 2 : o.road === 'albedo' ? 1 : 0) };
+  patchMaterial(material, QUALITY.low ? 'snow-lean' : field ? 'snow-field' : 'snow', (shader) => {
     shader.uniforms.snowWinter = seasonUniforms.winter;
     shader.uniforms.snowSurface = surface;
+    if (field) Object.assign(shader.uniforms, snowKerbUniforms);
     let fs = shader.fragmentShader;
     const emissive = '#include <emissivemap_fragment>';
     if (!fs.includes(emissive)) throw new Error(`Shader chunk ${emissive} not found`);
     // The roads' snow only where there are roads (the ground's shader defines SNOW_GROUND).
-    const roads = fs.includes('#define SNOW_GROUND') ? ROAD : '';
-    fs = fs.replace('#include <common>', `#include <common>\n${QUALITY.low ? '#define SNOW_LEAN\n' : ''}${HEADER}${roads}`).replace(emissive, `${LAY}\n${emissive}`);
+    const defines = (QUALITY.low ? '#define SNOW_LEAN\n' : '') + (field ? '#define SNOW_FIELD\nuniform sampler2D snowKerb;\nuniform vec4 snowKerbRect;\n' : '');
+    const roads = field || fs.includes('#define SNOW_GROUND') ? ROAD : '';
+    fs = fs.replace('#include <common>', `#include <common>\n${defines}${HEADER}${roads}`).replace(emissive, `${LAY}\n${emissive}`);
     // The material is set up for lighting by its chunk, or by a copy of it a patch made (the flags').
     const physical = '#include <lights_physical_fragment>';
     if (fs.includes(physical)) fs = fs.replace(physical, `${SETTLE}\n${physical}`);

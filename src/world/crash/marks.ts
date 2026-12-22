@@ -57,8 +57,8 @@ float mRough = 0.5;
 	vec3 c = vec3( 0.0 );
 	// Blood: dark and wet where it's thick, redder where thin (much more so on snow), drying browner over minutes.
 	float dry = smoothstep( 60.0, 400.0, vMarkHow.z );
-	vec3 thick = mix( mix( vec3( 0.105, 0.0035, 0.003 ), vec3( 0.05, 0.009, 0.006 ), dry ), vec3( 0.24, 0.006, 0.006 ), 0.65 * markWinter );
-	vec3 thin = mix( mix( vec3( 0.2, 0.01, 0.007 ), vec3( 0.095, 0.022, 0.014 ), dry ), vec3( 0.6, 0.05, 0.05 ), 0.75 * markWinter );
+	vec3 thick = mix( mix( vec3( 0.075, 0.002, 0.002 ), vec3( 0.05, 0.009, 0.006 ), dry ), vec3( 0.24, 0.006, 0.006 ), 0.65 * markWinter );
+	vec3 thin = mix( mix( vec3( 0.13, 0.006, 0.005 ), vec3( 0.095, 0.022, 0.014 ), dry ), vec3( 0.6, 0.05, 0.05 ), 0.75 * markWinter );
 	float n = mNoise( p * 2.3 + seed * 9.0 ) * 0.6 + mNoise( p * 5.9 + seed * 4.0 ) * 0.28 + mNoise( p * 15.0 + seed ) * 0.12;
 	if ( kind == ${MARK.pool} || kind == ${MARK.oil} ) {
 		float grown = 1.0 - exp( - 3.2 * vMarkHow.z / vMarkHow.w );
@@ -147,7 +147,7 @@ export class Marks {
     m.name = 'crash-marks';
     m.userData.snow = 0;
     addLampLight(m, { strength: 1 });
-    addSkyReflection(m, 0.55);
+    addSkyReflection(m, 0.3);
     patchMaterial(m, 'crash-marks', (shader) => {
       shader.uniforms.markTime = this.time;
       shader.uniforms.markWinter = seasonUniforms.winter;

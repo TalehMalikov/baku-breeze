@@ -261,16 +261,18 @@ export class Impacts implements BodyOwner {
       const { halfLength: L, halfWidth: W } = this.playerShape(v);
       const lx = Math.min(Math.max((x - v.position.x) * c - (z - v.position.z) * s, -W * 0.85), W * 0.85);
       const lz = Math.min(Math.max((x - v.position.x) * s + (z - v.position.z) * c, -L), L);
-      this.damage.blood(lx, 0.62, lz, 0.5 + speed * 0.018);
-      if (speed > 8) this.damage.blood(lx * 0.8, 0.98, lz * 0.55, 0.42 + speed * 0.016);
+      this.damage.blood(lx, 0.62, lz, 0.36 + speed * 0.012);
+      if (speed > 8) this.damage.blood(lx * 0.8, 0.98, lz * 0.55, 0.3 + speed * 0.011);
       // They dent the bonnet too.
       if (speed > 7) this.damage.dent(lx, 0.82, lz * 0.86, 0.5, 0, -1, 0, Math.min(speed * 0.006, 0.12));
     };
     people.knock.onLand = (x, z, speed, dx, dz) => this.marks.add('spatter', x + dx * 0.9, z + dz * 0.9, 0.6 + speed * 0.02, 1.2 + speed * 0.05, dx, dz);
     people.knock.onRest = (x, z, fromX, fromZ) => {
+      // The last stretch they slid.
       const slid = Math.hypot(x - fromX, z - fromZ);
-      if (slid > 0.8) this.marks.add('smear', (x + fromX) / 2, (z + fromZ) / 2, 0.36, slid / 2 + 0.25, x - fromX, z - fromZ);
-      this.marks.add('pool', x, z, 1 + Math.random() * 0.35, undefined, Math.random() - 0.5, Math.random() - 0.5, 9);
+      const l = Math.min(slid, 2.6) / 2;
+      if (slid > 0.8) this.marks.add('smear', x - ((x - fromX) / slid) * l, z - ((z - fromZ) / slid) * l, 0.3, l + 0.2, x - fromX, z - fromZ);
+      this.marks.add('pool', x, z, 0.78 + Math.random() * 0.32, undefined, Math.random() - 0.5, Math.random() - 0.5, 9);
     };
   }
 

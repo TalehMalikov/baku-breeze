@@ -284,12 +284,13 @@ const surface = (kind: string) => /* glsl */ `
 		// Blood: a smear in the middle, drops round it, runs down from both.
 		float drip = dmgNoise( vec3( at.x * 34.0, at.y * 3.5, at.z * 34.0 ) );
 		float blot = dmgNoise( at * 9.0 ) * 0.6 + dmgNoise( at * 27.0 ) * 0.4;
-		float blood = smoothstep( 0.0, 0.05, vDmg.z * 0.95 - blot * 0.72 - 0.06 );
+		float blood = smoothstep( 0.0, 0.05, vDmg.z * 0.85 - blot * 0.95 - 0.02 );
 		blood = max( blood, smoothstep( 0.72, 0.78, dmgNoise( at * 46.0 ) ) * step( 0.08, vDmg.z ) );
 		blood = max( blood, smoothstep( 0.66, 0.72, drip ) * smoothstep( 0.1, 0.35, vDmg.z ) );
-		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.004, 0.003 ), blood * 0.93 );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.085, 0.002, 0.002 ), blood * 0.95 );
 		diffuseColor.a = max( diffuseColor.a, blood );
-		roughnessFactor = mix( roughnessFactor, 0.22, blood );
+		roughnessFactor = mix( roughnessFactor, 0.34, blood );
+		dmgMatt = max( dmgMatt, blood * 0.8 );
 		metalnessFactor *= 1.0 - blood;
 	}
 }`;

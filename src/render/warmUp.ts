@@ -1,4 +1,4 @@
-import { HalfFloatType, WebGLRenderTarget, type Camera, type Material, type Object3D, type Scene, type WebGLRenderer } from 'three';
+import { HalfFloatType, Object3D, WebGLRenderTarget, type Camera, type Material, type Scene, type WebGLRenderer } from 'three';
 
 /*
  * Shaders, textures and buffers are normally prepared the first time something
@@ -68,39 +68,65 @@ export function compileFor(renderer: WebGLRenderer, root: Object3D, camera: Came
   return compiled(startCompiling(renderer, root, camera, scene));
 }
 
-const skip = function (this: Object3D): void {};
-/** Children only: the object itself is left out of a traversal. */
-const childrenOnly = function (this: Object3D, callback: (o: Object3D) => void): void {
-  for (const child of this.children) child.traverse(callback);
-};
-
 /**
- * Compiles only what is shown under `root` (`shown`), or only what is hidden, i.e. whatever is
- * under an object that is not visible (`root` counts as shown). three's compile walks the whole
- * tree, so for the while, the parts to leave out walk differently (and are put back as they were).
+ * Compiles what is shown under `root` (which counts as shown), or with `parts` (topmost hidden
+ * objects), only those and all beneath them. three's compile walks the whole tree; for the while,
+ * its walk is one that takes in only the chosen objects.
  */
-function compileWhere(renderer: WebGLRenderer, root: Object3D, camera: Camera, scene: Scene, shown: boolean): Program[] {
-  const changed: Object3D[] = [];
-  const leaveOut = (o: Object3D, walk: (this: Object3D, callback: (o: Object3D) => void) => void): void => {
-    o.traverse = walk;
-    changed.push(o);
+function compileSelected(renderer: WebGLRenderer, root: Object3D, camera: Camera, scene: Scene, parts: Set<Object3D> | null = null): Program[] {
+  const proto = Object3D.prototype;
+  const traverse = proto.traverse;
+  proto.traverse = function (this: Object3D, callback: (o: Object3D) => void): void {
+    const walk = (o: Object3D, inPart: boolean): void => {
+      if (!inPart && o !== root && !o.visible) {
+        if (parts?.has(o)) walk(o, true);
+        return;
+      }
+      if (inPart || !parts) callback(o);
+      for (const child of o.children) walk(child, inPart);
+    };
+    walk(this, false);
   };
-  const visit = (o: Object3D): void => {
-    // What is shown is left out of compiling what is hidden (though not what is hidden beneath it).
-    if (!shown && 'material' in o) leaveOut(o, childrenOnly);
-    for (const child of o.children) {
-      // What is hidden, with all beneath it, is left out of compiling what is shown, and compiled whole with what is hidden.
-      if (!child.visible) {
-        if (shown) leaveOut(child, skip);
-      } else visit(child);
-    }
-  };
-  visit(root);
   try {
     return startCompiling(renderer, root, camera, scene);
   } finally {
-    for (const o of changed) delete (o as { traverse?: unknown }).traverse;
+    proto.traverse = traverse;
   }
+}
+
+/** The topmost hidden objects under `root`: everything hidden lies under one of them. */
+function hiddenUnder(root: Object3D): Object3D[] {
+  const out: Object3D[] = [];
+  const visit = (o: Object3D): void => {
+    for (const child of o.children) {
+      if (child.visible) visit(child);
+      else out.push(child);
+    }
+  };
+  visit(root);
+  return out;
+}
+
+const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+
+/**
+ * Compiles what is hidden under `root`, a few milliseconds' worth per frame (as many hidden parts
+ * at a time as fit), and resolves once it has all compiled.
+ */
+async function compileHidden(renderer: WebGLRenderer, root: Object3D, camera: Camera, scene: Scene): Promise<void> {
+  const parts = hiddenUnder(root);
+  const programs = new Set<Program>();
+  let batch = 64;
+  for (let i = 0; i < parts.length; ) {
+    await nextFrame();
+    const start = performance.now();
+    const some = new Set(parts.slice(i, i + batch));
+    i += batch;
+    for (const p of compileSelected(renderer, root, camera, scene, some)) programs.add(p);
+    const took = performance.now() - start;
+    batch = took < 4 ? batch * 2 : took > 12 ? Math.max(4, batch >> 1) : batch;
+  }
+  await compiled([...programs]);
 }
 
 /**
@@ -109,7 +135,7 @@ function compileWhere(renderer: WebGLRenderer, root: Object3D, camera: Camera, s
  * all at once in the warm-up.
  */
 export function startCompilingShown(renderer: WebGLRenderer, root: Object3D, camera: Camera, scene: Scene): void {
-  compileWhere(renderer, root, camera, scene, true);
+  compileSelected(renderer, root, camera, scene);
 }
 
 /**
@@ -130,11 +156,9 @@ export async function warmUp(renderer: WebGLRenderer, scene: Scene, camera: Came
  * other hours...) is compiled just after, while the intro still runs; `hidden` resolves when it has.
  */
 export async function warmUpShownFirst(renderer: WebGLRenderer, scene: Scene, camera: Camera): Promise<{ hidden: Promise<void> }> {
-  await compiled(compileWhere(renderer, scene, camera, scene, true));
+  await compiled(compileSelected(renderer, scene, camera, scene));
   draw(renderer, scene, camera, scene);
-  const hidden = new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))).then(() =>
-    compiled(compileWhere(renderer, scene, camera, scene, false)),
-  );
+  const hidden = compileHidden(renderer, scene, camera, scene);
   return { hidden };
 }
 

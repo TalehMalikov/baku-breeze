@@ -27,6 +27,7 @@ const MAX_PITCH = MathUtils.degToRad(6);
 const MAX_PITCH_STREET = MathUtils.degToRad(60); // at street level you can look up at the towers
 const STREET = { height: 8, pitch: MathUtils.degToRad(-20) }; // lower and more level than this is street level
 const TILT_PER_PX = 0.004; // radians of tilt per pixel slid
+const SINK = 6; // per radian: how fast tilting on past level brings the camera down to the street
 const DECIDE_PX = 8; // pixels two fingers move before the gesture is read as a pinch or a tilt
 const EASE = 18; // 1/s: how fast movement held back while deciding is made up for
 const TAP = { ms: 260, px: 10 };
@@ -604,7 +605,8 @@ export class TouchControls {
   private orbitPitch(delta: number): void {
     const pitch = this.tilted(delta);
     const applied = pitch - this.player.pitch;
-    if (!applied) return;
+    // Level already, and still sliding up: down to the street.
+    if (delta > applied) this.player.position.y -= this.altitude() * (1 - Math.exp((applied - delta) * SINK));
     const yaw = this.player.yaw;
     this.tmp.set(Math.cos(yaw), 0, -Math.sin(yaw)); // the camera's right
     const offset = this.hit.subVectors(this.player.position, this.pivot).applyAxisAngle(this.tmp, applied);

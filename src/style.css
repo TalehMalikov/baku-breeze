@@ -94,9 +94,6 @@ kbd {
 }
 
 .toast-touch {
-  /* Clear of the compass. */
-  max-width: calc(100vw - 124px);
-  width: max-content;
   border-radius: 14px;
   line-height: 1.45;
 }
@@ -633,6 +630,12 @@ kbd {
 
 /* Touch screens have no keys: drop the key hints on the mode buttons. */
 @media (pointer: coarse) {
+  /* Clear of the compass. */
+  .toast {
+    width: max-content;
+    max-width: calc(100vw - 124px);
+  }
+
   .menu-mode kbd {
     display: none;
   }

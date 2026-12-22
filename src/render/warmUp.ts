@@ -116,7 +116,7 @@ const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimation
 async function compileHidden(renderer: WebGLRenderer, root: Object3D, camera: Camera, scene: Scene): Promise<void> {
   const parts = hiddenUnder(root);
   const programs = new Set<Program>();
-  let batch = 64;
+  let batch = 8;
   for (let i = 0; i < parts.length; ) {
     await nextFrame();
     const start = performance.now();

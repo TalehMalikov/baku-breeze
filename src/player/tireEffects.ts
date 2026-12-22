@@ -70,7 +70,7 @@ void main() {
 	vec4 mv = modelViewMatrix * vec4( position, 1.0 );
 	gl_Position = projectionMatrix * mv;
 	gl_PointSize = puff.y > 0.0 ? min( puff.x * scale / max( - mv.z, 0.5 ), 400.0 ) : 0.0;
-	vThick = puff.y * smoothstep( 0.6, 2.5, - mv.z );
+	vThick = puff.y * smoothstep( 1.0, 5.0, - mv.z );
 }`,
     fragmentShader: /* glsl */ `
 uniform float cityLights;
@@ -231,7 +231,7 @@ export class TireEffects {
         this.puffs[o + 1] = 0.5 + Math.random() * 0.6;
         this.puffs[o + 2] = car.vz * 0.22 + (Math.random() - 0.5) * 1.2;
         this.puffs[o + 3] = 1e-4;
-        this.puffs[o + 4] = 0.2 * slip * (0.7 + Math.random() * 0.6);
+        this.puffs[o + 4] = 0.13 * slip * (0.7 + Math.random() * 0.6);
         this.lastPuff = this.time;
       }
     } else this.puffDue = 0;

@@ -137,7 +137,7 @@ export function createFerrari(parts: CarParts): VehicleModel {
   const rim = tinted(0.3, 1);
   rim.color.set('#9a9da2');
   const rubber = tinted(0.85, 0);
-  const tail = new MeshStandardMaterial({ color: '#5c0405', emissive: '#ff1408', emissiveIntensity: 0, roughness: 0.12, metalness: 0.1 });
+  const tail = new MeshStandardMaterial({ color: '#5c0405', emissive: '#ff0602', emissiveIntensity: 0, roughness: 0.12, metalness: 0.1 });
   const brake = tail.clone();
   const lens = new MeshStandardMaterial({ color: '#c9d2da', emissive: '#fff1dc', emissiveIntensity: 0, roughness: 0.05, metalness: 0.4 });
   const led = new MeshStandardMaterial({ color: '#e8ecef', emissive: '#f4f7ff', emissiveIntensity: 0, roughness: 0.25 });
@@ -223,11 +223,11 @@ export function createFerrari(parts: CarParts): VehicleModel {
       // Lamps come on with the city's lights. Emission is in scene light: by day it competes with the sun.
       const night = Math.min(cityLightUniforms.cityLights.value / 0.7, 1);
       brakeGlow += ((pressed > 0.05 ? 1 : 0) - brakeGlow) * 0.35;
-      tail.emissiveIntensity = night * 0.9 + brakeGlow * (3 - 1.4 * night);
-      brake.emissiveIntensity = 0.06 + night * 0.8 + brakeGlow * (4.5 - 2 * night);
+      tail.emissiveIntensity = night * 0.35 + brakeGlow * (1.6 - 0.7 * night);
+      brake.emissiveIntensity = 0.05 + night * 0.4 + brakeGlow * (2.6 - 1.1 * night);
       lens.emissiveIntensity = night * 5;
-      led.emissiveIntensity = 1.2 + night * 0.6;
-      reverse.emissiveIntensity = backing ? 4 - 2 * night : 0;
+      led.emissiveIntensity = 1.2 - night * 0.7;
+      reverse.emissiveIntensity = backing ? 4 - 2.9 * night : 0;
     },
     setInside(inside) {
       glass.opacity = inside ? 0.16 : 0.62;

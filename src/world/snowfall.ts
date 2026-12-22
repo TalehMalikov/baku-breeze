@@ -13,6 +13,7 @@ import { lampLightUniforms } from '../render/lampLight';
 import { cityLightUniforms } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import { season } from '../render/season';
+import { CAR_LAMPS, carLamps } from './carLamps';
 import type { Terrain } from './terrain';
 
 /*
@@ -22,7 +23,9 @@ import type { Terrain } from './terrain';
  * dense flakes close by and a sparser veil of bigger, fainter ones farther out, both fading with
  * distance so the far city disappears into the haze behind them (lighting.ts thickens it).
  * Lit by the overcast sky by day and after dark by the street lamps' baked light map, so the
- * flakes glow warm in the sodium pools. Phones get fewer flakes.
+ * flakes glow warm in the sodium pools, and by the nearest cars' lamps (carLamps.ts): white-warm
+ * in the headlight beams, faint red just behind the tail lights, as in photos of Baku's traffic in
+ * a snowfall at night (dimly by day, when the cars drive on dipped lights). Phones get fewer flakes.
  */
 const NEAR = { count: QUALITY.low ? 2600 : 9000, box: [18, 14, 18] };
 const FAR = { count: QUALITY.low ? 2400 : 9000, box: [90, 44, 90] };
@@ -42,6 +45,8 @@ uniform vec2 snowWind;
 uniform sampler2D lampMap;
 uniform vec4 lampRect;
 uniform float lampCityLights;
+uniform vec4 carLampPos[ ${CAR_LAMPS} ]; // a car's middle at lamp height, half its length
+uniform vec4 carLampDir[ ${CAR_LAMPS} ]; // forward x, z; 1 for a car (0: no more)
 attribute vec4 seed;
 attribute vec2 corner;
 varying vec2 vCorner;
@@ -88,6 +93,27 @@ void main() {
 		l *= vec2( exp( - max( h - 4.0, 0.0 ) / 2.5 ), exp( - max( h - 8.0, 0.0 ) / 4.0 ) );
 		vLamp = ( l.r * vec3( 1.0, 0.6, 0.28 ) + l.g * vec3( 1.0, 0.78, 0.54 ) ) * 1.9 * ( lampCityLights / 0.7 );
 	}
+	// The nearest cars' lamps: a pair of dipped beams from the nose, spreading and sloping a little
+	// down, falling off with the square of the distance; a faint red glow just behind the tail.
+	vec3 cars = vec3( 0.0 );
+	for ( int i = 0; i < ${CAR_LAMPS}; i++ ) {
+		vec4 cd = carLampDir[ i ];
+		if ( cd.z < 0.5 || vAlpha < 0.002 ) break;
+		vec4 cp = carLampPos[ i ];
+		vec3 d = w - cp.xyz;
+		float ahead = dot( d.xz, cd.xy ) - cp.w; // meters ahead of the nose (negative: behind it)
+		float side = abs( d.x * cd.y - d.z * cd.x ); // meters off the car's line
+		if ( ahead > 0.0 ) {
+			float spread = 0.75 + ahead * 0.2;
+			float beam = ( 1.0 - smoothstep( spread * 0.45, spread, side ) ) * ( 1.0 - smoothstep( 0.25 + ahead * 0.07, 0.5 + ahead * 0.12, abs( d.y + ahead * 0.025 ) ) );
+			cars += vec3( 1.0, 0.9, 0.74 ) * beam * 90.0 / ( 4.0 + ahead * ahead );
+		} else {
+			float back = - ahead - 2.0 * cp.w; // meters behind the tail
+			if ( back > - 0.3 ) cars += vec3( 1.0, 0.05, 0.03 ) * ( 1.0 - smoothstep( 0.5, 1.3, side ) ) * ( 1.0 - smoothstep( 0.2, 1.0, abs( d.y ) ) ) * 4.0 / ( 1.0 + back * back * 1.2 );
+		}
+	}
+	// Bright at night; by day (dipped lights in the overcast) barely there.
+	vLamp += cars * mix( 0.08, 1.0, clamp( lampCityLights / 0.7, 0.0, 1.0 ) );
 	// Falling: drawn longer than wide, the streak it makes in a frame.
 	mv.xy += corner * drawn * vec2( 1.0, 1.5 );
 	gl_Position = projectionMatrix * mv;
@@ -147,6 +173,8 @@ export class Snowfall {
         lampMap: lampLightUniforms.lampMap,
         lampRect: lampLightUniforms.lampRect,
         lampCityLights: cityLightUniforms.cityLights,
+        carLampPos: { value: carLamps.pos },
+        carLampDir: { value: carLamps.dir },
       },
       vertexShader: VERTEX,
       fragmentShader: FRAGMENT,
@@ -163,6 +191,7 @@ export class Snowfall {
     season.listen((_s, blend) => {
       snowfallUniforms.snowAmount.value = blend;
       this.mesh.visible = blend > 0;
+      carLamps.active = blend > 0;
     });
   }
 

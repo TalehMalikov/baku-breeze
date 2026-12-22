@@ -21,6 +21,7 @@ import { addFarShadow, type FarShadow } from '../render/farShadow';
 import { addLampLight } from '../render/lampLight';
 import { addBounce, addHaze, cityLightUniforms, patchMaterial } from '../render/patches';
 import { addSnow } from '../render/snowCover';
+import { prepareSnowKerbs } from './snowKerbs';
 import { QUALITY } from '../render/quality';
 import { compileFor } from '../render/warmUp';
 import { AZADLIQ_OUTLINE, onAzadliqAvenue } from './azadliqLayout';
@@ -588,9 +589,12 @@ export class DriveAtBaku {
     addHaze(m);
     addBounce(m);
     addFarShadow(m);
-    // Winter's snow: their ground is asphalt (slushy, wet) and paving (trodden), told apart by color; paint lies on the asphalt.
-    if (kind === 'ground') m.userData.snow = { trodden: 0.6, road: 'albedo' };
-    else if (kind === 'decal') m.userData.snow = { road: 'all' };
+    // Winter's snow: their ground is asphalt (slushy, wet, laid by lanes from his kerbs on desktops,
+    // world/snowKerbs.ts) and paving (trodden), else told apart by color; paint lies on the asphalt.
+    if (kind === 'ground' || kind === 'decal') {
+      m.userData.snow = QUALITY.low ? (kind === 'ground' ? { trodden: 0.6, road: 'albedo' } : { road: 'all' }) : { trodden: 0.6, road: 'field' };
+      if (!QUALITY.low) prepareSnowKerbs();
+    }
     addSnow(m);
   }
 }

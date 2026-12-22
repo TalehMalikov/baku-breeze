@@ -104,13 +104,20 @@ export class Impacts {
       this.skip(scene.getObjectByName('drive-at-baku-gh'));
       this.skip(scene.getObjectByName('drive-at-baku-decal'));
     };
+    // The district arriving after the scan started (a slow machine, past the 30 s wait): scanned on its own then.
+    const arrived = () => {
+      if (!this.ready) return ready();
+      const dab = scene.getObjectByName('drive-at-baku');
+      if (dab && this.scanning) this.late.push({ root: dab, layer: 'base' });
+    };
     if (district) {
-      void district.then(ready, ready);
+      void district.then(arrived, arrived);
       window.setTimeout(ready, 30000);
     } else ready();
   }
 
   private ready = false;
+  private readonly late: { root: Object3D; layer: SolidLayer }[] = [];
 
   /** Every frame, before the player moves. */
   update(player: Player): void {
@@ -119,6 +126,11 @@ export class Impacts {
     const x = v ? v.position.x : player.position.x;
     const z = v ? v.position.z : player.position.z;
     if (this.ready && !this.scanning && (!QUALITY.low || this.driving)) void this.scan({ x, z });
+    if (this.late.length && this.scanSeconds > 0) {
+      const roots = this.late.splice(0);
+      const skipped = this.skipped;
+      void scanSolids(this.obstacles.grid, roots, this.terrain, (o) => skipped.has(o), { x, z }, () => (this.driving ? SCAN_BUDGET_DRIVING : SCAN_BUDGET));
+    }
     // The traffic's cars round the player, where they are this frame (not while flying).
     this.obstacles.count = 0;
     if (this.traffic && player.mode !== 'fly') this.traffic.fillBodies(this.obstacles, x, z, BODY_RANGE);

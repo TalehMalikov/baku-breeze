@@ -52,6 +52,7 @@ export interface DriveControls {
 const GRAVITY = 9.81;
 /** Share of the speed into something that bounces back, and the friction along it while they touch. */
 const RESTITUTION = 0.18;
+const BOUNCE = 4; // m/s of closing speed above which the bounce stops growing
 const SCRAPE = 0.35;
 /** Per second: how fast a sideways slide is caught by the tires, and a spin from a knock dies away. */
 const GRIP_BACK = 4;
@@ -337,7 +338,8 @@ export class Vehicle {
         const cb = brz * hit.nx - brx * hit.nz;
         k += 1 / body.mass + (cb * cb) / body.inertia;
       }
-      const j = (-(1 + RESTITUTION) * vn) / k;
+      // Hard knocks crumple rather than bounce: past BOUNCE m/s of closing speed the rebound grows no more (about 0.7 m/s).
+      const j = (-(1 + RESTITUTION * Math.min(1, BOUNCE / Math.max(-vn, 1e-3))) * vn) / k;
       const tnx = -hit.nz;
       const tnz = hit.nx;
       const vt = vx * tnx + vz * tnz;

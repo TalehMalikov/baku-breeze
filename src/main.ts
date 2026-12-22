@@ -24,6 +24,8 @@ import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink'
 import { FarShadow, addFarShadow } from './render/farShadow';
 import { Lighting } from './render/lighting';
 import { addBounce, addHaze } from './render/patches';
+import { DEFAULT_SEASON, readSeasonFromLocation, season } from './render/season';
+import { addSnow } from './render/snowCover';
 import { PostProcessing } from './render/post';
 import { FrameGovernor } from './render/frameGovernor';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
@@ -58,6 +60,7 @@ import { fairKeepsClearOf } from './world/newYear/fairLayout';
 import { FestiveMusic } from './audio/festiveMusic';
 import { SoundButton } from './ui/soundButton';
 import { introTime, startIntro } from './intro/journey';
+import { Snowfall } from './world/snowfall';
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
@@ -93,6 +96,9 @@ lighting.nightSky.setPixelRatio(renderer.getPixelRatio());
 const START_HOUR = 13; // Baku local time: the sun near its highest, in any season
 const startTime = readTimeFromHash() ?? (INTRO ? introTime() : null) ?? bakuToday(START_HOUR);
 lighting.setTime(startTime);
+// The season: summer unless the link asks for winter (not tied to the date on the clock).
+season.set(readSeasonFromLocation() ?? DEFAULT_SEASON, true);
+season.listen((_s, blend) => lighting.setWinter(blend));
 scene.add(createGround());
 
 window.addEventListener('resize', () => {
@@ -207,6 +213,9 @@ scene.add(boatTour.group);
 // Baku's New Year: the tree at Azneft, the trees and lights on Fountain Square and Tarqovu (in season only).
 const newYear = new NewYear(terrain);
 scene.add(newYear.group);
+// Winter's falling snow (hidden in summer, compiled with the rest below).
+const snowfall = new Snowfall();
+scene.add(snowfall.mesh);
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
@@ -235,6 +244,8 @@ scene.traverse((o) => {
       addHaze(m);
       addBounce(m);
       addFarShadow(m);
+      // And in winter, snow on whatever faces up.
+      addSnow(m);
     }
   }
 });
@@ -264,7 +275,7 @@ const timePanel = new TimePanel(startTime, (t) => {
   boatTour.setTime(t.hours);
   setSeasonDate(t);
 });
-const viewLink = new ViewLink(player, () => timePanel.value);
+const viewLink = new ViewLink(player, () => timePanel.value, () => season.season);
 // A phone's browser can drop the 3D context when memory runs short. three.js brings it back
 // and re-uploads the scene, but what was baked into textures (the sky's reflections and the
 // far shadows) is gone: bake it again, and prepare the shaders again before they're needed.
@@ -299,7 +310,7 @@ intro?.ready({ player, music, terrain, district: districtLoading ?? null });
 loader?.done();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro, season, snowfall } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -335,6 +346,7 @@ renderer.setAnimationLoop((timestamp) => {
   timer.update(timestamp);
   const dt = Math.min(timer.getDelta(), 0.1);
 
+  season.update(dt);
   boatTour.update(dt, camera);
   if (intro?.active) {
     // The journey drives the camera until it lands in the city.
@@ -371,6 +383,7 @@ renderer.setAnimationLoop((timestamp) => {
   pedestrians.update(dt, camera);
   updateStreetFurniture(camera, altitude, timer.getElapsed());
   updateSea(timer.getElapsed());
+  snowfall.update(dt, camera, terrain.heightAt(camera.position.x, camera.position.z));
   updateRooftops(camera, altitude);
   updateBuildingDetail(camera, altitude);
   renderer.toneMappingExposure = lighting.exposure;

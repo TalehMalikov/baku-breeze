@@ -31,6 +31,23 @@ uniform vec3 nightHorizon;
 uniform float sunDiscScale;
 uniform float twilight;
 uniform float maxRadiance;
+uniform float overcast;
+uniform vec3 overcastColor;
+`;
+
+// Winter's low overcast (season.ts), over everything else: a soft gray lid, brighter overhead
+// than at the horizon and a little brighter where the sun is behind it, faintly mottled by the
+// cloud base; below the horizon (in the baked reflections) the snowy city, dimmer.
+const OVERCAST = /* glsl */ `
+			if ( overcast > 0.0 ) {
+				float up = max( direction.y, 0.0 );
+				float behind = pow( max( cosTheta, 0.0 ), 6.0 ) * 0.3 * smoothstep( -0.1, 0.15, vSunDirection.y );
+				vec2 cuv = direction.xz / max( direction.y, 0.04 ) * 0.7 + vec2( time * 0.0011, time * 0.0035 );
+				float mottle = 0.5 + 0.3 * noise( cuv * 2.3 ) + 0.2 * noise( cuv * 7.1 + 3.0 );
+				vec3 lid = overcastColor * ( ( 1.0 + up ) * 0.5 + behind ) * ( 0.9 + 0.2 * mottle * smoothstep( 0.0, 0.15, direction.y ) );
+				if ( direction.y < 0.0 ) lid = overcastColor * mix( 0.5, 0.36, smoothstep( 0.0, -0.4, direction.y ) );
+				texColor = mix( texColor, lid, overcast );
+			}
 `;
 
 // Twilight sky (linear, before exposure), which the Preetham model lacks: blue
@@ -79,13 +96,15 @@ export class Atmosphere {
     u.sunDiscScale = { value: 0.0011 };
     u.twilight = { value: 0 };
     u.maxRadiance = { value: SKY_DISPLAY_MAX };
+    u.overcast = { value: 0 };
+    u.overcastColor = { value: new Color(0, 0, 0) };
     material.fragmentShader = material.fragmentShader
       .replace('uniform float time;', `uniform float time;\n${NIGHT_UNIFORMS}`)
       .replace(
         'vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 );',
         'vec3 sundiscColor = ( 760.0 * sundisc ) * min( vSunE * Fex, 80.0 ) * sunDiscScale;',
       )
-      .replace('gl_FragColor = vec4( texColor, 1.0 );', 'gl_FragColor = vec4( min( texColor, vec3( maxRadiance ) ), 1.0 );')
+      .replace('gl_FragColor = vec4( texColor, 1.0 );', `${OVERCAST}\n\t\t\tgl_FragColor = vec4( min( texColor, vec3( maxRadiance ) ), 1.0 );`)
       .replace(
         'vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor + vec3( 0.0, 0.0003, 0.00075 );',
         `vec3 texColor = ( Lin + L0 ) * 0.04 + sundiscColor + vec3( 0.0, 0.0003, 0.00075 );
@@ -120,6 +139,12 @@ ${TWILIGHT}`,
   setNight(zenith: Color, horizonGlow: Color): void {
     this.sky.material.uniforms.nightZenith.value.copy(zenith);
     this.sky.material.uniforms.nightHorizon.value.copy(horizonGlow);
+  }
+
+  /** Winter's overcast: how much of it (0 in summer) and its brightness overhead (linear, before exposure). */
+  setOvercast(amount: number, color: Color): void {
+    this.sky.material.uniforms.overcast.value = amount;
+    this.sky.material.uniforms.overcastColor.value.copy(color);
   }
 
   /** How much twilight color to add (0 by day and at full night). */

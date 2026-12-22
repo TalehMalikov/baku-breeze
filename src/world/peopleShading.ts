@@ -558,6 +558,7 @@ float pSheen = 0.0;
 /** The people's material: colors per person and region, fabric shading, faces painted on, lit by the street lamps. */
 export function peopleMaterial(): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 });
+  m.userData.snow = 0; // winter's snow doesn't settle on people (render/snowCover.ts)
   // Lit by the street lamps they walk under (sampled a step to each side, so the lamp side is brighter).
   // Added first so its code runs after the pose below.
   addLampLight(m, { perVertex: true, strength: 0.9 });

@@ -2,7 +2,7 @@ import { CanvasTexture, NoColorSpace, RepeatWrapping, Vector4, type Material } f
 import { LANE_WIDTH } from '../data/cityData';
 import { bboxToWorld, CITY_AREAS } from '../data/geo';
 import { patchMaterial } from '../render/patches';
-import { arrowAtlas, JUNCTION_GLSL, JUNCTION_GLSL_TOP, JUNCTIONS_ON } from './junctionPaint';
+import { arrowAtlas, JUNCTION_GLSL, JUNCTION_GLSL_TOP, JUNCTION_KIND, JUNCTIONS_ON } from './junctionPaint';
 import { TARQOVU_KIND, TARQOVU_PAVING_GLSL } from './tarqovu/paving';
 
 /** The city's boxes in world x/z (minX, minZ, maxX, maxZ): paving inside them, soil far outside. */
@@ -100,6 +100,7 @@ export function addGroundDetail(material: Material): void {
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
+#define SNOW_GROUND
 varying vec4 vSurface;
 varying vec2 vGroundXZ;
 uniform vec4 cityRects[ ${CITY_AREAS.length} ];
@@ -301,6 +302,9 @@ if ( gKind == ${TARQOVU_KIND.toFixed(1)} ) {
 	gc = mix( soil, paving, town ) * ( 0.85 + 0.3 * gBig );
 	gRough = 0.9;
 }
+// What winter's snow lies on (render/snowCover.ts): 0 paving and open ground, 1 asphalt, 2 lawn, 3 water, 4 a path.
+float gSnowKind = gKind == 5.0 ? 3.0 : gKind == 3.0 ? 2.0 : gKind == 2.0 ? 4.0
+	: ( gKind == 1.0 || gKind == 6.0 || ( gKind > 8.5 && gKind != ${JUNCTION_KIND.kerb.toFixed(1)} && gKind < ${(JUNCTION_KIND.tactile - 0.5).toFixed(1)} ) ) ? 1.0 : 0.0;
 diffuseColor.rgb = gc;`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gRough;')

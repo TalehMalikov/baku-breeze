@@ -2,6 +2,7 @@ import { Color, FogExp2, Vector3, type Scene, type WebGLRenderer } from 'three';
 import { ORIGIN } from '../data/geo';
 import { NightSky } from './nightSky';
 import { cityLightUniforms, hazeUniforms } from './patches';
+import { snowfallUniforms } from '../world/snowfall';
 import { Atmosphere } from './sky';
 import { moonPosition, siderealDegrees, sunPosition, toDate, type LocalTime } from './solar';
 import { Sun, sunDirection } from './sun';
@@ -46,6 +47,26 @@ const NIGHT_SKYLIGHT = 0.45;
 // In the blue hour the glowing sky is the main light: more of it, so dusk isn't darker than night.
 const TWILIGHT_SKYLIGHT = 0.6;
 
+// Winter (season.ts), after photos of Baku's snowy days: a low overcast hides the sun, so the light
+// is soft and shadowless, mostly the gray-white sky's; falling snow thickens the haze so the far
+// city fades into it; after dark the cloud base glows with the city's sodium light.
+const WINTER = {
+  /** Share of direct sunlight left through the overcast. */
+  sun: 0.1,
+  /** The overcast's brightness overhead at full daylight (linear, before exposure), and its tint. */
+  day: 0.42,
+  dayTint: new Color(0.95, 0.975, 1.0),
+  /** Lit from below by the city at night. */
+  night: new Color(0.0105, 0.0078, 0.0062),
+  /** Ambient light from it, relative to summer's skylight. */
+  skylight: 2.1,
+  /** Haze density, relative to summer's clear air. */
+  haze: 5.5,
+  /** Exposure, in stops, by day and at night. */
+  exposureDay: 0.35,
+  exposureNight: 0.0,
+} as const;
+
 /** Smooth 0..1 ramp as x goes from a to b (either direction). */
 function ramp(x: number, a: number, b: number): number {
   const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
@@ -88,6 +109,9 @@ export class Lighting {
   /** 0 in daylight, 1 once twilight is over. */
   darkness = 0;
   private time: LocalTime = { year: 2026, month: 6, day: 21, hours: 12 };
+  /** Winter's blend: 0 in summer, 1 in winter (season.ts). */
+  private winter = 0;
+  private readonly overcast = new Color();
   private dirty = true;
   private lastBake = -Infinity;
   private readonly sunDir = new Vector3();
@@ -119,6 +143,13 @@ export class Lighting {
     this.dirty = true;
   }
 
+  /** The season's blend toward winter (0 summer, 1 winter). */
+  setWinter(blend: number): void {
+    if (blend === this.winter) return;
+    this.winter = blend;
+    this.dirty = true;
+  }
+
   /** Applies a pending time change (at most every BAKE_INTERVAL ms) and keeps the sky on the camera. */
   update(nowMs: number, camera: Vector3): void {
     if (this.dirty && nowMs - this.lastBake >= BAKE_INTERVAL) {
@@ -143,15 +174,22 @@ export class Lighting {
     // Sky and the ambient light baked from it. Twilight keeps the sky blue, glowing
     // toward where the sun went down, until it is fully dark.
     const twilight = ramp(el, 1.5, -2) * ramp(el, -13, -5);
+    const w = this.winter;
     this.atmosphere.setTwilight(twilight);
+    // Winter's overcast: daylight through the cloud, fading through dusk to the city's glow on its base.
+    const daylight = ramp(el, -7, 28) ** 1.4;
+    this.overcast.copy(WINTER.dayTint).multiplyScalar(WINTER.day * daylight).add(this.color.copy(WINTER.night).multiplyScalar(night));
+    this.atmosphere.setOvercast(w, this.overcast);
     this.atmosphere.setNight(
       this.color.copy(NIGHT_ZENITH).multiplyScalar(night * (1 + moonlight * 2)),
       new Color().copy(CITY_GLOW).multiplyScalar(night),
     );
     this.scene.environment = this.atmosphere.setSunDirection(this.sunDir);
     // Skylight matters more when the sun is low; at night it is all there is.
-    this.scene.environmentIntensity = 0.28 * (1 + 0.6 * ramp(el, 12, 0)) * (1 + NIGHT_SKYLIGHT * night + TWILIGHT_SKYLIGHT * twilight);
-    (this.scene.fog as FogExp2).color.copy(this.atmosphere.horizonAverage);
+    this.scene.environmentIntensity = 0.28 * (1 + 0.6 * ramp(el, 12, 0)) * (1 + NIGHT_SKYLIGHT * night + TWILIGHT_SKYLIGHT * twilight) * (1 + (WINTER.skylight - 1) * w);
+    const fog = this.scene.fog as FogExp2;
+    fog.color.copy(this.atmosphere.horizonAverage);
+    fog.density = HAZE_DENSITY * (1 + (WINTER.haze - 1) * w);
 
     // Direct light: the sun while it is up, then the moon, or a faint glow from overhead.
     const light = this.sun.light;
@@ -173,11 +211,22 @@ export class Lighting {
       light.color.copy(MOON_COLOR);
       light.intensity = SKYGLOW_INTENSITY;
     }
+    // The overcast lets little direct light through, all of it white.
+    if (w > 0) {
+      light.intensity *= 1 - (1 - WINTER.sun) * w;
+      light.color.lerp(WHITE, w * 0.6);
+    }
     this.sun.setDirection(this.lightDir);
 
-    this.exposure = EXPOSURE_DAY * 2 ** interpolate(EXPOSURE_STOPS, el);
+    this.exposure = EXPOSURE_DAY * 2 ** (interpolate(EXPOSURE_STOPS, el) + w * (WINTER.exposureDay + (WINTER.exposureNight - WINTER.exposureDay) * night));
+    // The falling snow's flakes, lit all round like a white surface by the sky and a little by the sun.
+    snowfallUniforms.snowLight.value
+      .copy(this.atmosphere.horizonAverage)
+      .multiplyScalar(0.85 * 1.6 * this.scene.environmentIntensity)
+      .add(this.color.copy(light.color).multiplyScalar((0.85 * 0.3 * light.intensity) / Math.PI));
     cityLightUniforms.cityLights.value = ramp(el, 1, -5) * WINDOW_BRIGHTNESS;
-    const stars = ramp(el, -5, -12) * (1 - 0.6 * moonlight);
+    const stars = ramp(el, -5, -12) * (1 - 0.6 * moonlight) * (1 - w);
+    this.nightSky.setOvercast(w);
     this.nightSky.update(siderealDegrees(date), ORIGIN.lat, this.sunDir, this.moonDir, stars);
   }
 }

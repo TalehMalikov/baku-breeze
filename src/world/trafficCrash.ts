@@ -32,6 +32,8 @@ export interface HazardCar {
   bus: boolean;
   /** Corner lamps that are smashed (bit 0: right, bit 1: rear, so bit k is corner k). */
   dead: number;
+  /** The player's car, whose corners are round: its lamps sit further in. */
+  round?: boolean;
 }
 
 /** A knock that changes a car's speed by this much (m/s) wrecks it; a softer touch only shoves it (it stops, then drives on). */
@@ -389,12 +391,13 @@ export class TrafficCrashes {
         this.matrix.compose(this.pos, this.quat, this.one);
         const w = (wreck ? wreck.half : TrafficCrashes.halfWidth(this.crashes[i].car)) - 0.14;
         const half = (car.len) / 2 - 0.06;
+        const inset = wreck?.round ? 0.1 : 0;
         for (let k = 0; k < 4; k++) {
           if (wreck && wreck.dead & (1 << k)) continue;
           const sx = k & 1 ? 1 : -1;
           const sz = k & 2 ? 1 : -1;
-          const sy = sz < 0 ? 0.72 : car.bus ? 0.9 : 0.86;
-          this.lamp.makeTranslation(sx * w, sy, sz * half).premultiply(this.matrix);
+          const sy = sz < 0 ? 0.72 - inset : car.bus ? 0.9 : 0.86 - inset;
+          this.lamp.makeTranslation(sx * (w - inset), sy, sz * (half - (sz < 0 ? 3.5 : 0.8) * inset)).premultiply(this.matrix);
           this.lamp.toArray(a, n * 16);
           n++;
         }

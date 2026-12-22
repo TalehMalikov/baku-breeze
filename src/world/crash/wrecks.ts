@@ -211,7 +211,7 @@ export class Wrecks {
     const spot: TrafficBlocker = { x: from.x, z: from.z, heading: from.heading, halfLength: shape.halfLength, halfWidth: shape.halfWidth };
     const w: Wreck = {
       id: WRECK_ID + slot, slot, style, shape, color, x: from.x, z: from.z, y: 0, heading: from.heading, vx: from.vx, vz: from.vz, spin: from.spin,
-      len: shape.halfLength * 2, half: shape.halfWidth, bus: shape.bus, dead: 0, pitch: 0, roll: 0, moving: true, age: 0, born: this.time, damage: row,
+      len: shape.halfLength * 2, half: shape.halfWidth, bus: shape.bus, round: style < 0, dead: 0, pitch: 0, roll: 0, moving: true, age: 0, born: this.time, damage: row,
       worst: 0, smoke: 0, fire: -1, blocker: trafficBlockers.add(spot), spot, oil: false,
     };
     this.slots[slot] = w;

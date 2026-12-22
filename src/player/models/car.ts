@@ -516,6 +516,12 @@ export function createCarModel(): VehicleModel {
   const disc = mat('#6f7276', 0.45, 0.7);
   const plate = new MeshStandardMaterial({ map: plateTexture(), roughness: 0.4 });
   const caliper = mat('#8e1b17', 0.5);
+  // (Named, so crash damage knows the glass to crack and the lamps to put out: world/crash/damage.ts.)
+  paint.name = 'paint';
+  glass.name = 'glass';
+  lens.name = 'headlamp';
+  drl.name = 'running-light';
+  tail.name = 'tail-lamp';
   addSkyReflection(paint, 0.7);
   addSkyReflection(glass, 0.9);
   addSkyReflection(lens, 0.8);
@@ -614,5 +620,9 @@ export function createCarModel(): VehicleModel {
     wheels.push(spin);
     if (z < 0) steering.push(pivot);
   }
-  return { root, body, wheels, steering, hideInFirstPerson: [] };
+  const damageMeshes: Mesh[] = [];
+  body.traverse((o) => {
+    if ((o as Mesh).isMesh) damageMeshes.push(o as Mesh);
+  });
+  return { root, body, wheels, steering, hideInFirstPerson: [], damageMeshes };
 }

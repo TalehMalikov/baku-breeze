@@ -253,6 +253,8 @@ const impacts = new Impacts(city.collision, terrain);
 player.obstacles = impacts.obstacles;
 impacts.setTraffic(traffic);
 impacts.setPeople(pedestrians);
+impacts.setPlayer(player, post);
+scene.add(impacts.group);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
@@ -392,7 +394,9 @@ if (import.meta.env.DEV) (window as unknown as { baku: Record<string, unknown> }
 renderer.setAnimationLoop((timestamp) => {
   governor.begin();
   timer.update(timestamp);
-  const dt = Math.min(timer.getDelta(), 0.1);
+  const real = Math.min(timer.getDelta(), 0.1);
+  // (The city's time runs slow for a moment when a crash ends a drive.)
+  const dt = real * impacts.timeScale;
 
   season.update(dt);
   boatTour.update(dt, camera);
@@ -403,9 +407,11 @@ renderer.setAnimationLoop((timestamp) => {
   } else {
     touch.update(dt);
     impacts.update(player);
+    impacts.crash?.update(real);
     player.update(dt, input);
     input.endFrame();
     player.applyTo(camera, dt);
+    impacts.crash?.camera(camera, real);
   }
 
   // Keep the shadowed area just ahead of the camera, sized to how much ground is in view.
@@ -430,6 +436,7 @@ renderer.setAnimationLoop((timestamp) => {
   traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);
   busStops?.update(camera, altitude);
   pedestrians.update(dt, camera);
+  impacts.draw(dt, camera);
   updateStreetFurniture(camera, altitude, timer.getElapsed());
   updateSea(timer.getElapsed());
   snowfall.update(dt, camera, terrain);
@@ -440,6 +447,6 @@ renderer.setAnimationLoop((timestamp) => {
 
   hud.update({ mode: player.mode, flySpeed: player.flySpeed });
   if (TOUCH_FIRST) hud.updateTouch(dt, touch.gestures);
-  post.render(dt);
+  post.render(real);
   governor.end();
 });

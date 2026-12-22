@@ -1,13 +1,24 @@
-import { BufferGeometry, Float32BufferAttribute, Points, PointsMaterial, type Object3D, type Scene } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Frustum, Group, Matrix4, Points, PointsMaterial, type Camera, type Object3D, type Scene } from 'three';
 import { ImpactSounds } from '../audio/impactSounds';
 import { QUALITY } from '../render/quality';
+import type { VehicleModel } from '../player/models/kit';
 import type { Player } from '../player/player';
+import type { Knock, Vehicle } from '../player/vehicle';
+import type { PostProcessing } from '../render/post';
 import type { CollisionWorld } from './collision';
-import { Obstacles } from './obstacles';
+import { DamageRow, PLAYER_ROW, setDamageFrame, takeDamage } from './crash/damage';
+import { Debris } from './crash/debris';
+import { Marks } from './crash/marks';
+import { PlayerCrash } from './crash/playerCrash';
+import { Smoke } from './crash/smoke';
+import { dentFrom, isThin, WRECK_ID, Wrecks, type CarShape } from './crash/wrecks';
+import { Obstacles, type BodyOwner } from './obstacles';
 import { SCAN_STATS, scanSolids, SOLID_CELL, type SolidLayer } from './solidGrid';
 import type { Terrain } from './terrain';
 import type { Pedestrians } from './pedestrians';
 import type { Traffic } from './traffic';
+import { TrafficCrashes, type CrashCar } from './trafficCrash';
+import { createTrafficMaterial } from './trafficMaterial';
 import { forEachTrunk } from './trees';
 
 /** Milliseconds per frame the background scan of solid things may take (more while driving before it's done, not on a phone). */
@@ -20,12 +31,30 @@ const SCANNED = ['street-furniture', 'crossroads', 'bus-stops', 'azadliq-masts',
 /** Traffic cars within this many meters of the player count as bodies to bump into. */
 const BODY_RANGE = 30;
 
+/** The player's car's color to the bits that fly off its wrecks. */
+const PLAYER_PAINT = new Color('#d9dadb');
+
 /**
  * Collisions and their consequences round the player: what a car or bike
  * can't pass through (obstacles.ts), filled in the background once the city
- * is built, and the knocks that follow.
+ * is built, and what the knocks leave behind: dented cars, wrecks that stay
+ * (crash/wrecks.ts), marks and debris on the road, people killed, and the
+ * player's own end and next car (crash/playerCrash.ts).
  */
-export class Impacts {
+export class Impacts implements BodyOwner {
+  /** Everything a crash draws. */
+  readonly group = new Group();
+  readonly wrecks: Wrecks;
+  readonly marks: Marks;
+  readonly debris: Debris;
+  readonly smoke = new Smoke();
+  crash: PlayerCrash | null = null;
+  private player: Player | null = null;
+  private sounds: ImpactSounds | null = null;
+  private readonly damage = new DamageRow(PLAYER_ROW);
+  private readonly frustum = new Frustum();
+  private readonly view = new Matrix4();
+  private readonly listener = { x: 0, z: 0 };
   readonly obstacles: Obstacles;
   private scanning: Promise<void> | null = null;
   private roots: { root: Object3D; layer: SolidLayer }[] = [];
@@ -42,31 +71,211 @@ export class Impacts {
     private readonly terrain: Terrain,
   ) {
     this.obstacles = new Obstacles(walls);
+    this.obstacles.owner = this;
+    this.marks = new Marks(terrain);
+    this.debris = new Debris(terrain);
+    this.wrecks = new Wrecks({
+      terrain,
+      obstacles: this.obstacles,
+      smoke: this.smoke,
+      marks: this.marks,
+      debris: this.debris,
+      cars: () => this.traffic?.all ?? [],
+      shoveCar: (id, dx, dz, jx, jz, px, pz) => this.traffic?.shove(id, dx, dz, jx, jz, px, pz),
+      shapeOf,
+      onCrunch: (dv, x, z) => this.sounds?.crunch(dv, this.near(x, z)),
+    });
+    this.group.name = 'crashes';
+    this.group.add(this.wrecks.group, this.marks.mesh, this.debris.mesh, this.smoke.mesh);
   }
 
   /** The traffic: its cars become bodies the player's car bumps and shoves, and they bump into solid things. */
   setTraffic(traffic: Traffic): void {
     this.traffic = traffic;
-    this.obstacles.owner = traffic;
     traffic.crashes.setObstacles(this.obstacles);
+    traffic.crashes.hazards = this.wrecks.list;
+    this.wrecks.setFleet(traffic.shapes, createTrafficMaterial());
+    // A car knocked hard leaves the traffic and stays as a wreck.
+    traffic.crashes.onWreck = (car, vx, vz, spin, k) => {
+      const w = this.wrecks.add({ x: car.x, z: car.z, heading: car.heading, vx, vz, spin }, car.style, shapeOf(car), car.color);
+      this.wrecks.knock(w, k.px, k.pz, k.nx, k.nz, k.dv);
+      traffic.takeOut(car.id);
+      // A driver slumped on the wheel, now and then.
+      this.sounds?.wrecked(w, k.dv);
+      return true;
+    };
+  }
+
+  /** The player: their car takes damage, and a hard enough crash ends the drive. */
+  setPlayer(player: Player, post: PostProcessing): void {
+    this.player = player;
+    this.setCarModel(player.car.model);
+    player.car.onKnock = (k) => this.knocked(player.car, k);
+    this.crash = new PlayerCrash(player, post, this.obstacles.walls, this.terrain, {
+      leave: (v, fatal) => {
+        const w = this.wrecks.add({ x: v.position.x, z: v.position.z, heading: v.heading, vx: v.vx, vz: v.vz, spin: v.spin }, -1, this.playerShape(v), PLAYER_PAINT, this.damage);
+        this.wrecks.struck(w, fatal ? Math.max(this.worst, 9) : 7);
+        if (fatal) this.sounds?.wrecked(w, 99);
+        return w;
+      },
+      road: (x, z) => this.roadNear(x, z),
+      renew: () => {
+        this.damage.reset();
+        this.worst = 0;
+      },
+    });
+  }
+
+  /**
+   * The player's car's model, now or whenever it's replaced: its `damageMeshes` show the dents, and its
+   * wrecks are drawn after it. Returns the wrecks' meshes, to warm up when it comes after the city's warm-up.
+   */
+  setCarModel(model: VehicleModel): Group {
+    if (model.damageMeshes) takeDamage(model.damageMeshes);
+    return this.wrecks.setPlayerModel(model);
+  }
+
+  private playerShape(v: Vehicle): CarShape {
+    const [half, r] = v.spec.capsule;
+    return { halfLength: half + r, halfWidth: r, mass: v.spec.mass, bus: false };
+  }
+
+  /** The hardest knock the player's car has taken (m/s). */
+  private worst = 0;
+
+  /** A knock on the player's car: the dent, what flies off, the sound, and what it does to the driver. */
+  private knocked(v: Vehicle, k: Knock): void {
+    if (this.crash?.ending) return;
+    this.sounds?.crunch(k.dv, 2);
+    if (k.dv > 1) {
+      const c = Math.cos(v.heading);
+      const s = Math.sin(v.heading);
+      const rx = k.x - v.position.x;
+      const rz = k.z - v.position.z;
+      const thin = k.body < 0 && isThin(this.obstacles, k.x, k.z, k.nx, k.nz);
+      dentFrom(this.damage, this.playerShape(v), rx * c - rz * s, rx * s + rz * c, k.nx * c - k.nz * s, k.nx * s + k.nz * c, k.dv, thin);
+      this.worst = Math.max(this.worst, k.dv);
+      if (k.dv > 2.5) {
+        this.debris.burst(k.x, v.position.y + 0.45, k.z, v.vx, v.vz, Math.min(Math.round(k.dv * 1.5), 20), PLAYER_PAINT);
+        if (k.dv > 4) this.marks.add('glass', k.x + k.nx * 0.4, k.z + k.nz * 0.4, 0.6 + Math.min(k.dv * 0.07, 1), undefined, k.nx, k.nz);
+      }
+    }
+    this.crash?.knocked(k);
+  }
+
+  /** Pushed by the player's car: a wreck, or a traffic car. */
+  shove(id: number, dx: number, dz: number, jx: number, jz: number, px: number, pz: number): void {
+    if (id >= WRECK_ID) this.wrecks.shove(id, dx, dz, jx, jz, px, pz);
+    else this.traffic?.shove(id, dx, dz, jx, jz, px, pz);
+  }
+
+  /** How fast the city's time runs (slow for a moment when a crash ends a drive). */
+  get timeScale(): number {
+    return this.crash?.timeScale ?? 1;
+  }
+
+  /** Meters from the player. */
+  private near(x: number, z: number): number {
+    return Math.hypot(x - this.listener.x, z - this.listener.z);
+  }
+
+  /**
+   * A place for the player's next car: in a lane 25 to 120 m from a crash, best some 45 m back
+   * and driving toward it, clear of everything fixed, the wrecks and the traffic.
+   */
+  private roadNear(x: number, z: number): { x: number; z: number; heading: number } | null {
+    const found: { x: number; z: number; heading: number; cost: number }[] = [];
+    const car = this.player!.car;
+    const [half, r] = car.spec.capsule;
+    for (const reach of [130, 320]) {
+      this.traffic?.forEachLanePoint(x, z, reach, (px, pz, heading) => {
+        const dx = x - px;
+        const dz = z - pz;
+        const d = Math.hypot(dx, dz);
+        if (d < 25) return;
+        const toward = (-Math.sin(heading) * dx - Math.cos(heading) * dz) / d;
+        found.push({ x: px, z: pz, heading, cost: Math.abs(d - 45) + (1 - toward) * 22 });
+      });
+      found.sort((a, b) => a.cost - b.cost);
+      for (const f of found) {
+        const fx = -Math.sin(f.heading);
+        const fz = -Math.cos(f.heading);
+        // Room round it and ahead of it, and nobody coming up close behind.
+        if (!this.obstacles.capsuleFree(f.x, f.z, f.heading, half, r + 0.35) || !this.obstacles.capsuleFree(f.x + fx * 6, f.z + fz * 6, f.heading, half, r)) continue;
+        if (this.wrecks.near(f.x, f.z, 7)) continue;
+        const busy = this.traffic!.all.some((c) => {
+          const ox = c.x - f.x;
+          const oz = c.z - f.z;
+          const along = ox * fx + oz * fz;
+          return Math.abs(ox * fz - oz * fx) < 2.6 && along < 9 + c.len / 2 && along > -14 - c.len / 2;
+        });
+        if (!busy) return f;
+      }
+      found.length = 0;
+    }
+    return null;
+  }
+
+  /** Every frame once the player has moved: the wrecks slide and burn, bits fly, and all of it is drawn. `dt`: the city's time. */
+  draw(dt: number, camera: Camera): void {
+    this.wrecks.update(dt);
+    camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.smoke.begin(dt);
+    const p = this.player;
+    if (p) {
+      const root = p.car.model.root;
+      root.updateMatrixWorld();
+      setDamageFrame(root.matrixWorld);
+      // Its engine smokes once it's badly knocked about.
+      const wear = this.crash?.wear ?? 0;
+      if (p.mode === 'car' && root.visible && wear > 0.45) {
+        const v = p.car;
+        const at = v.spec.capsule[0] + v.spec.capsule[1] * 0.35;
+        this.smoke.add({ x: v.position.x + v.forwardX * at, y: v.position.y + 0.85, z: v.position.z + v.forwardZ * at, smoke: Math.min((wear - 0.45) * 1.3, 0.8), fire: 0, black: Math.min((wear - 0.45) * 0.7, 0.5), vx: v.vx, vz: v.vz }, camera);
+      }
+    }
+    this.wrecks.draw(camera, this.frustum);
+    this.smoke.finish();
+    this.marks.update(dt, this.frustum);
+    this.debris.update(dt);
+    this.sounds?.update(this.listener.x, this.listener.z);
   }
 
   /** The people on foot: the player's car or bike knocks them down, and they land on the ground and against walls. */
   setPeople(people: Pedestrians): void {
     this.people = people;
     people.knock.obstacles = this.obstacles;
+    // Killed: blood on the car and thrown along the road, more where they land and slide, and a pool where they lie.
+    people.knock.onKill = (x, z, speed, dx, dz) => {
+      this.marks.add('spatter', x + dx * (1.6 + speed * 0.06), z + dz * (1.6 + speed * 0.06), 0.75 + speed * 0.035, 1.5 + speed * 0.1, dx, dz);
+      const v = this.player?.vehicle;
+      if (!v || v !== this.player?.car) return;
+      const c = Math.cos(v.heading);
+      const s = Math.sin(v.heading);
+      const { halfLength: L, halfWidth: W } = this.playerShape(v);
+      const lx = Math.min(Math.max((x - v.position.x) * c - (z - v.position.z) * s, -W * 0.85), W * 0.85);
+      const lz = Math.min(Math.max((x - v.position.x) * s + (z - v.position.z) * c, -L), L);
+      this.damage.blood(lx, 0.62, lz, 0.5 + speed * 0.018);
+      if (speed > 8) this.damage.blood(lx * 0.8, 0.98, lz * 0.55, 0.42 + speed * 0.016);
+      // They dent the bonnet too.
+      if (speed > 7) this.damage.dent(lx, 0.82, lz * 0.86, 0.5, 0, -1, 0, Math.min(speed * 0.006, 0.12));
+    };
+    people.knock.onLand = (x, z, speed, dx, dz) => this.marks.add('spatter', x + dx * 0.9, z + dz * 0.9, 0.6 + speed * 0.02, 1.2 + speed * 0.05, dx, dz);
+    people.knock.onRest = (x, z, fromX, fromZ) => {
+      const slid = Math.hypot(x - fromX, z - fromZ);
+      if (slid > 0.8) this.marks.add('smear', (x + fromX) / 2, (z + fromZ) / 2, 0.36, slid / 2 + 0.25, x - fromX, z - fromZ);
+      this.marks.add('pool', x, z, 1 + Math.random() * 0.35, undefined, Math.random() - 0.5, Math.random() - 0.5, 9);
+    };
   }
 
   /** The crash sounds (only while `allowed`, the sound button's choice): thumps for the player's knocks, a thud for a person, a hit car's horn. */
   setSounds(player: Player, allowed: () => boolean): void {
     const sounds = new ImpactSounds(allowed);
-    const near = (x: number, z: number) => {
-      const v = player.vehicle;
-      return v ? Math.hypot(x - v.position.x, z - v.position.z) : Math.hypot(x - player.position.x, z - player.position.z);
-    };
-    player.car.onKnock = player.bike.onKnock = (k) => sounds.thump(k.dv, 3);
-    if (this.traffic) this.traffic.crashes.onHorn = (x, z) => sounds.horn(near(x, z));
-    if (this.people) this.people.knock.onHit = (v, x, z) => sounds.thump(v * 0.6, near(x, z), true);
+    this.sounds = sounds;
+    player.bike.onKnock = (k) => sounds.thump(k.dv, 3);
+    if (this.traffic) this.traffic.crashes.onHorn = (x, z) => sounds.horn(this.near(x, z));
+    if (this.people) this.people.knock.onHit = (v, x, z) => sounds.thump(v * 0.6, this.near(x, z), true);
   }
 
   /** Something to scan for solid things (layer 'season': only while the New Year decorations are up). */
@@ -133,8 +342,13 @@ export class Impacts {
     }
     // The traffic's cars round the player, where they are this frame (not while flying).
     this.obstacles.count = 0;
-    if (this.traffic && player.mode !== 'fly') this.traffic.fillBodies(this.obstacles, x, z, BODY_RANGE);
-    this.people?.knock.setStriker(v);
+    this.listener.x = x;
+    this.listener.z = z;
+    if (this.traffic && player.mode !== 'fly') {
+      this.traffic.fillBodies(this.obstacles, x, z, BODY_RANGE);
+      this.wrecks.fillBodies(this.obstacles, x, z, BODY_RANGE);
+    }
+    this.people?.knock.setStriker(this.crash?.ending ? null : v);
   }
 
   /** Whether the scan has started. */
@@ -191,4 +405,9 @@ export class Impacts {
     p.name = 'debug-solid-cells';
     return p;
   }
+}
+
+/** A traffic car's size and weight. */
+function shapeOf(car: CrashCar): CarShape {
+  return { halfLength: car.len / 2, halfWidth: TrafficCrashes.halfWidth(car), mass: TrafficCrashes.mass(car), bus: car.bus };
 }

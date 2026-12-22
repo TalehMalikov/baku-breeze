@@ -16,7 +16,28 @@ export interface CrashCar {
   len: number;
   bus: boolean;
   style: number;
+  color: Color;
 }
+
+/** A car whose hazard lights blink: one knocked loose, or a wreck. */
+export interface HazardCar {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  len: number;
+  /** Half its width. */
+  half: number;
+  bus: boolean;
+  /** Corner lamps that are smashed (bit 0: right, bit 1: rear, so bit k is corner k). */
+  dead: number;
+}
+
+/** A knock that changes a car's speed by this much (m/s) wrecks it; a softer touch only shoves it (it stops, then drives on). */
+const WRECKED = 1.3;
+/** Wrecks' hazards drawn besides those of the cars knocked loose. */
+const WRECK_HAZARDS = 20;
 
 /** kg by vehicle type (FLEET's names), and a bus. */
 const MASS: Record<string, number> = {
@@ -36,6 +57,15 @@ const MAX = 8;
 /** The hazard lights blink this many times a second. */
 const BLINK = 1.4;
 
+/** The knock that wrecked a car: where, which way it pushed, and the change of speed (m/s). */
+export interface Knocked {
+  px: number;
+  pz: number;
+  nx: number;
+  nz: number;
+  dv: number;
+}
+
 interface Crash {
   car: CrashCar;
   vx: number;
@@ -49,11 +79,11 @@ interface Crash {
 }
 
 /**
- * Traffic cars knocked loose by the player (or by one another): shoved and spun
- * as rigid bodies by the impulse, they slide to a stop (bumping off walls and
- * whatever stands by the road), stand a few seconds with their hazard lights
- * blinking, then steer back into their lane and drive on. Meanwhile the cars
- * behind wait (traffic.ts treats them as in the way), so nothing jams for good.
+ * Traffic cars touched by the player (or by one another). A real knock (WRECKED)
+ * makes a wreck of the car: it leaves the traffic for good (crash/wrecks.ts, through
+ * `onWreck`). A softer touch only shoves it: it slides to a stop, stands a few
+ * seconds with its hazard lights blinking, then steers back into its lane and
+ * drives on, the cars behind waiting meanwhile (traffic.ts treats it as in the way).
  */
 export class TrafficCrashes {
   readonly mesh: InstancedMesh;
@@ -69,14 +99,19 @@ export class TrafficCrashes {
   private readonly pos = new Vector3();
   private readonly one = new Vector3(1, 1, 1);
   private readonly sphere = new Sphere();
+  /** A car knocked hard enough to be a wreck, moving as given: takes it out of the traffic (returns false if it can't). */
+  onWreck: ((car: CrashCar, vx: number, vz: number, spin: number, knocks: Knocked) => boolean) | null = null;
+  /** The wrecks, whose hazards blink with the others'. */
+  hazards: readonly HazardCar[] = [];
+  private readonly knocked: Knocked = { px: 0, pz: 0, nx: 0, nz: 0, dv: 0 };
   /** Told when a knocked car's driver leans on the horn (where), for the sound. */
   onHorn: ((x: number, z: number) => void) | null = null;
 
   constructor() {
     // Small amber lamps at the four corners, bright enough to bloom.
     const material = new MeshBasicMaterial({ color: new Color(1, 0.42, 0.04).multiplyScalar(7) });
-    this.ring = new InstanceRing(MAX * 4, 16);
-    this.mesh = new InstancedMesh(new BoxGeometry(0.17, 0.09, 0.06), material, MAX * 4);
+    this.ring = new InstanceRing((MAX + WRECK_HAZARDS) * 4, 16);
+    this.mesh = new InstancedMesh(new BoxGeometry(0.17, 0.09, 0.06), material, (MAX + WRECK_HAZARDS) * 4);
     this.mesh.instanceMatrix = this.ring.current;
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
@@ -164,7 +199,20 @@ export class TrafficCrashes {
       const inertia = (m * (len * len + 4 * w * w)) / 12;
       c.vx += jx / m;
       c.vz += jz / m;
-      c.spin = Math.min(Math.max(c.spin + ((pz - car.z) * jx - (px - car.x) * jz) / inertia, -3), 3);
+      c.spin = Math.min(Math.max(c.spin + ((pz - car.z) * jx - (px - car.x) * jz) / inertia, -4), 4);
+      const j = Math.hypot(jx, jz);
+      if (j / m > WRECKED && this.onWreck) {
+        const k = this.knocked;
+        k.px = px;
+        k.pz = pz;
+        k.nx = jx / j;
+        k.nz = jz / j;
+        k.dv = j / m;
+        this.clear(car.id);
+        if (this.onWreck(car, c.vx, c.vz, c.spin, k)) return;
+        this.crashes.push(c);
+        this.byId.set(car.id, c);
+      }
       // Knocked again: start over from the slide.
       if (Math.hypot(jx, jz) / m > 0.15) {
         c.phase = 0;
@@ -326,20 +374,23 @@ export class TrafficCrashes {
     const on = (this.time * BLINK) % 1 < 0.55;
     if (on) {
       const a = this.ring.array;
-      for (const c of this.crashes) {
-        const car = c.car;
+      const all = this.crashes.length;
+      for (let i = 0; i < all + Math.min(this.hazards.length, WRECK_HAZARDS); i++) {
+        const wreck = i < all ? null : this.hazards[i - all];
+        const car = wreck ?? this.crashes[i].car;
         const cx = car.x - camera.position.x;
         const cz = car.z - camera.position.z;
-        if (cx * cx + cz * cz > 300 * 300) continue;
+        if (cx * cx + cz * cz > 300 * 300 || wreck?.dead === 15) continue;
         this.sphere.center.set(car.x, car.y + 1, car.z);
         this.sphere.radius = car.len * 0.6;
         if (!frustum.intersectsSphere(this.sphere)) continue;
         this.quat.setFromAxisAngle(this.up, car.heading);
         this.pos.set(car.x, car.y, car.z);
         this.matrix.compose(this.pos, this.quat, this.one);
-        const w = TrafficCrashes.halfWidth(car) - 0.14;
+        const w = (wreck ? wreck.half : TrafficCrashes.halfWidth(this.crashes[i].car)) - 0.14;
         const half = (car.len) / 2 - 0.06;
         for (let k = 0; k < 4; k++) {
+          if (wreck && wreck.dead & (1 << k)) continue;
           const sx = k & 1 ? 1 : -1;
           const sz = k & 2 ? 1 : -1;
           const sy = sz < 0 ? 0.72 : car.bus ? 0.9 : 0.86;

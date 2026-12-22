@@ -1,5 +1,6 @@
 import { Vector3, type Material } from 'three';
 import { LANE_WIDTH } from '../data/cityData';
+import { JUNCTION_KIND } from '../world/junctionPaint';
 import { patchMaterial } from './patches';
 import { QUALITY } from './quality';
 import { seasonUniforms } from './season';
@@ -67,6 +68,69 @@ float snowNoiseAA( vec2 p, float px ) {
 }`;
 
 /**
+ * Snow on a carriageway, after photos of Baku's roads in snow: two dark, wet wheel tracks a lane
+ * where the tyres run (about 1.56 m apart, each worn some 25 cm wide, wider where traffic is heavy),
+ * wandering a little and merging where cars change lanes; gray-white slush ridges between and beside
+ * them, along the lane lines, and white heaps at the kerbs. Quiet streets stay mostly white with a
+ * set or two of tracks (where nothing comes the other way, cars keep to the middle); busy avenues are
+ * mostly wet asphalt with slush along the lane lines and kerbs. Each returns cover, slush and how
+ * brown the slush is.
+ */
+const ROAD = /* glsl */ `
+// One lane. u: meters across it from its middle; ridge: 0..1 near a lane line; kerb: meters to the kerb;
+// along: meters along (tread streaks); p: world x/z (the tracks wander with it, so a lane arrow's patch
+// agrees with the road under it); busy: 0 a side street .. 1 an avenue; pw: meters per pixel across.
+vec3 snowLane( float u, float ridge, float kerb, float along, vec2 p, float busy, float pw, float fine, float broad ) {
+	float uw = u + ( snowNoise( p * 0.021 ) - 0.5 ) * 0.5 + ( snowNoise( p * 0.083 + 7.0 ) - 0.5 ) * 0.22;
+	float tw = mix( 0.15, 0.26, busy ); // a worn track's half width
+	float d1 = abs( abs( uw ) - 0.78 );
+	// Another car's tracks, a little to one side.
+	float d2 = abs( abs( uw + ( snowNoise( p * 0.047 + 3.0 ) - 0.5 ) * 0.7 ) - 0.78 );
+	float t = max( 1.0 - smoothstep( tw * 0.35 - pw, tw + pw, d1 ), 0.6 * ( 1.0 - smoothstep( tw * 0.2 - pw, tw * 0.8 + pw, d2 ) ) );
+	// Tread lines down the tracks (and the slush), fading out where finer than a pixel.
+	float tread = snowNoiseAA( vec2( along * 0.04, uw * 6.5 ), pw * 6.5 );
+	t = clamp( t * ( 0.7 + 0.5 * tread ), 0.0, 1.0 );
+	// Far off, the share of the lane the tracks take.
+	float fade = clamp( pw / tw - 0.5, 0.0, 1.0 );
+	t = mix( t, tw * 1.3, fade );
+	// Between a lane's tracks a low hump of slush; along the lane lines a higher ridge.
+	float hump = 1.0 - smoothstep( 0.15, 0.55, abs( uw ) );
+	float cover = mix( mix( 0.72, 0.38, busy ), mix( 0.95, 0.66, busy ), max( ridge, hump * 0.35 ) );
+	cover *= 0.8 + 0.4 * broad;
+	cover = mix( cover, mix( 0.36, 0.02, busy ), t );
+	float slush = mix( mix( 0.4, 0.8, busy ), mix( 0.25, 0.6, busy ), ridge );
+	slush = mix( slush, mix( 0.75, 0.95, busy ), t ) * ( 0.85 + 0.3 * tread );
+	// Heaped white against the kerb, grayer on the road side where the spray hits it.
+	float heap = 1.0 - smoothstep( 0.35 + 0.45 * broad, 1.05 + 0.5 * broad, kerb + ( fine - 0.5 ) * 0.4 );
+	cover = max( cover, heap );
+	slush = mix( slush, 0.25 * ( 1.0 - heap ), heap );
+	return vec3( cover, clamp( slush, 0.0, 1.0 ), mix( 0.5, 0.25, ridge ) * ( 1.0 - heap ) );
+}
+// A road. e: meters from its kerb; laneW and lanes from there to the middle (two-way, either kerb) or
+// the far kerb (one-way); kerb: meters to the nearer kerb; twoWay 1 or 0.
+vec3 snowRoad( float e, float laneW, float lanes, float kerb, float twoWay, float along, vec2 p, float busy, float pw, float fine, float broad ) {
+	float k = clamp( floor( e / laneW ), 0.0, lanes - 1.0 );
+	float c = ( k + 0.5 ) * laneW;
+	// A quiet street with a lane each way: where nothing comes the other way the cars keep to the
+	// middle, so it has one set of tracks down it in places, two in others, merging between.
+	float mid = twoWay * ( 1.0 - busy ) * step( lanes, 1.5 ) * smoothstep( 0.3, 0.7, snowNoise( p * 0.012 + 5.0 ) );
+	c = mix( c, laneW, mid );
+	// To the nearest lane line (or the middle, or the kerb).
+	float line = min( e - k * laneW, ( k + 1.0 ) * laneW - e );
+	float ridge = ( 1.0 - smoothstep( 0.15, 0.75, line + ( fine - 0.5 ) * 0.35 ) ) * ( 1.0 - mid );
+	ridge = mix( ridge, 0.3, clamp( pw * 2.0 - 0.5, 0.0, 1.0 ) );
+	return snowLane( e - c, ridge, kerb, along, p, busy, pw, fine, broad );
+}
+// Where wheels turn every way (the junction boxes, the stop lines): churned gray-brown slush, in arcs.
+vec3 snowChurn( vec2 p, float busy, float fine, float broad ) {
+	float a = snowNoise( vec2( p.x * 0.9 + p.y * 0.35, p.y * 0.12 - p.x * 0.05 ) );
+	float b = snowNoise( vec2( p.y * 0.9 - p.x * 0.35, p.x * 0.12 + 4.0 ) );
+	float churn = smoothstep( 0.35, 0.75, max( a, b ) * 0.7 + fine * 0.3 );
+	float cover = mix( mix( 0.55, 0.3, busy ), mix( 0.85, 0.6, busy ), churn ) * ( 0.75 + 0.5 * broad );
+	return vec3( cover, mix( 0.9, 0.6, churn ), 0.7 );
+}`;
+
+/**
  * The ground drawn by groundDetail.ts tells what it is (gSnowKind: 0 paving and open ground,
  * 1 asphalt, 2 lawn, 3 water, 4 a path along its line) and carries the road's frame.
  */
@@ -78,36 +142,35 @@ const GROUND = /* glsl */ `
 		// Lawns and parks: a full white blanket.
 		cover = 1.0;
 	} else if ( gSnowKind > 0.5 && gSnowKind < 1.5 ) {
-		// Asphalt: wheels clear two tracks a lane down to the wet road; slush lies between the
-		// lanes and heaps at the kerbs. The busy avenues are mostly cleared, side streets mostly white.
+		// Asphalt (snowRoad below): the roads by their lanes, from the kerb; the zebras across their road;
+		// the lane arrows down their lane's middle; the junction boxes and stop lines churned.
 		float half_ = max( vSurface.w, 1.0 );
-		float across = abs( gRoad.y );
-		float busy = smoothstep( 3.5, 8.0, half_ );
-		if ( gKind > 8.5 ) {
-			// The junctions: churned slush.
-			cover = mix( 0.55, 0.3, busy ) * ( 0.4 + 1.2 * snowBroad );
-			slush = 0.8;
-		} else {
+		float busy = smoothstep( 3.4, 6.2, half_ * ( gOneway ? 1.2 : 1.0 ) );
+		vec3 road;
+		if ( gKind < 8.5 ) {
+			// Two-way: lanes from either kerb to the middle. One-way: from the left kerb across.
 			float lanes = max( 1.0, floor( ( gOneway ? 2.0 : 1.0 ) * half_ / ${LANE_WIDTH.toFixed(2)} + 0.25 ) );
-			float laneW = gOneway ? 2.0 * half_ / lanes : half_ / lanes;
-			float pos = gOneway ? gRoad.y + half_ : across;
-			// The tracks wander, slowly and in small swerves, and widen where cars have changed lanes.
-			float wob = ( snowNoise( vec2( gRoad.x * 0.035, pos * 0.5 ) ) - 0.5 ) * 0.7
-				+ ( snowNoise( vec2( gRoad.x * 0.31, pos * 0.9 + 4.0 ) ) - 0.5 ) * 0.18;
-			float inLane = ( fract( pos / laneW ) - 0.5 ) * laneW + wob;
-			float wheel = abs( abs( inLane ) - 0.8 );
-			float spread = 0.5 + 0.35 * snowNoise( vec2( gRoad.x * 0.06, pos * 0.3 + 9.0 ) );
-			float pw = max( grw.y, 1e-4 ); // derivatives from outside the branches (groundDetail.ts)
-			float rut = 1.0 - smoothstep( 0.18 - pw, spread + pw, wheel + ( snowFine - 0.5 ) * 0.25 );
-			rut = mix( rut, 0.42, clamp( pw * 2.5 - 0.5, 0.0, 1.0 ) );
-			float between = mix( 0.85, 0.42, busy ) * ( 0.55 + 0.9 * snowBroad );
-			cover = between * ( 1.0 - rut );
-			slush = mix( 0.55, 0.85, busy ) * ( 1.0 - 0.4 * rut );
-			// Heaped against the kerb, whiter.
-			float heap = smoothstep( half_ - 1.5 - 0.6 * snowBroad, half_ - 0.45, across );
-			cover = max( cover, heap );
-			slush *= 1.0 - 0.6 * heap;
+			float w = gOneway ? 2.0 * half_ : half_;
+			float e = gOneway ? gRoad.y + half_ : half_ - abs( gRoad.y );
+			road = snowRoad( e, w / lanes, lanes, gOneway ? min( e, w - e ) : e, gOneway ? 0.0 : 1.0, gRoad.x, snowP.xz, busy, max( grw.y, 1e-4 ), snowFine, snowBroad );
+		} else if ( gKind > ${(JUNCTION_KIND.box + 1.5).toFixed(1)} && gKind < ${(JUNCTION_KIND.zebraNarrow + 0.5).toFixed(1)} ) {
+			// A zebra: across its road (u from the middle, w its half width), the tracks running on over it, churned.
+			float hw = max( vSurface.w, 1.0 );
+			float lanes = max( 1.0, floor( hw / ${LANE_WIDTH.toFixed(2)} + 0.25 ) );
+			float e = hw - abs( vSurface.y );
+			road = snowRoad( e, hw / lanes, lanes, e, 1.0, vSurface.z, snowP.xz, smoothstep( 3.4, 6.2, hw ), snowPx * 0.6, snowFine, snowBroad );
+			road = mix( road, snowChurn( snowP.xz, 0.5, snowFine, snowBroad ), 0.45 );
+		} else if ( gKind > ${(JUNCTION_KIND.arrow - 0.5).toFixed(1)} && gKind < ${(JUNCTION_KIND.tactile - 0.5).toFixed(1)} ) {
+			// A lane arrow: 2 m wide round its lane's middle (u), so the lane's tracks run on through it.
+			road = snowLane( vSurface.y, 0.0, 9.0, 0.0, snowP.xz, 0.6, snowPx * 0.6, snowFine, snowBroad );
+		} else {
+			// The junction boxes and stop lines: churned to gray-brown slush by wheels turning every way.
+			road = snowChurn( snowP.xz, 0.5, snowFine, snowBroad );
 		}
+		cover = road.x;
+		slush = road.y;
+		brown = road.z;
+		soft = 1.0;
 		wet = 1.0;
 	} else {
 		// Paving: white, trodden into gray slush where people walk (paths down their middle).
@@ -144,6 +207,8 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 		cover *= smoothstep( 0.07, 0.13, roughnessFactor );
 		float wet = 0.0;
 		float slush = 0.0; // how much of the snow is trodden or driven into gray slush
+		float brown = 0.0; // how much that slush is browned by the road's grime
+		float soft = 0.0; // 1: the cover is laid as it is (the roads' tracks), 0: as a threshold on the drifts
 		if ( snowSurface.y > 0.0 ) {
 			float trod = snowTrod( snowP, snowFine ) * snowSurface.y;
 			cover *= 1.0 - 0.45 * smoothstep( 0.6, 1.0, trod );
@@ -163,7 +228,9 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 		// Patchy edges: the cover is a threshold on the drift noise, so thin snow lies in patches
 		// (slush with softer edges, as it's spread).
 		float edge = mix( 0.12, 0.3, slush );
-		snowMask = clamp( ( drift + cover * ( 1.12 + edge ) - 1.12 ) / edge, 0.0, 1.0 ) * snowWinter;
+		snowMask = clamp( ( drift + cover * ( 1.12 + edge ) - 1.12 ) / edge, 0.0, 1.0 );
+		if ( soft > 0.0 ) snowMask = mix( snowMask, clamp( ( cover - 0.5 ) * 1.25 + 0.5 + ( drift - 0.5 ) * 0.6, 0.0, 1.0 ), soft );
+		snowMask *= snowWinter;
 		// Bare ground and stone under thawing snow are wet: darker and glossier.
 		float soak = wet * snowWinter * ( 1.0 - snowMask );
 		diffuseColor.rgb *= 1.0 - 0.5 * soak;
@@ -171,7 +238,7 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 		snowAlbedo *= 0.94 + 0.1 * snowGrain;
 		// Slush: gray, wet snow with the ground's color through it, mottled by footprints and tyres.
 		slush = clamp( slush * ( 0.8 + 0.4 * snowGrain ), 0.0, 1.0 );
-		snowAlbedo = mix( snowAlbedo, mix( snowAlbedo * 0.36, diffuseColor.rgb * 0.55, 0.3 ), slush * 0.9 );
+		snowAlbedo = mix( snowAlbedo, mix( snowAlbedo * 0.36, diffuseColor.rgb * 0.55, 0.3 ) * mix( vec3( 1.0 ), vec3( 1.08, 0.97, 0.84 ), brown ), slush * 0.9 );
 		diffuseColor.rgb = mix( diffuseColor.rgb, snowAlbedo, snowMask );
 		roughnessFactor = mix( roughnessFactor, mix( 0.85, 0.5, slush ), snowMask );
 		metalnessFactor = mix( metalnessFactor, 0.0, snowMask );
@@ -199,7 +266,9 @@ export function addSnow(material: Material): void {
     let fs = shader.fragmentShader;
     const emissive = '#include <emissivemap_fragment>';
     if (!fs.includes(emissive)) throw new Error(`Shader chunk ${emissive} not found`);
-    fs = fs.replace('#include <common>', `#include <common>\n${QUALITY.low ? '#define SNOW_LEAN\n' : ''}${HEADER}`).replace(emissive, `${LAY}\n${emissive}`);
+    // The roads' snow only where there are roads (the ground's shader defines SNOW_GROUND).
+    const roads = fs.includes('#define SNOW_GROUND') ? ROAD : '';
+    fs = fs.replace('#include <common>', `#include <common>\n${QUALITY.low ? '#define SNOW_LEAN\n' : ''}${HEADER}${roads}`).replace(emissive, `${LAY}\n${emissive}`);
     // The material is set up for lighting by its chunk, or by a copy of it a patch made (the flags').
     const physical = '#include <lights_physical_fragment>';
     if (fs.includes(physical)) fs = fs.replace(physical, `${SETTLE}\n${physical}`);

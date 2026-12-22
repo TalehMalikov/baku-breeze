@@ -961,6 +961,9 @@ function growBush(f: Bush, seed: number): [TreeGeometries, TreeGeometries, Crown
   ];
 }
 
+/** The species that stand bare in winter (plane trees, mulberries, locusts, silk and pagoda trees); pines, cypresses, olives, palms and the bushes stay green. */
+export const DECIDUOUS: ReadonlySet<TreeSpecies> = new Set<TreeSpecies>(['broadleaf', 'mulberry', 'acacia']);
+
 /** How many of a species' forms phones keep (fewer draw calls): two of the common street and park trees, one of the rest. */
 const PHONE_FORMS: Record<TreeSpecies, number> = { broadleaf: 2, mulberry: 2, acacia: 2, pine: 2, cypress: 1, olive: 1, palm: 1, shrub: 1 };
 
@@ -988,7 +991,8 @@ export function treeModels(species: readonly TreeSpecies[]): TreeModel[][] {
         : growBush(form, seed);
       const env = crown.env;
       const fit: [number, number, number] = [env.bottom, env.top - env.bottom, env.radius * (0.86 + env.lobes * 0.2)];
-      return { species: sp, name: form.name, near: oneGeometry(near), mid: oneGeometry(mid), fit, leaf: new Color(form.leaf) };
+      const bare = DECIDUOUS.has(sp);
+      return { species: sp, name: form.name, near: oneGeometry(near, bare), mid: oneGeometry(mid, bare), fit, leaf: new Color(form.leaf) };
     }),
   );
   return models;
@@ -997,12 +1001,21 @@ export function treeModels(species: readonly TreeSpecies[]): TreeModel[][] {
 /**
  * Wood and leaves as one geometry, drawn with the leaf material in one call: the wood samples
  * one opaque white texel of the atlas (all its corners the same, so it never blurs into the
- * mipmaps) and is never thinned; the cards have no bark.
+ * mipmaps) and is never thinned; the cards have no bark. A tree that stands bare in winter marks
+ * its leaf cards (their number goes up by 2: the thinning reads only its fraction) and its crown's
+ * dark core (-2 instead of the wood's -1), which winter drops (treeMaterials.ts).
  */
-function oneGeometry({ leaves, wood }: TreeGeometries): BufferGeometry {
+function oneGeometry({ leaves, wood }: TreeGeometries, bare = false): BufferGeometry {
   const n = wood.getAttribute('position').count;
   wood.setAttribute('uv', new Float32BufferAttribute(new Float32Array(n * 2).map((_, i) => WOOD_UV[i % 2]), 2));
-  wood.setAttribute('aCard', new Float32BufferAttribute(new Float32Array(n).fill(-1), 1));
+  const card = new Float32Array(n).fill(-1);
+  if (bare) {
+    const barkCode = wood.getAttribute('aBark');
+    for (let i = 0; i < n; i++) if (barkCode && Math.abs(barkCode.getX(i) - 2) < 0.01) card[i] = -2;
+    const leafCard = leaves.getAttribute('aCard');
+    for (let i = 0; i < leafCard.count; i++) leafCard.setX(i, leafCard.getX(i) + 2);
+  }
+  wood.setAttribute('aCard', new Float32BufferAttribute(card, 1));
   leaves.setAttribute('aBark', new Float32BufferAttribute(new Float32Array(leaves.getAttribute('position').count), 1));
   const g = n ? mergeGeometries([wood, leaves]) : leaves;
   if (!g) throw new Error('Could not merge a tree');

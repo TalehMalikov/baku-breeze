@@ -1,3 +1,4 @@
+import { season, SEASONS } from '../render/season';
 import { bakuNow, eveningTime, sunPosition, toDate, type LocalTime } from '../render/solar';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -40,7 +41,8 @@ function skyColor(elevation: number): string {
 
 /**
  * Time-of-day control (top right): Baku local time with a sun or moon, the date, a slider whose
- * track shows that day's sky from midnight to midnight, and presets. [ and ] step the clock.
+ * track shows that day's sky from midnight to midnight, presets, and the season (summer or
+ * winter, render/season.ts). [ and ] step the clock.
  */
 export class TimePanel {
   private readonly slider: HTMLInputElement;
@@ -117,7 +119,32 @@ export class TimePanel {
     button('Now', 'The time in Baku right now', bakuNow);
     for (const [label, title, elevation] of PRESETS) button(label, title, () => ({ ...this.time, hours: eveningTime(this.time, elevation) }));
 
-    root.append(head, this.slider, ticks, presets);
+    // The season, in the presets' style: one button per season, the one on show lit.
+    const seasons = document.createElement('div');
+    seasons.className = 'time-presets time-seasons';
+    seasons.setAttribute('role', 'radiogroup');
+    seasons.setAttribute('aria-label', 'Season');
+    const seasonButtons = SEASONS.map(({ id, label, title }) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.title = title;
+      b.setAttribute('role', 'radio');
+      b.addEventListener('click', () => {
+        season.set(id);
+        b.blur(); // keep keyboard focus for moving around
+      });
+      seasons.append(b);
+      return { id, b };
+    });
+    season.listen((chosen) => {
+      for (const { id, b } of seasonButtons) {
+        b.classList.toggle('on', id === chosen);
+        b.setAttribute('aria-checked', String(id === chosen));
+      }
+    });
+
+    root.append(head, this.slider, ticks, presets, seasons);
     document.body.append(root);
 
     window.addEventListener('keydown', (e) => {

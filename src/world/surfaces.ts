@@ -56,6 +56,7 @@ function groundMaterial(): MeshStandardMaterial {
 
 function seaMaterial(): MeshStandardMaterial {
   const material = surfaceMaterial({ roughness: 0.045 });
+  material.userData.snow = 0; // the Caspian doesn't freeze (render/snowCover.ts)
   addSeaWaves(material);
   return material;
 }

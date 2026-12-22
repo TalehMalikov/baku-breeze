@@ -1,6 +1,7 @@
 import type { MeshStandardMaterial } from 'three';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { QUALITY } from '../render/quality';
+import { seasonUniforms } from '../render/season';
 
 /** Noise octaves in the chop: the light quality setting drops the two finest ripples. */
 const OCTAVES = QUALITY.low ? 6 : 8;
@@ -28,6 +29,7 @@ export function addSeaWaves(material: MeshStandardMaterial): void {
   patchMaterial(material, `sea-waves-5-${OCTAVES}`, (shader) => {
     shader.uniforms.seaTime = seaUniforms.seaTime;
     shader.uniforms.seaNight = cityLightUniforms.cityLights;
+    shader.uniforms.seaWinter = seasonUniforms.winter;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSeaPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeaPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
@@ -38,6 +40,7 @@ export function addSeaWaves(material: MeshStandardMaterial): void {
 #define SEA_OCTAVES ${OCTAVES}
 uniform float seaTime;
 uniform float seaNight; // the city lights' level: 0 by day, 0.7 at night
+uniform float seaWinter; // winter's blend (render/season.ts)
 varying vec3 vSeaPos;
 float seaHeight;
 float seaHidden; // how much wave slope was too small to draw, for roughness
@@ -74,7 +77,7 @@ vec2 seaGradient( vec2 p ) {
 	vec2 pq = p * 0.0022 + wind * seaTime * 0.004;
 	float patchA = seaNoised( pq ).x + 0.5;
 	float patchB = seaNoised( pq * 3.1 + 17.3 ).x + 0.5;
-	float gust = 0.3 + 1.3 * smoothstep( 0.05, 0.95, patchA * 0.65 + patchB * 0.35 );
+	float gust = ( 0.3 + 1.3 * smoothstep( 0.05, 0.95, patchA * 0.65 + patchB * 0.35 ) ) * ( 1.0 + 0.4 * seaWinter );
 	seaCalm = 1.0 - smoothstep( 0.35, 1.3, gust );
 	// Warp the sampling point at two scales, so no octave keeps a straight grain.
 	vec2 w1 = vec2( seaNoised( p / 420.0 + 3.7 ).x, seaNoised( p / 420.0 + 9.1 ).x );
@@ -142,6 +145,8 @@ diffuseColor.rgb *= mix( vec3( 0.85, 0.92, 0.95 ), vec3( 1.12, 1.18, 1.1 ), smoo
 // the night sky (lifted by the eyes' adaptation, like everything else) would light it to a bright
 // blue; night photos of the bay show it near black, a mirror for the lights around it.
 diffuseColor.rgb *= 1.0 - 0.8 * seaNight;
+// In winter the Caspian is dark and cold, a gray green under the overcast, and rougher on the khazri.
+diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.64, 0.41, 0.25 ), seaWinter );
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.74, 0.79, 0.81 ), seaFoam * 0.6 );`,
       )
       .replace(

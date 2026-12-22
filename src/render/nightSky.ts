@@ -138,6 +138,11 @@ export class NightSky {
     this.moonDir.copy(moonDir);
   }
 
+  /** Winter's overcast hides the moon (the stars fade with it in lighting.ts). */
+  setOvercast(amount: number): void {
+    this.moon.visible = amount < 0.5;
+  }
+
   /** Keeps the sky objects centered on the camera. */
   follow(camera: Vector3): void {
     this.stars.matrix.copy(this.celestial).setPosition(camera);

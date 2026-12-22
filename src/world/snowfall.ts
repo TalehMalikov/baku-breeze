@@ -13,6 +13,7 @@ import { lampLightUniforms } from '../render/lampLight';
 import { cityLightUniforms } from '../render/patches';
 import { QUALITY } from '../render/quality';
 import { season } from '../render/season';
+import type { Terrain } from './terrain';
 
 /*
  * Falling snow in winter: flakes in boxes that travel with the camera (each flake wraps round
@@ -165,12 +166,12 @@ export class Snowfall {
     });
   }
 
-  update(dt: number, camera: Camera, ground: number): void {
+  update(dt: number, camera: Camera, terrain: Terrain): void {
     if (!this.mesh.visible) return;
     // Wrapped now and then, so float precision holds (a jump nobody sees in a snowstorm).
     this.time = (this.time + dt) % 3000;
     snowfallUniforms.snowTime.value = this.time;
-    snowfallUniforms.snowGround.value = ground;
+    snowfallUniforms.snowGround.value = terrain.heightAt(camera.position.x, camera.position.z);
     const cam = camera as PerspectiveCamera;
     const h = (window.innerHeight || 1) * (cam.zoom ?? 1);
     snowfallUniforms.snowPixel.value = (2 * Math.tan(((cam.fov ?? 60) * Math.PI) / 360)) / h;

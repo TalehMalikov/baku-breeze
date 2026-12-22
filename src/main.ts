@@ -386,7 +386,7 @@ renderer.setAnimationLoop((timestamp) => {
   pedestrians.update(dt, camera);
   updateStreetFurniture(camera, altitude, timer.getElapsed());
   updateSea(timer.getElapsed());
-  snowfall.update(dt, camera, terrain.heightAt(camera.position.x, camera.position.z));
+  snowfall.update(dt, camera, terrain);
   updateRooftops(camera, altitude);
   updateBuildingDetail(camera, altitude);
   renderer.toneMappingExposure = lighting.exposure;

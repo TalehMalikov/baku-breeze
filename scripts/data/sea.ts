@@ -18,6 +18,28 @@ export interface Rect {
   maxY: number;
 }
 
+/** A coastline point is a spike if the line runs out this far to it and straight back. */
+const SPIKE = { leg: 100, angle: (5 * Math.PI) / 180 };
+
+/**
+ * Drops mapping slips from a coastline way: a single point dragged far off,
+ * so the shore darts out to it and straight back (way 1528395467 had one 340 m
+ * inland, which put the sea balustrade down the middle of the avenue).
+ */
+export function dropSpikes(way: Pt[]): Pt[] {
+  return way.filter((b, i) => {
+    if (i === 0 || i === way.length - 1) return true;
+    const u = [way[i - 1][0] - b[0], way[i - 1][1] - b[1]];
+    const v = [way[i + 1][0] - b[0], way[i + 1][1] - b[1]];
+    const lu = Math.hypot(u[0], u[1]);
+    const lv = Math.hypot(v[0], v[1]);
+    if (Math.min(lu, lv) < SPIKE.leg) return true;
+    const spike = (u[0] * v[0] + u[1] * v[1]) / (lu * lv) > Math.cos(SPIKE.angle);
+    if (spike) console.log(`  coastline: dropped a stray point at ${b[0].toFixed(0)}, ${(-b[1]).toFixed(0)}`);
+    return !spike;
+  });
+}
+
 /** Splits a chain into the pieces that lie inside the rectangle, with exact boundary crossings. */
 function clipChain(chain: Pt[], r: Rect): Pt[][] {
   const inside = (p: Pt) => p[0] >= r.minX && p[0] <= r.maxX && p[1] >= r.minY && p[1] <= r.maxY;

@@ -1,4 +1,4 @@
-import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies } from './propsData';
+import { TREE_BEDS, TREE_SPECIES, type PropsData, type TreeBed, type TreeSpecies } from './propsData.ts';
 
 /**
  * Trees for Sheikh Shamil Street and the Academy of Public Administration's

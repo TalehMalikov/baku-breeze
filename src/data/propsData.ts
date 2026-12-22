@@ -1,4 +1,4 @@
-import { withShamilProps } from './shamilProps';
+import { withShamilProps } from './shamilProps.ts';
 
 /**
  * Trees and street furniture written by `npm run data:process` to

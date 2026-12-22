@@ -27,7 +27,7 @@ import { processCrescent } from './crescent.ts';
 import { processDenizMall } from './denizMall.ts';
 import { writeJunctions } from './junctions.ts';
 import { clearVictoryLot, inVictoryLot, processVictoryPark, thinVictoryTrees, underMuseum, victoryKeepOut } from './victoryPark.ts';
-import { buildLand, buildSea, extendPastBoundary } from './sea.ts';
+import { buildLand, buildSea, dropSpikes, extendPastBoundary } from './sea.ts';
 import { buildTerrain, type Flat } from './terrain.ts';
 
 const PRECISION = 10; // decimeters
@@ -226,7 +226,7 @@ function processAreas(elements: OsmElement[], coastline: OsmElement[]): { areas:
     for (const poly of elementPolygons(el)) add(kind, poly);
   }
 
-  const coastWays = coastline.flatMap((el) => (el.type === 'way' && el.geometry ? [toPts(el.geometry)] : []));
+  const coastWays = coastline.flatMap((el) => (el.type === 'way' && el.geometry ? [dropSpikes(toPts(el.geometry))] : []));
   const { closed, open } = joinWays(coastWays);
   const sw = project(CONTEXT.south, CONTEXT.west);
   const ne = project(CONTEXT.north, CONTEXT.east);

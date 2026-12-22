@@ -301,10 +301,13 @@ const districtLoading = districtNow
 lighting.update(performance.now(), camera.position);
 await breathe(0.97, 3);
 mark('warmUp');
-// What is hidden (close-up detail, vehicles, lights for other hours...) is compiled just after, while the intro runs on.
+// What is shown compiles first; what is hidden (close-up detail, vehicles, lights for other hours...) then
+// compiles a few milliseconds' worth per frame, still behind the intro: compiled after the reveal, it froze the
+// flight over the bay for up to a second.
 const { hidden: hiddenCompiled } = await warmUpShownFirst(renderer, scene, camera);
 mark('warm');
-void hiddenCompiled.then(() => mark('warm-hidden'));
+await hiddenCompiled;
+mark('warm-hidden');
 // The district readied with the city: its ground heights for walking (after everything was placed, as when it comes later) and its far shadows.
 if (districtNow) district?.finish(terrain, farShadow);
 // Compiled and uploaded with the rest above; now shown only if it's the season on the clock.

@@ -145,6 +145,9 @@ export function createFerrari(parts: CarParts): VehicleModel {
   addSkyReflection(paint, 0.45);
   addSkyReflection(glass, 0.9);
   for (const m of [metal, tail, brake, lens]) addSkyReflection(m, 0.75);
+  // In winter a driven car carries a dusting on its bodywork, and nothing on its glass, lamps, wheels and seats.
+  paint.userData.snow = 0.3;
+  for (const m of [glass, plastic, interior, metal, rim, rubber, tail, brake, lens, led, reverse]) m.userData.snow = 0;
   // The street lamps light it after dark, as they do the traffic.
   for (const m of [paint, plastic, metal, rim, interior]) addLampLight(m, { perVertex: true, height: '0.8' });
 

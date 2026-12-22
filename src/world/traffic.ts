@@ -63,6 +63,8 @@ const CONFLICT = 2.25; // two cars crossing a junction whose paths' middles pass
 // goes without waiting its turn for a few seconds (never into another car), and the queue behind it
 // moves up as usual.
 const STUCK = 10;
+const NOWHERE = 40; // seconds without getting NET meters further (however it shuffles about) after which one out of sight starts over
+const NET = 6;
 const UNSTICK = 4;
 const CALM_CHAIN = 80; // cars back from a red light (or a bus at its stop, or the player) still waiting for it
 const UNSTICK_SEEN = 250; // meters from the camera within which it squeezes through rather than starting over
@@ -206,6 +208,8 @@ interface Car {
   calmN: number;
   stuck: number;
   stuckAt: number; // meters driven when it last got going so
+  netAt: number; // meters driven when it last got anywhere, and seconds since
+  netFor: number;
   unstick: number;
   // Near the end of its stretch: the lane it will take in the next one, and the point just past
   // the junction it is headed for (NaN when not near the end).
@@ -672,6 +676,8 @@ export class Traffic implements BodyOwner {
       car.seenIn = 0;
       car.seenGap = Infinity;
       car.stuck = 0;
+      car.netAt = car.odo;
+      car.netFor = 0;
       car.unstick = 0;
       car.served = -1;
       car.dwell = 0;
@@ -1696,6 +1702,11 @@ export class Traffic implements BodyOwner {
     }
   }
 
+  /** Whether a car can start over elsewhere without being seen to. */
+  private hidden(car: Car, away: number): boolean {
+    return away > UNSTICK_SEEN || (away > 45 && !this.inView(car));
+  }
+
   /** Whether a car was in the camera's view in the last frame drawn. */
   private inView(car: Car): boolean {
     this.sphere.center.set(car.x, car.y + 1, car.z);
@@ -1733,7 +1744,7 @@ export class Traffic implements BodyOwner {
           nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevOff: 0, dwellAll: 0,
           hl: (bus ? BUS_LENGTH : FLEET[style].length) / 2, hw: 1, axle: bus ? BUS_AXLES[0] : FLEET[style].length * 0.3, axleR: bus ? BUS_AXLES[1] : FLEET[style].length * 0.3,
           seen: -1, seenGap: Infinity, seenSpeed: 0, seenIn: i % LOOK_EVERY, touch: -1, jam: 0, past: -1, pastFor: 0, back: 0, backFor: 0, pause: 0,
-          round: 0, roundGo: 0, roundLen: 1, roundHold: 0, behind: 0, want: -1, lead: -1, calm: false, calmN: 0, stuck: 0, stuckAt: 0, unstick: 0,
+          round: 0, roundGo: 0, roundLen: 1, roundHold: 0, behind: 0, want: -1, lead: -1, calm: false, calmN: 0, stuck: 0, stuckAt: 0, netAt: 0, netFor: 0, unstick: 0,
           latFrom: 0, latGo: 0, latLen: 1, ask: -1, think: Math.random(),
         };
         car.hw = TrafficCrashes.halfWidth(car);
@@ -1776,9 +1787,18 @@ export class Traffic implements BodyOwner {
       if (away > LIVE && !this.place(car)) continue;
       // The head of a jam that won't clear (the car ahead, if any, has stood there no longer and isn't
       // already going) gets going again.
+      if (car.odo > car.netAt + NET) {
+        car.netAt = car.odo;
+        car.netFor = 0;
+      } else car.netFor += step;
+      if (car.netFor > NOWHERE && this.hidden(car, away) && !this.crashes.active(i)) {
+        // (Shuffling back and forth in a jam counts too.)
+        car.netFor = NOWHERE - 5;
+        this.place(car);
+      }
       if (car.unstick <= 0 && car.stuck > STUCK) {
         const o = car.lead >= 0 && car.lead < COUNT ? this.cars[car.lead] : null;
-        if (away > UNSTICK_SEEN || (away > 45 && !this.inView(car))) {
+        if (this.hidden(car, away)) {
           // Out of sight, any car stuck that long starts over elsewhere, draining the jam.
           car.stuck = 0;
           car.lead = -1;

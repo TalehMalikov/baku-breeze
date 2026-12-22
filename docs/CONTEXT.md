@@ -186,6 +186,7 @@ Buildings and the shoreline block you in every mode except flying. The address b
 ## Notes
 
 - **Cloud sessions:** `npm run data:fetch` needs `overpass-api.de` and `s3.amazonaws.com` (elevation tiles) in the cloud environment's allowed domains.
+- **Loading:** the build marks its steps as `load:*` performance marks (readable on the live site). The landmarks' stone textures are drawn by two workers while the title card is up (`world/pretextures.ts`; the same code in `landmarks/stonePixels.ts` and `maidenStonePixels.ts`, byte-identical). The DriveAtBaku district downloads in a worker (`world/fetchWorker.ts`) and is parsed and laid onto the terrain during the title card; if it's ready when the city is built, it is warmed up with the city, else it loads in the background as before. The warm-up compiles what is shown first, then what is hidden a few milliseconds a frame, all before the city counts as ready (compiled after the reveal, it froze the intro's flight for up to a second). The Crescent plaza's layout uses a cell index (same layout). What limits loading now is the GPU compiling about 225 shader programs (about 8 s on a desktop, much more on a busy machine); the next lever is fewer programs, by sharing landmark materials. GitHub Pages gzips .json, .glb and .bin (max-age 600, no brotli).
 - **Sharing by link:** GitHub Pages works on private repos only with a paid GitHub plan. Students can get GitHub Pro free through GitHub Education. Otherwise, make the repo public when you're ready.
 
 ## Credits

@@ -22,6 +22,12 @@ export interface VehicleModel {
   body: Object3D;
   wheels: Object3D[]; // spin around local X
   steering: Object3D[]; // turn around local Y with the steering angle
+  /** The wheels' hubs (front left, front right, rear left, rear right), which ride up and down on the ground. */
+  suspension?: Object3D[];
+  /** Sets the lamps: how hard it brakes (0..1), and whether it is in reverse. */
+  lamps?(state: { brake: number; reverse: boolean }): void;
+  /** Whether it's seen from the seat (the windows are clearer then). */
+  setInside?(inside: boolean): void;
   /** Parts hidden in first person (the rider's head and torso). */
   hideInFirstPerson: Object3D[];
   /** Per-frame animation beyond wheels and steering (pedalling, the rider's limbs). */

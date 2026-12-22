@@ -1,4 +1,4 @@
-import { DataTexture, FloatType, Matrix4, MeshDepthMaterial, NearestFilter, RGBAFormat, type Material, type Mesh, type MeshStandardMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, DataTexture, FloatType, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, NearestFilter, RGBAFormat, type Material, type MeshStandardMaterial } from 'three';
 import { VM } from '../../player/models/vehicleParts';
 import { patchMaterial } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
@@ -350,6 +350,20 @@ export function damageDepthMaterial(options: DamageOptions): MeshDepthMaterial {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = insert(insert(shader.vertexShader, '#include <common>', VERTEX_PARS(options.mode, false)), '#include <begin_vertex>', `${vertexCode(options, false)}\ntransformed += dmgMove;`);
   });
+  return m;
+}
+
+/**
+ * A mesh with nothing to see that casts the live car's shadow: in the scene for the first frame, it has that
+ * shader compiled with the others (the car itself may be parked out of sight until much later).
+ */
+export function liveShadowPrimer(): Mesh {
+  liveDepth ??= damageDepthMaterial({ mode: 'live' });
+  const m = new Mesh(new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(9), 3)), new MeshBasicMaterial());
+  m.castShadow = true;
+  m.frustumCulled = false;
+  m.customDepthMaterial = liveDepth;
+  m.name = 'crash-shadow-primer';
   return m;
 }
 

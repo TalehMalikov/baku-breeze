@@ -6,7 +6,7 @@ import type { Player } from '../player/player';
 import type { Knock, Vehicle } from '../player/vehicle';
 import type { PostProcessing } from '../render/post';
 import type { CollisionWorld } from './collision';
-import { DamageRow, PLAYER_ROW, setDamageFrame, takeDamage } from './crash/damage';
+import { DamageRow, liveShadowPrimer, PLAYER_ROW, setDamageFrame, takeDamage } from './crash/damage';
 import { Debris } from './crash/debris';
 import { Marks } from './crash/marks';
 import { PlayerCrash } from './crash/playerCrash';
@@ -51,6 +51,7 @@ export class Impacts implements BodyOwner {
   crash: PlayerCrash | null = null;
   private player: Player | null = null;
   private sounds: ImpactSounds | null = null;
+  private readonly primer = liveShadowPrimer();
   private readonly damage = new DamageRow(PLAYER_ROW);
   private readonly frustum = new Frustum();
   private readonly view = new Matrix4();
@@ -86,7 +87,7 @@ export class Impacts implements BodyOwner {
       onCrunch: (dv, x, z) => this.sounds?.crunch(dv, this.near(x, z)),
     });
     this.group.name = 'crashes';
-    this.group.add(this.wrecks.group, this.marks.mesh, this.debris.mesh, this.smoke.mesh);
+    this.group.add(this.wrecks.group, this.marks.mesh, this.debris.mesh, this.smoke.mesh, this.primer);
   }
 
   /** The traffic: its cars become bodies the player's car bumps and shoves, and they bump into solid things. */
@@ -223,6 +224,7 @@ export class Impacts implements BodyOwner {
 
   /** Every frame once the player has moved: the wrecks slide and burn, bits fly, and all of it is drawn. `dt`: the city's time. */
   draw(dt: number, camera: Camera): void {
+    this.primer.visible = false;
     this.wrecks.update(dt);
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));

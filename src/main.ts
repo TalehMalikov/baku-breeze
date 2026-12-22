@@ -309,10 +309,9 @@ new ContextMenu(renderer.domElement, {
 new Credits();
 // The New Year music from the tree at Azneft, Fountain Square and Tarqovu, after the first click or tap, in season.
 const music = new FestiveMusic(MUSIC_SPOTS.map((s) => ({ x: s.x, y: terrain.heightAt(s.x, s.z) + s.y, z: s.z })));
-const soundButton = new SoundButton(music);
+new SoundButton(music);
 onSeason((on) => {
   music.setSeason(on);
-  soundButton.setSeason(on);
   impacts.setSeason(on);
 });
 impacts.setSounds(player, () => music.on);

@@ -1,7 +1,7 @@
 /**
  * A small speaker beside the ⓘ in the bottom-right corner: it mutes and
- * unmutes the New Year music (the choice is remembered). Shown only in the
- * season, when there is music to hear.
+ * unmutes the city's sound, the New Year music in season and the knocks of a
+ * crash all year (the choice is remembered). Always shown.
  */
 
 const ON = '<svg viewBox="0 0 20 20" width="12" height="12" aria-hidden="true"><path d="M3 7.5h3l4-3.5v12l-4-3.5H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15 5a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -20,7 +20,6 @@ export class SoundButton {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'credits-button sound-button';
-    button.hidden = true;
     this.button = button;
     this.show(music.on);
     button.addEventListener('click', (e) => {
@@ -36,14 +35,9 @@ export class SoundButton {
     else document.body.append(button);
   }
 
-  /** Shown in the New Year season only. */
-  setSeason(on: boolean): void {
-    this.button.hidden = !on;
-  }
-
   private show(on: boolean): void {
     this.button.innerHTML = on ? ON : OFF;
-    const label = on ? 'New Year music: on (click to mute)' : 'New Year music: off (click to play)';
+    const label = on ? 'Sound: on (click to mute)' : 'Sound: off (click to play)';
     this.button.title = label;
     this.button.setAttribute('aria-label', label);
     this.button.setAttribute('aria-pressed', String(on));

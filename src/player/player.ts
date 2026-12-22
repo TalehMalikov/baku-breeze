@@ -8,7 +8,7 @@ import { createBikeModel, createCarModel } from './vehicleModels';
 export const MODES = ['walk', 'bike', 'car', 'fly'] as const;
 export type Mode = (typeof MODES)[number];
 
-const LOOK_SPEED = 0.0022; // radians per pixel
+export const LOOK_SPEED = 0.0022; // radians per pixel
 const TURN_SPEED = 1.8; // radians per second, arrow keys when on foot or flying
 const MAX_PITCH = MathUtils.degToRad(89);
 const BASE_FOV = 60;
@@ -252,8 +252,8 @@ export class Player {
 
     const look = input.consumeLook();
     const wheel = input.consumeWheel();
-    const f = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) - (input.isDown('KeyS', 'ArrowDown') ? 1 : 0);
-    const r = (input.isDown('KeyD') ? 1 : 0) - (input.isDown('KeyA') ? 1 : 0);
+    const f = (input.isDown('KeyW', 'ArrowUp') ? 1 : 0) - (input.isDown('KeyS', 'ArrowDown') ? 1 : 0) + input.stick.y;
+    const r = (input.isDown('KeyD') ? 1 : 0) - (input.isDown('KeyA') ? 1 : 0) + input.stick.x;
     if (this.travel) {
       // Any move key takes the controls back mid-flight.
       if (f || r || input.isDown('KeyE', 'KeyQ', 'Space', 'KeyC', 'ArrowLeft', 'ArrowRight')) this.travel = null;
@@ -281,8 +281,8 @@ export class Player {
       v.update(
         dt,
         {
-          throttle: f > 0 ? 1 : 0,
-          brake: f < 0 ? 1 : 0,
+          throttle: MathUtils.clamp(f, 0, 1),
+          brake: MathUtils.clamp(-f, 0, 1),
           steer: MathUtils.clamp(r - turn, -1, 1),
           boost: fast,
           handbrake: input.isDown('Space'),
@@ -301,7 +301,7 @@ export class Player {
       const u = (input.isDown('KeyE', 'Space') ? 1 : 0) - (input.isDown('KeyQ', 'KeyC') ? 1 : 0);
       this.fly(dt, f, r, u, fast);
     } else {
-      this.walk(dt, f, r, input.wasPressed('Space'), fast);
+      this.walk(dt, f, r, input.wasPressed('Space'), fast || input.stick.run);
     }
   }
 

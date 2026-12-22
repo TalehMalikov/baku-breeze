@@ -58,7 +58,9 @@ import { Pedestrians } from './world/pedestrians';
 import { MUSIC_SPOTS, NewYear, onSeason, setSeasonDate } from './world/newYear';
 import { fairKeepsClearOf } from './world/newYear/fairLayout';
 import { FestiveMusic } from './audio/festiveMusic';
+import { Compass } from './ui/compass';
 import { SoundButton } from './ui/soundButton';
+import { ThumbStick } from './ui/thumbStick';
 import { introTime, startIntro } from './intro/journey';
 import { pretexturesReady, releasePretextures, startPretextures } from './world/pretextures';
 import { Snowfall } from './world/snowfall';
@@ -261,7 +263,7 @@ if (district && !districtNow) districtNow = district.attachNow(DAB_BASE, scene);
 // Tickets for the boat trip at the kiosk on the pier (B).
 boatTour.connect(player);
 // Touch gestures work on any touch screen; phones and tablets also get the touch hints.
-const touch = new TouchControls(renderer.domElement, player, camera, terrain);
+const touch = new TouchControls(renderer.domElement, player, camera, terrain, input);
 if (TOUCH_FIRST) hud.useTouch();
 if (!readViewFromHash(player)) {
   player.position.set(START.x, START.y, START.z);
@@ -336,7 +338,10 @@ new ContextMenu(renderer.domElement, {
   setMode: (mode) => player.setMode(mode),
   flySpeed: () => player.flySpeed,
   scaleFlySpeed: (factor) => player.scaleFlySpeed(factor),
-  release: () => input.releaseAll(),
+  release: () => {
+    input.releaseAll();
+    touch.release();
+  },
   copyLink: () =>
     navigator.clipboard.writeText(viewLink.link()).then(
       () => hud.flash('Link to this view copied'),
@@ -344,6 +349,17 @@ new ContextMenu(renderer.domElement, {
     ),
 });
 new Credits();
+// Phones and tablets: a compass to turn by, and a thumb stick while on the ground.
+const compass = TOUCH_FIRST ? new Compass(touch) : null;
+const thumbStick = TOUCH_FIRST
+  ? new ThumbStick(input.stick, () => {
+      if (!touch.atStreetLevel) return;
+      // Down at street level but still flying: step onto the street, looking the same way.
+      const pitch = player.pitch;
+      player.setMode('walk');
+      player.pitch = pitch;
+    })
+  : null;
 // The New Year music from the tree at Azneft, Fountain Square and Tarqovu, after the first click or tap, in season.
 const music = new FestiveMusic(MUSIC_SPOTS.map((s) => ({ x: s.x, y: terrain.heightAt(s.x, s.z) + s.y, z: s.z })));
 new SoundButton(music);
@@ -439,7 +455,11 @@ renderer.setAnimationLoop((timestamp) => {
   post.setBloom(lighting.exposure, lighting.darkness);
 
   hud.update({ mode: player.mode, flySpeed: player.flySpeed });
-  if (TOUCH_FIRST) hud.updateTouch(dt, touch.gestures);
+  if (TOUCH_FIRST) {
+    hud.updateTouch(dt, touch.gestures);
+    compass?.update(player.yaw, !player.vehicle);
+    thumbStick?.show(!intro?.active && !player.travelling && (player.mode !== 'fly' || touch.atStreetLevel));
+  }
   post.render(dt);
   governor.end();
 });

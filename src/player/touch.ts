@@ -86,6 +86,7 @@ export class TouchControls {
   private zooming = false;
   private readonly left = { x: 0, y: 0, turn: 0, zoom: 0, tilt: 0 };
   private readonly pivot = new Vector3(); // what a tilt swings round
+  private swing = false; // whether it does, or only tilts the head
   private settle = { x: 0, y: 0 };
 
   private readonly glide = new Vector3(); // m/s, after a fling
@@ -287,11 +288,16 @@ export class TouchControls {
     this.syncCamera();
     this.gesture = 'two';
     this.grab(this.mid0.x, this.mid0.y);
-    if (this.atStreetLevel) this.near = false;
+    const street = this.atStreetLevel;
+    if (street) this.near = false;
+    this.swing = this.grounded || street;
     // A tilt swings round the same spot, or one nearer along the way if that's far off.
     const reach = this.altitude() * 5 + 50;
     this.pivot.copy(this.anchor);
-    if (this.pivot.distanceTo(this.player.position) > reach) {
+    if (street) {
+      // Up from the street: round a spot well ahead, so the view rises over the roofs.
+      this.pivot.set(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw)).multiplyScalar(reach).add(this.player.position);
+    } else if (this.pivot.distanceTo(this.player.position) > reach) {
       this.pivot.copy(this.player.position).addScaledVector(this.rayThrough(this.mid0.x, this.mid0.y, this.ray), reach);
     }
   }
@@ -459,7 +465,7 @@ export class TouchControls {
 
   private tilt(delta: number): void {
     // Over ground, or rising from street level, swing round the spot between the fingers; over the sky, tilt the head.
-    if (this.grounded || this.altitude() < STREET.height) this.orbitPitch(delta);
+    if (this.swing) this.orbitPitch(delta);
     else this.player.pitch = this.tilted(delta);
   }
 

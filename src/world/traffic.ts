@@ -62,7 +62,7 @@ const CONFLICT = 2.25; // two cars crossing a junction whose paths' middles pass
 // light, bus stop or player to wait for, starts over somewhere else if it is out of sight, or else
 // goes without waiting its turn for a few seconds (never into another car), and the queue behind it
 // moves up as usual.
-const STUCK = 14;
+const STUCK = 10;
 const UNSTICK = 4;
 const CALM_CHAIN = 80; // cars back from a red light (or a bus at its stop, or the player) still waiting for it
 const UNSTICK_SEEN = 250; // meters from the camera within which it squeezes through rather than starting over
@@ -87,6 +87,7 @@ const CHANGE_GAIN = 0.5; // m/s² the car must gain by it
 const TOUCH = 0.07; // meters kept between two cars' sides at the very least
 const SIDE = 0.18; // and looked for when looking ahead
 const LOOK_MAX = 55; // meters a car looks ahead at most
+const FAR_STEP = 320; // meters from the camera beyond which a car moves on every other frame
 const LOOK_EVERY = 3; // frames between looks, unless something is near
 // Something standing in the lane for good (a wreck, the player's parked car): cars stop this much
 // further back from it, to have room to steer round, and once they've waited this long (seconds,
@@ -164,6 +165,7 @@ interface Car {
   /** Meters driven in all. */
   odo: number;
   wait: number;
+  owed: number; // seconds since it last moved on
   hl: number; // half its length and width
   hw: number;
   axle: number; // meters from its middle to its axles (the front's, and the rear's)
@@ -1726,7 +1728,7 @@ export class Traffic implements BodyOwner {
         const color = pickColor(style);
         const car: Car = {
           lane: 0, sub: 0, s: 0, seg: 0, v: 0, factor: bus ? 0.75 + Math.random() * 0.1 : 0.85 + Math.random() * 0.25, next: -1,
-          next2: -1, nsub2: -1, stray: 0, r0: 0, r1: 0, r2: 0, st0: false, st1: false, st2: false, routed: -1, odo: 0, wait: 0, style, bus, len: bus ? BUS_LENGTH : FLEET[style].length, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
+          next2: -1, nsub2: -1, stray: 0, r0: 0, r1: 0, r2: 0, st0: false, st1: false, st2: false, routed: -1, odo: 0, wait: 0, owed: 0, style, bus, len: bus ? BUS_LENGTH : FLEET[style].length, color, x: 0, z: 0, y: 0, heading: 0, pitch: 0,
           stopLane: -1, stopS: 0, stopAt: 0, stopId: -1, served: -1, dwell: 0, pull: 0, curbShift: 0, lat: 0, fromSub: -1,
           nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevOff: 0, dwellAll: 0,
           hl: (bus ? BUS_LENGTH : FLEET[style].length) / 2, hw: 1, axle: bus ? BUS_AXLES[0] : FLEET[style].length * 0.3, axleR: bus ? BUS_AXLES[1] : FLEET[style].length * 0.3,
@@ -1766,6 +1768,11 @@ export class Traffic implements BodyOwner {
         if (!this.place(car)) continue;
       }
       const away = Math.hypot(car.x - cx, car.z - cz);
+      // Far off, every other frame.
+      car.owed += dt;
+      if (away > FAR_STEP && (this.frame + i) & 1 && car.owed < 0.06) continue;
+      const step = car.owed;
+      car.owed = 0;
       if (away > LIVE && !this.place(car)) continue;
       // The head of a jam that won't clear (the car ahead, if any, has stood there no longer and isn't
       // already going) gets going again.
@@ -1803,9 +1810,9 @@ export class Traffic implements BodyOwner {
         const ox = car.x;
         const oz = car.z;
         const oh = car.heading;
-        const loose = this.crashes.step(car, dt, this.px, this.pz, this.ph, this.cars);
+        const loose = this.crashes.step(car, step, this.px, this.pz, this.ph, this.cars);
         // Steering back it waits for whoever is in the way (sliding, it knocks them loose instead).
-        const slow = Math.hypot(car.x - ox, car.z - oz) < 3 * dt || Math.hypot(car.x - ox, car.z - oz) > 40 * dt;
+        const slow = Math.hypot(car.x - ox, car.z - oz) < 3 * step || Math.hypot(car.x - ox, car.z - oz) > 40 * step;
         if (slow && this.space.blocks(i, car.x, car.z, car.heading, TOUCH) >= 0) {
           car.x = ox;
           car.z = oz;
@@ -1824,11 +1831,11 @@ export class Traffic implements BodyOwner {
       if (car.next < 0 || car.next2 < 0) this.predict(car);
       // Backing up a little, to have room to steer out (or to let someone by), then waiting a moment.
       if (car.back > 0) {
-        const ds = -Math.min(BACK_UP * dt, car.back);
+        const ds = -Math.min(BACK_UP * step, car.back);
         car.back += ds;
         this.pose(car, ds);
         const o = this.space.blocks(i, this.px, this.pz, this.ph, TOUCH + 0.3);
-        car.backFor += dt;
+        car.backFor += step;
         if (car.s + ds < 0.05 || o >= COUNT || car.backFor > 9) car.back = 0;
         else if (o >= 0) {
           // The one behind has to back up first.
@@ -1851,7 +1858,7 @@ export class Traffic implements BodyOwner {
       }
       car.backFor = 0;
       if (car.pause > 0) {
-        car.pause -= dt;
+        car.pause -= step;
         car.v = 0;
         continue;
       }
@@ -1864,9 +1871,10 @@ export class Traffic implements BodyOwner {
       if (car.unstick > 0) car.lead = -1;
 
       // What stands in the way it will drive, whatever its lane: looked for every few frames, and every frame close to.
-      if (car.pastFor > 0 && (car.pastFor -= dt) <= 0) car.past = -1;
+      if (car.pastFor > 0 && (car.pastFor -= step) <= 0) car.past = -1;
       if (--car.seenIn <= 0 || car.touch >= 0) {
-        this.look(i, car, Math.min((car.v * car.v) / (2 * BRAKE) + car.v * HEADWAY + 5, LOOK_MAX));
+        // (No further than the car it follows.)
+        this.look(i, car, Math.min((car.v * car.v) / (2 * BRAKE) + car.v * HEADWAY + 5, gap + 3, LOOK_MAX));
         car.seenIn = car.seenGap < 5 || car.round !== 0 ? 1 : away < 200 || car.seen >= 0 ? LOOK_EVERY : LOOK_EVERY * 2;
       }
       let behind = false;
@@ -1880,10 +1888,10 @@ export class Traffic implements BodyOwner {
           leadSpeed = car.seenSpeed;
           car.lead = car.seen;
         }
-        car.behind = behind && car.v < 1.5 ? car.behind + dt : behind ? car.behind : 0;
+        car.behind = behind && car.v < 1.5 ? car.behind + step : behind ? car.behind : 0;
       } else car.behind = 0;
       if (!behind && car.round === 0) car.want = -1;
-      car.seenGap -= car.v * dt;
+      car.seenGap -= car.v * step;
       const leadGap = gap;
       const leadV = leadSpeed;
 
@@ -1915,7 +1923,7 @@ export class Traffic implements BodyOwner {
         const line = toEnd - stopBack - (car.len - CAR_LENGTH) / 2;
         if (!held && line < Math.max(JUNCTION_ZONE, (car.v * car.v) / (2 * BRAKE) + 4) && !atStop && !this.holds(i, lane.to)) {
           if (!this.claim(car, car.unstick > 0)) {
-            car.wait += dt;
+            car.wait += step;
             if (line < gap) {
               gap = Math.max(line, 0.1);
               leadSpeed = 0;
@@ -1928,7 +1936,7 @@ export class Traffic implements BodyOwner {
       const curb = this.offsets[car.lane].length - 1;
       car.ask = -1;
       if (car.bus) {
-        const halt = this.busStop(car, toEnd, dt);
+        const halt = this.busStop(car, toEnd, step);
         if (halt < gap) {
           gap = halt;
           leadSpeed = 0;
@@ -1974,7 +1982,7 @@ export class Traffic implements BodyOwner {
             }
           }
         }
-      } else if (!car.bus && car.fromSub < 0 && car.lat === 0 && car.round === 0 && car.unstick <= 0 && (car.think -= dt) <= 0) {
+      } else if (!car.bus && car.fromSub < 0 && car.lat === 0 && car.round === 0 && car.unstick <= 0 && (car.think -= step) <= 0) {
         // Now and then: a lane that moves better?
         car.think = 0.7 + Math.random() * 0.8;
         if (curb > 0 && toEnd > CHANGE_END && car.s > 10 && car.v > 1 && leadGap < 80) this.considerChange(i, car, leadGap, leadV, map);
@@ -2016,11 +2024,11 @@ export class Traffic implements BodyOwner {
       const free = 1 - (v / v0) ** 4;
       const interact = gap === Infinity ? 0 : (Math.max(sStar, 0) / Math.max(gap, 0.1)) ** 2;
       const acc = Math.min(Math.max(ACCEL * (free - interact), -9), ACCEL);
-      car.v = Math.min(Math.max(v + acc * dt, 0), this.busCap);
+      car.v = Math.min(Math.max(v + acc * step, 0), this.busCap);
       // The move itself: only if it touches nothing.
       car.touch = -1;
       if (car.v > 0) {
-        let ds = car.v * dt;
+        let ds = car.v * step;
         this.pose(car, ds);
         // Where the line cuts across wide of the lane's own (a tight turn from a far lane), no faster over the ground.
         const over = Math.hypot(this.px - car.x, this.pz - car.z);
@@ -2052,7 +2060,7 @@ export class Traffic implements BodyOwner {
           }
         }
       }
-      this.sortOut(i, car, dt);
+      this.sortOut(i, car, step);
       const front = car.lead >= 0 && car.lead < COUNT ? this.cars[car.lead] : null;
       // (A bus waits for its stop once pulling up at it. Counting the cars back from the reason, a
       // ring of cars each waiting on the one ahead, with no reason at its head, isn't calm for long.)
@@ -2060,8 +2068,8 @@ export class Traffic implements BodyOwner {
       car.calmN = held || halted || blocked || (behind && car.round === 0 && car.behind < 15) ? 0 : front !== null && front.calm && leadGap < 12 ? front.calmN + 1 : CALM_CHAIN + 1;
       car.calm = car.calmN <= CALM_CHAIN;
       if (car.calm || car.v > 1.5 || car.unstick > 0) car.stuck = 0;
-      else if (car.v < 0.5) car.stuck += dt;
-      if (car.unstick > 0 && (car.unstick -= dt) <= 0 && car.odo < car.stuckAt + 1 && car.round === 0) {
+      else if (car.v < 0.5) car.stuck += step;
+      if (car.unstick > 0 && (car.unstick -= step) <= 0 && car.odo < car.stuckAt + 1 && car.round === 0) {
         // It got nowhere: back a little instead, for the others to move.
         car.back = 4;
         car.pause = 2 + Math.random() * 3;

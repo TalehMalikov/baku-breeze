@@ -97,7 +97,7 @@ const ROAD = /* glsl */ `
 // agrees with the road under it); busy: 0 a side street .. 1 an avenue; pw: meters per pixel across.
 vec3 snowLane( float u, float ridge, float kerb, float along, vec2 p, float busy, float pw, float fine, float broad ) {
 	float uw = u + ( snowNoise( p * 0.016 ) - 0.5 ) * 0.42 + ( snowNoise( p * 0.061 + 7.0 ) - 0.5 ) * 0.1;
-	float tw = mix( 0.15, 0.26, busy ); // a worn track's half width
+	float tw = mix( 0.15, 0.34, busy ); // a worn track's half width (on the avenues, the lanes' wheels run wide)
 	float d1 = abs( abs( uw ) - 0.78 );
 	// Another car's tracks, a little to one side.
 	float d2 = abs( abs( uw + ( snowNoise( p * 0.047 + 3.0 ) - 0.5 ) * 0.7 ) - 0.78 );
@@ -110,7 +110,7 @@ vec3 snowLane( float u, float ridge, float kerb, float along, vec2 p, float busy
 	t = mix( t, tw * 1.3, fade );
 	// Between a lane's tracks a low hump of slush; along the lane lines a higher ridge.
 	float hump = 1.0 - smoothstep( 0.15, 0.55, abs( uw ) );
-	float cover = mix( mix( 0.72, 0.38, busy ), mix( 0.95, 0.66, busy ), max( ridge, hump * 0.35 ) );
+	float cover = mix( mix( 0.72, 0.32, busy ), mix( 0.95, 0.56, busy ), max( ridge, hump * 0.35 ) );
 	cover *= 0.8 + 0.4 * broad;
 	cover = mix( cover, mix( 0.36, 0.02, busy ), t );
 	float slush = mix( mix( 0.4, 0.8, busy ), mix( 0.25, 0.6, busy ), ridge );
@@ -219,7 +219,32 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 		// It lies on what faces up, thins on slopes, and slides off steep ones and walls.
 		float cover = smoothstep( 0.45, 0.8, snowN.y + ( snowBroad - 0.5 ) * 0.3 );
 		// Water and polished glass (the smoothest surfaces) stay clear.
-		cover *= smoothstep( 0.07, 0.13, roughnessFactor );
+		float clear = smoothstep( 0.07, 0.13, roughnessFactor );
+		#ifdef SNOW_VEHICLE
+		{
+			// The traffic (world/trafficMaterial.ts), after photos of Baku's streets in a snowfall: a car
+			// being driven keeps the snow on its roof and boot lid but has its windscreen wiped clear, the
+			// rear window half cleared by its heater, and a bonnet melted bare in patches by the engine;
+			// one that has stood a long while is snowed over, glass and all. The drifts follow the car,
+			// not the street it drives through.
+			float state = floor( vVmSnow.x * 31.0 + 0.5 );
+			float driven = floor( state / 4.0 ) / 7.0;
+			float keep = 0.55 + 0.15 * mod( state, 4.0 );
+			vec3 local = vVmSnow.yzw; // meters across, up and along (nose toward -z)
+			snowBroad = snowNoise( local.xz * 1.3 + state * 1.7 );
+			drift = snowBroad * 0.6 + snowNoise( local.xz * 4.1 + 3.0 ) * 0.4;
+			snowGrain = 0.5;
+			bool glass = vVmSurf.x < 0.08 && vVmSurf.y < 0.5;
+			if ( glass ) {
+				keep *= 1.0 - driven * ( local.z < 0.0 ? 1.0 : 0.6 );
+				clear = 1.0;
+			} else if ( local.z < -0.45 && local.y < 1.25 ) {
+				keep *= 1.0 - driven * smoothstep( 0.25, 0.6, snowBroad + 0.25 - abs( local.x ) * 0.35 );
+			}
+			cover *= keep;
+		}
+		#endif
+		cover *= clear;
 		float wet = 0.0;
 		float slush = 0.0; // how much of the snow is trodden or driven into gray slush
 		float brown = 0.0; // how much that slush is browned by the road's grime
@@ -245,7 +270,7 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 			vec2 kerb = textureLod( snowKerb, ( snowP.xz - snowKerbRect.xy ) * snowKerbRect.zw, 0.0 ).rg;
 			float e = kerb.r * ${(SNOW_KERB_RANGE[1] - SNOW_KERB_RANGE[0]).toFixed(1)} + ${SNOW_KERB_RANGE[0].toFixed(1)};
 			if ( e > 0.0 ) {
-				vec3 road = snowRoad( e, 3.4, 8.0, e, 1.0, ( snowP.x + snowP.z ) * 0.7, snowP.xz, 0.85, snowPx * 0.6, snowFine, snowBroad );
+				vec3 road = snowRoad( e, 3.4, 8.0, e, 1.0, ( snowP.x + snowP.z ) * 0.7, snowP.xz, 0.9, snowPx * 0.6, snowFine, snowBroad );
 				// The junctions (round a sharp corner of the kerb) and far out in the widest, churned.
 				road = mix( road, snowChurn( snowP.xz, 0.7, snowFine, snowBroad ), max( smoothstep( 0.3, 0.7, kerb.g ) * smoothstep( 0.6, 2.0, e ), smoothstep( 13.0, 18.0, e ) ) );
 				cover = road.x;

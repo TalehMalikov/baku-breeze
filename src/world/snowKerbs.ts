@@ -104,11 +104,31 @@ function build(): void {
       }
     }
   }
+  // Signed, then smoothed a little (twice over three texels each way): his outline was traced off a
+  // picture and wanders by a few tens of centimeters, which the tracks laid along it would show.
+  const field = new Float32Array(w * h);
+  const sharp = new Float32Array(w * h);
+  for (let o = 0; o < w * h; o++) {
+    field[o] = inside[o] ? Math.min(dist[o], hi) : Math.max(-dist[o], lo);
+    sharp[o] = inside[o] ? corner[o] : 0;
+  }
+  const tmp = new Float32Array(w * h);
+  for (const f of [field, sharp]) {
+    for (let pass = 0; pass < 2; pass++) {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const o = j * w + i;
+        tmp[o] = (f[o - (i > 0 ? 1 : 0)] + f[o] + f[o + (i < w - 1 ? 1 : 0)]) / 3;
+      }
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const o = j * w + i;
+        f[o] = (tmp[o - (j > 0 ? w : 0)] + tmp[o] + tmp[o + (j < h - 1 ? w : 0)]) / 3;
+      }
+    }
+  }
   const data = new Uint8Array(w * h * 2);
   for (let o = 0; o < w * h; o++) {
-    const e = inside[o] ? Math.min(dist[o], hi) : Math.max(-dist[o], lo);
-    data[o * 2] = Math.round(((e - lo) / (hi - lo)) * 255);
-    data[o * 2 + 1] = inside[o] ? corner[o] : 0;
+    data[o * 2] = Math.round(((field[o] - lo) / (hi - lo)) * 255);
+    data[o * 2 + 1] = Math.round(sharp[o]);
   }
   const texture = new DataTexture(data, w, h, RGFormat, UnsignedByteType);
   texture.magFilter = texture.minFilter = LinearFilter;

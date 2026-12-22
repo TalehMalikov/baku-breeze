@@ -209,9 +209,10 @@ export function azneftMaterial(): MeshStandardMaterial {
 		azRough = 0.2;
 		azGlow = vec3( 1.0, 0.78, 0.5 ) * 2.2 * max( vAzTag.y, 0.05 );
 	} else if ( azKind == ${AZ.steel}.0 ) {
+		// Brushed: a soft sheen, not a mirror of the sky.
 		diffuseColor.rgb = vec3( 0.56, 0.56, 0.55 );
-		azRough = 0.32;
-		azMetal = 0.8;
+		azRough = 0.42;
+		azMetal = 0.55;
 	} else if ( azKind == ${AZ.rubber}.0 ) {
 		if ( vAzTag.y > 0.5 ) {
 			// Grooved aluminium steps (grooves across the tread, uv.x across), dark with grime.

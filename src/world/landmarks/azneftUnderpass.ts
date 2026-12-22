@@ -4,7 +4,7 @@ import { QUALITY } from '../../render/quality';
 import type { Footprint } from '../buildings';
 import { footprintFromRing } from '../collision';
 import { addDrapeCut, DrapeBuilder } from '../drape';
-import { dabArea, dabKeepOut, DAB_ON } from '../driveAtBaku';
+import { dabArea, dabCarriageway, dabKeepOut, DAB_ON } from '../driveAtBaku';
 import { addGroundDetail, GROUND_KIND } from '../groundDetail';
 import { clearProps } from '../propClearings';
 import { DRAPE_LIFT, LAYER, surfaceMaterial, surfaceMesh } from '../surfaces';
@@ -45,6 +45,8 @@ import { stoneMaterial } from './stone';
 export const AZNEFT_REPLACED = [224648430];
 
 const FULL = !QUALITY.low;
+/** `?azneft=0` leaves it all out (the roof stays out too), for comparing the frame rate without it. */
+const ON = new URLSearchParams(location.search).get('azneft') !== '0';
 const D2R = Math.PI / 180;
 
 interface Site {
@@ -275,6 +277,7 @@ export function createAzneftUnderpass(terrain: Terrain): { group: Group; footpri
   const group = new Group();
   group.name = 'azneft-underpass';
   const footprints: Footprint[] = [];
+  if (!ON) return { group, footprints };
   if (!FULL) {
     for (const site of SITES) group.add(...pavilionShell(site, terrain));
     return { group, footprints };
@@ -970,6 +973,17 @@ function stairwell(main: MeshBuilder, iron: MeshBuilder, w: Stairwell, terrain: 
   const eu = f.vec(1, 0);
   const eo = f.vec(0, 1);
   const T = 0.32; // the parapets' thickness
+  // Where OSM's steps fall in DriveAtBaku's carriageway (his kerbs aren't OSM's), they're left out.
+  const road = dabCarriageway();
+  if (road) {
+    for (let u = 0; u <= L + T; u += 1) for (const o of [-hw - T, 0, hw + T]) {
+      const [x, z] = f.at(u, o);
+      if (road(x, z)) {
+        if (import.meta.env.DEV) console.info(`Azneft underpass: the ${w.name} stairwell falls in the carriageway, left out`);
+        return;
+      }
+    }
+  }
   const H = 1.0; // their height over the paving
   // The ground and the district's paving leave the stairwell bare.
   const inner: V2[] = [f.at(0, -hw), f.at(L, -hw), f.at(L, hw), f.at(0, hw)];

@@ -4,12 +4,14 @@ import {
   LinearMipmapLinearFilter,
   RGFormat,
   UnsignedByteType,
+  Vector3,
   Vector4,
   ClampToEdgeWrapping,
   type Material,
   type Texture,
 } from 'three';
 import { cityLightUniforms, patchMaterial } from './patches';
+import { QUALITY } from './quality';
 
 /**
  * Street lamps light the ground, the lower floors of buildings and whatever
@@ -43,6 +45,33 @@ export const lampLightUniforms = {
   lampMap: { value: null as Texture | null },
   lampRect: { value: new Vector4(0, 0, 1, 1) }, // x0, z0, 1 / width, 1 / depth (meters)
 };
+
+/**
+ * The player's car's headlights after dark: where they are (world) and how bright (w: 0 off), and which way
+ * they point. Not on phones.
+ */
+export const carBeamUniforms = {
+  carBeam: { value: new Vector4(0, 0, 0, 0) },
+  carBeamDir: { value: new Vector3(0, 0, -1) },
+};
+const BEAM = !QUALITY.low;
+/** GLSL: adds the headlights' light at world point `w` on a surface facing `n` to lampLight. Dipped: little above the horizon. */
+const beamSample = (w: string, n: string): string =>
+  BEAM
+    ? /* glsl */ `
+	if ( carBeam.w > 0.0 ) {
+		vec3 beamTo = ${w}.xyz - carBeam.xyz;
+		float beamD = length( beamTo ) + 1e-3;
+		beamTo /= beamD;
+		vec2 beamFwd = normalize( carBeamDir.xz );
+		float beamAhead = dot( beamTo.xz, beamFwd );
+		float beamSide = abs( dot( beamTo.xz, vec2( - beamFwd.y, beamFwd.x ) ) );
+		float beamUp = beamTo.y - carBeamDir.y;
+		float beamCone = step( 0.0, beamAhead ) * ( 1.0 - smoothstep( 0.12, 0.62, beamSide ) ) * ( 1.0 - 0.93 * smoothstep( -0.015, 0.035, beamUp ) );
+		float beamFace = 0.35 + 0.65 * max( dot( normalize( ${n} ), - beamTo ), 0.0 );
+		lampLight += vec3( 1.0, 0.93, 0.82 ) * ( carBeam.w * beamCone * beamFace * smoothstep( 0.0, 4.0, beamD ) / ( 1.0 + beamD * beamD * 0.006 ) * ( 1.0 - smoothstep( 45.0, 75.0, beamD ) ) );
+	}`
+    : '';
 
 type BakedLamp = { x: number; z: number; kind: number; heading: number };
 const landmarkLamps: BakedLamp[] = [];
@@ -142,7 +171,7 @@ const MODERN = 'vec3( 1.0, 0.78, 0.54 )';
 // Light falling on a white surface under a lamp, before exposure (cityLights is 0.7 at full night).
 const LAMP_RADIANCE = 0.75;
 
-const UNIFORMS = 'uniform sampler2D lampMap;\nuniform vec4 lampRect;\nuniform float lampCityLights;';
+const UNIFORMS = `uniform sampler2D lampMap;\nuniform vec4 lampRect;\nuniform float lampCityLights;${BEAM ? '\nuniform vec4 carBeam;\nuniform vec3 carBeamDir;' : ''}`;
 
 /** GLSL: the lamp light (linear color) at world point `w` on a surface facing `n`. */
 function lampSample(w: string, n: string, height: string | null, strength: number, vertex = false): string {
@@ -159,7 +188,7 @@ function lampSample(w: string, n: string, height: string | null, strength: numbe
 	l *= vec2( exp( - max( lh - 3.0, 0.0 ) / 3.0 ), exp( - max( lh - 7.0, 0.0 ) / 5.0 ) );
 	l *= ln.y > 0.5 ? 0.35 : 0.7;`;
   return `${facing}
-	vec3 lampLight = ( l.r * ${CLASSIC} + l.g * ${MODERN} ) * ${(strength * 1.6).toFixed(4)};`;
+	vec3 lampLight = ( l.r * ${CLASSIC} + l.g * ${MODERN} ) * ${(strength * 1.6).toFixed(4)};${beamSample(w, n)}`;
 }
 
 /**
@@ -173,6 +202,7 @@ export function addLampLight(material: Material, options: LampLightOptions = {})
   patchMaterial(material, `lamp-light-${mode}-${strength.toFixed(3)}`, (shader) => {
     shader.uniforms.lampMap = lampLightUniforms.lampMap;
     shader.uniforms.lampRect = lampLightUniforms.lampRect;
+    if (BEAM) Object.assign(shader.uniforms, carBeamUniforms);
     // Under its own name: other patches on the same material may declare cityLights.
     shader.uniforms.lampCityLights = cityLightUniforms.cityLights;
     const world = /* glsl */ `

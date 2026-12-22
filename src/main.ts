@@ -10,6 +10,7 @@ import {
   Vector3,
   WebGLRenderer,
   type Mesh,
+  type Object3D,
 } from 'three';
 import { loadBusStopsData, type BusStopsData } from './data/busStopsData';
 import { loadCityData } from './data/cityData';
@@ -18,6 +19,7 @@ import { loadLandmarkData, type LandmarkData } from './data/landmarkData';
 import { loadPropsData, type PropsData } from './data/propsData';
 import { loadTerrainData } from './data/terrainData';
 import { Input } from './player/input';
+import { carPartsNow, createFerrari, loadCarParts } from './player/models/ferrari';
 import { Player } from './player/player';
 import { TouchControls } from './player/touch';
 import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink';
@@ -58,7 +60,9 @@ import { Pedestrians } from './world/pedestrians';
 import { MUSIC_SPOTS, NewYear, onSeason, setSeasonDate } from './world/newYear';
 import { fairKeepsClearOf } from './world/newYear/fairLayout';
 import { FestiveMusic } from './audio/festiveMusic';
+import { CarSounds } from './audio/carSounds';
 import { SoundButton } from './ui/soundButton';
+import { Speedometer } from './ui/speedometer';
 import { introTime, startIntro } from './intro/journey';
 import { pretexturesReady, releasePretextures, startPretextures } from './world/pretextures';
 import { Snowfall } from './world/snowfall';
@@ -173,6 +177,10 @@ try {
 // With the city's own data in, start on the district's big model while the title card is up (downloaded, parsed and laid onto the terrain).
 const DAB_BASE = `${ROOT}data/dab/`;
 if (DAB_ON) DriveAtBaku.prefetch(DAB_BASE, terrain);
+// And on the player's car, much smaller.
+const CAR_BASE = `${ROOT}data/car/`;
+const carLoading = loadCarParts(CAR_BASE);
+carLoading.catch(() => undefined); // reported below
 // The intro builds the city only once the journey has begun (the build holds up the page for seconds).
 if (intro) await intro.begun;
 else await breathe(0.62, 5);
@@ -256,6 +264,9 @@ impacts.setPeople(pedestrians);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
+// The car's model, if it's here by now (it joins the warm-up below); else it comes in the background.
+const carParts = carPartsNow();
+if (carParts) player.car.setModel(createFerrari(carParts));
 mark('player');
 if (district && !districtNow) districtNow = district.attachNow(DAB_BASE, scene);
 // Tickets for the boat trip at the kiosk on the pier (B).
@@ -273,7 +284,7 @@ if (!readViewFromHash(player)) {
 // Every lit surface fades into the sky's horizon color with distance, gets light
 // bounced off the sunlit city, and takes shadows from the far city beyond the
 // sharp shadows near the camera.
-scene.traverse((o) => {
+const dress = (root: Object3D): void => root.traverse((o) => {
   const material = (o as Mesh).material;
   for (const m of Array.isArray(material) ? material : material ? [material] : []) {
     if (m instanceof MeshStandardMaterial) {
@@ -285,6 +296,8 @@ scene.traverse((o) => {
     }
   }
 });
+dress(scene);
+player.car.onModel.push((model) => dress(model.root));
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 mark('patched');
@@ -312,6 +325,19 @@ mark('warm-hidden');
 if (districtNow) district?.finish(terrain, farShadow);
 // Compiled and uploaded with the rest above; now shown only if it's the season on the clock.
 setSeasonDate(startTime);
+// A car that came late: readied hidden, then swapped in.
+if (!carParts) {
+  carLoading
+    .then(async (parts) => {
+      const model = createFerrari(parts);
+      dress(model.root);
+      model.root.visible = false;
+      scene.add(model.root);
+      await warmUp(renderer, scene, camera, model.root);
+      player.car.setModel(model);
+    })
+    .catch((err: unknown) => console.warn('The car model is unavailable (a plain one stands in):', err));
+}
 // With the intro, the regular hint waits until the journey lands in the city.
 if (!intro) hud.setStatus(null);
 
@@ -352,13 +378,15 @@ onSeason((on) => {
   impacts.setSeason(on);
 });
 impacts.setSounds(player, () => music.on);
+const carSounds = new CarSounds(CAR_BASE, () => music.on);
+const speedometer = new Speedometer();
 impacts.start(scene, districtLoading ?? null);
 // The city is built: the intro reveals it, and hands over to the player when it lands.
 intro?.ready({ player, music, terrain, district: districtLoading ?? null });
 loader?.done();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro, season, snowfall, impacts, pretextures } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro, season, snowfall, impacts, pretextures, carSounds } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -438,6 +466,9 @@ renderer.setAnimationLoop((timestamp) => {
   renderer.toneMappingExposure = lighting.exposure;
   post.setBloom(lighting.exposure, lighting.darkness);
 
+  const driven = player.mode === 'car' && !intro?.active ? player.car : null;
+  carSounds.update(dt, driven?.car ?? null, driven?.speed ?? 0, player.horn);
+  speedometer.update(driven?.car ?? null, driven?.speed ?? 0);
   hud.update({ mode: player.mode, flySpeed: player.flySpeed });
   if (TOUCH_FIRST) hud.updateTouch(dt, touch.gestures);
   post.render(dt);

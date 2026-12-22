@@ -34,7 +34,7 @@ const CHASE = {
   bike: { distance: 4.5, height: 1.4, pitch: -0.18, eye: new Vector3(0, 1.68, -0.15) },
 };
 /** The view over the car's bonnet. */
-const BONNET = new Vector3(0, 1.0, -0.62);
+const BONNET = new Vector3(0, 1.02, -0.98);
 /** The car's chase camera: how stiffly it swings round and keeps its distance (1/s), and how far it falls back. */
 const SPRING = { swing: 6.5, reach: 5, perAccel: 0.075, perSpeed: 0.016, drift: 0.4 };
 
@@ -433,10 +433,10 @@ export class Player {
       if (this.isRunning) fov += 4 * this.bobAmount;
     } else {
       const chase = CHASE[v === this.car ? 'car' : 'bike'];
-      const seat = this.vehicleView === 'seat';
-      for (const o of v.model.hideInFirstPerson) o.visible = !this.firstPersonInVehicles;
+      const seat = this.vehicleView === 'seat' || (this.vehicleView === 'bonnet' && v !== this.car);
+      for (const o of v.model.hideInFirstPerson) o.visible = !seat;
       v.model.setInside?.(seat);
-      if (this.firstPersonInVehicles) this.firstPerson(camera, v, seat || v !== this.car ? chase.eye : BONNET);
+      if (this.firstPersonInVehicles) this.firstPerson(camera, v, seat ? chase.eye : BONNET);
       else if (v.car) this.springChase(camera, v, chase, dt);
       else this.chase(camera, v, chase, dt);
       // A hard knock shakes the camera (it springs back).
@@ -461,7 +461,7 @@ export class Player {
       return;
     }
     const v = this.car;
-    beam.set(v.position.x + v.forwardX * 1.95, v.position.y + 0.66, v.position.z + v.forwardZ * 1.95, 1.5);
+    beam.set(v.position.x + v.forwardX * 1.95, v.position.y + 0.66, v.position.z + v.forwardZ * 1.95, 8);
     carBeamUniforms.carBeamDir.value.set(v.forwardX, Math.sin(v.groundPitch), v.forwardZ);
   }
 

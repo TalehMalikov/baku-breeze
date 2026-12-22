@@ -22,6 +22,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { addLampLight } from '../../render/lampLight';
 import { addSkyReflection, cityLightUniforms } from '../../render/patches';
 import { QUALITY } from '../../render/quality';
+import { createDriver } from './driver';
 import type { VehicleModel } from './kit';
 
 /**
@@ -31,11 +32,11 @@ import type { VehicleModel } from './kit';
  */
 
 /** Deep metallic red (Rosso Mugello). */
-const PAINT = '#7c0710';
+const PAINT = '#5c040a';
 const LOW = QUALITY.low;
 
 export interface CarParts {
-  /** The merged meshes' geometry by group and surface ('body/paint', 'wheel-f/rim'...), in the car's frame (wheels and steering wheel: their own). */
+  /** The merged meshes' geometry by group and surface ('body_paint', 'wheel-f_rim'...), in the car's frame (wheels and steering wheel: their own). */
   geometry: Map<string, BufferGeometry>;
   hubs: Record<'fl' | 'fr' | 'rl' | 'rr', [number, number, number]>;
   steering: { position: Vector3; quaternion: Quaternion };
@@ -83,7 +84,7 @@ async function load(base: string): Promise<CarParts> {
       g.setAttribute('color', new BufferAttribute(c, 3));
     }
     g.applyMatrix4(scale.makeScale(mesh.scale.x, mesh.scale.y, mesh.scale.z));
-    geometry.set(`${mesh.parent!.name}/${mesh.name}`, g);
+    geometry.set(mesh.name, g);
   });
   const extras = gltf.scene.userData.hubs ?? gltf.userData.hubs ?? (gltf.parser.json as { extras?: { hubs?: unknown } }).extras?.hubs;
   return { geometry, hubs: extras as CarParts['hubs'], steering };
@@ -123,7 +124,7 @@ function contactShadow(): Mesh {
 export function createFerrari(parts: CarParts): VehicleModel {
   const paint = LOW
     ? new MeshStandardMaterial({ color: PAINT, metalness: 0.45, roughness: 0.24 })
-    : new MeshPhysicalMaterial({ color: PAINT, metalness: 0.6, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.03 });
+    : new MeshPhysicalMaterial({ color: PAINT, metalness: 0.35, roughness: 0.5, clearcoat: 0.85, clearcoatRoughness: 0.07 });
   // Smoked glass: the reflections at full strength over a darkened view through it.
   const glass = new MeshStandardMaterial({ color: '#05070a', metalness: 0, roughness: 0.03, transparent: true, opacity: 0.62, depthWrite: false });
   glass.blending = CustomBlending;
@@ -134,15 +135,16 @@ export function createFerrari(parts: CarParts): VehicleModel {
   const interior = tinted(0.75, 0);
   const metal = tinted(0.2, 1);
   const rim = tinted(0.3, 1);
+  rim.color.set('#9a9da2');
   const rubber = tinted(0.85, 0);
   const tail = new MeshStandardMaterial({ color: '#5c0405', emissive: '#ff1408', emissiveIntensity: 0, roughness: 0.12, metalness: 0.1 });
   const brake = tail.clone();
   const lens = new MeshStandardMaterial({ color: '#c9d2da', emissive: '#fff1dc', emissiveIntensity: 0, roughness: 0.05, metalness: 0.4 });
   const led = new MeshStandardMaterial({ color: '#e8ecef', emissive: '#f4f7ff', emissiveIntensity: 0, roughness: 0.25 });
   const reverse = new MeshStandardMaterial({ color: '#a9a9a6', emissive: '#fff6ea', emissiveIntensity: 0, roughness: 0.15 });
-  addSkyReflection(paint, 0.8);
+  addSkyReflection(paint, 0.45);
   addSkyReflection(glass, 0.9);
-  for (const m of [metal, rim, tail, brake, lens]) addSkyReflection(m, 0.75);
+  for (const m of [metal, tail, brake, lens]) addSkyReflection(m, 0.75);
   // The street lamps light it after dark, as they do the traffic.
   for (const m of [paint, plastic, metal, rim, interior]) addLampLight(m, { perVertex: true, height: '0.8' });
 
@@ -165,11 +167,11 @@ export function createFerrari(parts: CarParts): VehicleModel {
     ['tail', tail, false], ['brake', brake, false], ['lamp', lens, false], ['led', led, false],
   ];
   for (const [name, material, shadow] of surfaces) {
-    const m = add(body, `body/${name}`, material, shadow);
+    const m = add(body, `body_${name}`, material, shadow);
     if (m) damageMeshes.push(m);
   }
-  add(body, 'body/interior', interior, true);
-  const glassMesh = body.getObjectByName('body/glass');
+  add(body, 'body_interior', interior, true);
+  const glassMesh = body.getObjectByName('body_glass');
   if (glassMesh) glassMesh.renderOrder = 2;
   // The reversing lamp in the middle of the diffuser.
   const rev = new Mesh(new PlaneGeometry(0.15, 0.035), reverse);
@@ -181,8 +183,10 @@ export function createFerrari(parts: CarParts): VehicleModel {
   const column = new Group();
   column.position.copy(parts.steering.position);
   column.quaternion.copy(parts.steering.quaternion);
-  const steeringWheel = add(column, 'steering/steer', interior, false);
+  const steeringWheel = add(column, 'steering_steer', interior, false);
   body.add(column);
+  const driver = createDriver(interior, parts.steering.position.x, column);
+  body.add(driver.root);
 
   const wheels: Object3D[] = [];
   const steering: Object3D[] = [];
@@ -193,8 +197,8 @@ export function createFerrari(parts: CarParts): VehicleModel {
     pivot.position.set(x, y, z);
     const spin = new Group();
     const wheel = new Group();
-    add(wheel, `wheel-${id[0]}/tire`, rubber, true);
-    add(wheel, `wheel-${id[0]}/rim`, rim, false);
+    add(wheel, `wheel-${id[0]}_tire`, rubber, true);
+    add(wheel, `wheel-${id[0]}_rim`, rim, false);
     // The file keeps the right-hand wheels; the left ones are the same turned round.
     if (id[1] === 'l') wheel.rotation.y = Math.PI;
     spin.add(wheel);
@@ -210,9 +214,10 @@ export function createFerrari(parts: CarParts): VehicleModel {
   const axis = new Vector3(0, 1, 0);
   let brakeGlow = 0;
   return {
-    root, body, wheels, steering, suspension, hideInFirstPerson: [], damageMeshes,
+    root, body, wheels, steering, suspension, hideInFirstPerson: driver.head, damageMeshes,
     animate(_dt, _speed, steerAngle) {
       steeringWheel?.quaternion.copy(turn.setFromAxisAngle(axis, -steerAngle * 4.5));
+      driver.steer(-steerAngle * 4.5);
     },
     lamps({ brake: pressed, reverse: backing }) {
       // Lamps come on with the city's lights. Emission is in scene light: by day it competes with the sun.

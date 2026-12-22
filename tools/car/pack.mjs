@@ -68,12 +68,15 @@ const STEER = {
   steering_trim: ['steer', [0.16, 0.022, 0.016]],
 };
 
+/** Seen up close and shiny, or thin sheets: on computers thinned out only where nothing at all is lost. */
+const SMOOTH = new Set(['paint', 'glass', 'plastic', 'interior']);
+
 /** Per file: the largest error allowed (m) and the share of triangles aimed at, by merged mesh. */
 const LEVELS = {
   'ferrari.glb': {
     bend: 0.003,
-    paint: [0.0006, 0.5], glass: [0.0005, 0.5], plastic: [0.0012, 0.4], metal: [0.0012, 0.35], tail: [0.0012, 0.35], brake: [0.001, 0.3],
-    lamp: [0.0005, 1], led: [0.0005, 1], interior: [0.002, 0.35], rim: [0.0008, 0.5], tire: [0.0006, 0.9], steer: [0.001, 0.4],
+    paint: [0.0006, 0.5], glass: [0.0005, 1], plastic: [0.0012, 0.4], metal: [0.0012, 0.35], tail: [0.0012, 0.35], brake: [0.001, 0.3],
+    lamp: [0.0005, 1], led: [0.0005, 1], interior: [0.0015, 0.35], rim: [0.0008, 0.5], tire: [0.0006, 0.9], steer: [0.001, 0.4],
   },
   'ferrari-low.glb': {
     bend: 0.012,
@@ -108,6 +111,35 @@ function weld(b, cos) {
     if (p !== q && q !== r && p !== r) out.idx.push(p, q, r);
   }
   return out;
+}
+
+/**
+ * The body's sheets have an inside lying right on the outside, and thinning them out can give a triangle the
+ * other side's vertex: takes, for each corner facing away from its triangle, the vertex at that spot that faces with it.
+ */
+function faceRight(idx, b) {
+  const at = new Map();
+  const key = (i) => `${Math.round(b.pos[i * 3] * 2e4)},${Math.round(b.pos[i * 3 + 1] * 2e4)},${Math.round(b.pos[i * 3 + 2] * 2e4)}`;
+  for (let i = 0; i < b.pos.length / 3; i++) {
+    const k = key(i);
+    if (at.has(k)) at.get(k).push(i);
+    else at.set(k, [i]);
+  }
+  let fixed = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const [p, q, r] = [0, 1, 2].map((k) => b.pos.slice(idx[t + k] * 3, idx[t + k] * 3 + 3));
+    const [u, v] = [q, r].map((e) => [e[0] - p[0], e[1] - p[1], e[2] - p[2]]);
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    const l = Math.hypot(...n) || 1;
+    const facing = (i) => (b.nrm[i * 3] * n[0] + b.nrm[i * 3 + 1] * n[1] + b.nrm[i * 3 + 2] * n[2]) / l;
+    for (let k = 0; k < 3; k++) {
+      if (facing(idx[t + k]) > 0.3) continue;
+      const best = at.get(key(idx[t + k])).reduce((a, i) => (facing(i) > facing(a) ? i : a), idx[t + k]);
+      if (best !== idx[t + k]) fixed++;
+      idx[t + k] = best;
+    }
+  }
+  return fixed;
 }
 
 const node = (name) => doc.getRoot().listNodes().find((n) => n.getName() === name);
@@ -200,9 +232,10 @@ for (const [file, level] of Object.entries(LEVELS)) {
       // A normal turned right over counts as `bend` meters of error.
       const w = level.bend / scale;
       const weights = col ? [w, w, w, w, w, w] : [w, w, w];
-      const flags = low ? ['Prune', 'Permissive'] : ['Permissive'];
+      const flags = low ? ['Prune', 'Permissive'] : SMOOTH.has(bucket) ? [] : ['Permissive'];
       const target = Math.floor((b.idx.length * share) / 3) * 3;
       const [idx] = MeshoptSimplifier.simplifyWithAttributes(new Uint32Array(b.idx), pos, 3, attrs, stride, weights, null, target, error / scale, flags);
+      const fixed = faceRight(idx, b);
       const [remap, unique] = MeshoptEncoder.reorderMesh(idx, true, true);
       // 16-bit positions; the node's scale takes them back to meters (car loader: floats again).
       let reach = 0;
@@ -224,9 +257,9 @@ for (const [file, level] of Object.entries(LEVELS)) {
         .setAttribute('NORMAL', o.createAccessor().setType('VEC3').setArray(N).setNormalized(true).setBuffer(buffer))
         .setIndices(o.createAccessor().setType('SCALAR').setArray(unique < 65536 ? new Uint16Array(idx) : idx).setBuffer(buffer));
       if (C) prim.setAttribute('COLOR_0', o.createAccessor().setType('VEC3').setArray(C).setNormalized(true).setBuffer(buffer));
-      group.addChild(o.createNode(bucket).setScale([reach, reach, reach]).setMesh(o.createMesh(bucket).addPrimitive(prim)));
+      group.addChild(o.createNode(`${name}_${bucket}`).setScale([reach, reach, reach]).setMesh(o.createMesh(`${name}_${bucket}`).addPrimitive(prim)));
       total += idx.length / 3;
-      console.log(file, name, bucket, b.idx.length / 3, '->', idx.length / 3, 'tris,', unique, 'verts');
+      console.log(file, name, bucket, b.idx.length / 3, '->', idx.length / 3, 'tris,', unique, 'verts,', fixed, 'corners turned');
     }
   }
   o.getRoot().getAsset().copyright = 'Ferrari 458 Italia by vicent091036 (Sketchfab), CC BY 4.0, via the three.js examples; merged and simplified for Baku Breeze';

@@ -27,16 +27,15 @@ interface Program {
 }
 
 /**
- * Resolves once all the programs have compiled. Asks about one at a time, in the order they were
- * started (the browser finishes them about in that order), and only once per program: three's
- * `compileAsync` asks for every material every 10 ms, each a round trip to the GPU process, which
- * kept the page busy for seconds while it waited.
+ * Resolves once all the programs have compiled. Asks about each program still compiling (not each
+ * material, as three's `compileAsync` does: many share one) every 10 ms; asking about all of them
+ * keeps them all moving (asked one at a time, in order, they took twice as long).
  */
 async function compiled(programs: Program[]): Promise<void> {
-  let i = 0;
-  while (i < programs.length) {
-    if (programs[i].isReady()) i++;
-    else await new Promise((resolve) => setTimeout(resolve, 10));
+  let pending = programs.filter((p) => !p.isReady());
+  while (pending.length) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    pending = pending.filter((p) => !p.isReady());
   }
 }
 

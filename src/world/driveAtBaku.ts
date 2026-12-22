@@ -405,6 +405,7 @@ export class DriveAtBaku {
       if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);
       return res.arrayBuffer();
     });
+    void early.then(() => performance.mark('load:dab-fetched'), () => undefined);
     early.catch(() => undefined); // load() falls back to fetching it again
     prefetched.set(url, early);
   }
@@ -434,6 +435,7 @@ export class DriveAtBaku {
       loadRelief(`${base}relief${suffix}.png`, info.relief),
       DAB_THEIR_GOVERNMENT_HOUSE ? loader.loadAsync(`${base}district-gh.glb`).catch(() => null) : null,
     ]);
+    performance.mark('load:dab-parsed');
 
     // Lay their flat district onto our terrain, in world coordinates.
     const meshes: Mesh[] = [];
@@ -507,12 +509,14 @@ export class DriveAtBaku {
     this.theirs = groups.get('gh') ?? null;
     const trees = groups.get('tree');
     if (trees) trees.visible = DAB_TREES === 'theirs';
+    performance.mark('load:dab-laid');
 
     // Shaders compile in parallel before anything is drawn (the meshes stand in a scratch group).
     if (renderer && camera) {
       const staging = new Group();
       for (const mesh of meshes) staging.add(mesh);
       await compileFor(renderer, staging, camera, scene);
+      performance.mark('load:dab-compiled');
       // Textures go up a few at a time.
       const textures = new Set<Texture>();
       for (const mesh of meshes) {
@@ -537,6 +541,7 @@ export class DriveAtBaku {
     scene.add(this.group);
     this.showTheirGovernmentHouse(DAB_THEIR_GOVERNMENT_HOUSE, scene);
     let budget = 0;
+    performance.mark('load:dab-textures');
     for (const mesh of meshes) {
       (mesh.userData.dabParent as Group).add(mesh);
       delete mesh.userData.dabParent;
@@ -548,6 +553,7 @@ export class DriveAtBaku {
     }
     if (prepare) {
       await prepare(this.group).catch(() => undefined);
+      performance.mark('load:dab-prepared');
       this.group.visible = true;
     }
     terrain.relief = relief;

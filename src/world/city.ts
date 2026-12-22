@@ -42,31 +42,35 @@ export function createCity(
   const district = dabBuildings(data);
   // Bülbül Avenue's buildings (the block over Sahil metro among them, which his map paves over) are bulbul/*.ts's.
   const skip = new Set([...(landmarks?.replaces ?? []), ...(landmarks ? [...GOVERNMENT_SQUARE_CLEARED, ...HIGHLAND_REPLACED, ...FOUNTAIN_SQUARE_REPLACED, ...ACADEMY_REPLACED, ...SCHOOL_REPLACED, ...PORT_BAKU_REPLACED, ...BULBUL_REPLACED, ...MIRVARI_REPLACED, ...CRYSTAL_REPLACED] : []), ...district]);
+  performance.mark('load:c-start');
   const { group: buildings, footprints } = createBuildings(data, terrain, skip);
+  performance.mark('load:c-buildings');
   // Their buildings stand on OSM's outlines (within a meter or two): those still block walking.
   for (const [id, , mh, , polygon] of data.buildings) if (district.has(id) && mh * s < 2) footprints.push(footprintFromPolygon(polygon, s));
   const built = landmarks ? createLandmarks(landmarks, terrain) : null;
   if (built) footprints.push(...built.footprints);
+  performance.mark('load:c-landmarks');
   // The shore comes first: the Boulevard's promenade decides which footpaths it paves over.
   const land = createLand(terrain, data.land, s, bboxToWorld(data.context), new PromenadeSite(data, footprints, terrain));
   // Tarqovu (Nizami Street) is measured facade to facade, then paved over its footpath.
+  performance.mark('load:c-land');
   buildTarqovu(data);
   const decorate = (builder: DrapeBuilder) => {
     decorateRoads?.(builder);
     paveTarqovu(builder);
   };
-  group.add(
-    ...land,
-    ...createSurfaces(data, terrain),
-    createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround, decorate),
-    buildings,
-    createMosques(data, terrain, skip, landmarks?.oldCity ?? null),
-  );
+  const surfaces = createSurfaces(data, terrain);
+  performance.mark('load:c-surfaces');
+  const roads = createRoads(data, terrain, landmarks?.oldCity ?? null, promenadeGround, decorate);
+  performance.mark('load:c-roads');
+  group.add(...land, ...surfaces, roads, buildings, createMosques(data, terrain, skip, landmarks?.oldCity ?? null));
+  performance.mark('load:c-mosques');
   const piers = createPiers(data, terrain);
   if (piers) group.add(piers);
   const tarqovu = createTarqovu(terrain);
   if (tarqovu) group.add(tarqovu);
   if (built) group.add(built.group);
+  performance.mark('load:c-tarqovu');
   const sea = data.areas
     .filter(([kind]) => AREA_KINDS[kind] === 'sea')
     .map(([, polygon]) => footprintFromPolygon(polygon, s));

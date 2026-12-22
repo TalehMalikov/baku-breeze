@@ -62,6 +62,10 @@ import { SoundButton } from './ui/soundButton';
 import { introTime, startIntro } from './intro/journey';
 import { Snowfall } from './world/snowfall';
 
+/** Load timeline marks (`load:*` in the browser's performance entries): cheap, and readable on the live site. */
+const mark = (step: string) => performance.mark(`load:${step}`);
+mark('main');
+
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
 
@@ -114,6 +118,7 @@ window.addEventListener('resize', () => {
 const hud = new Hud();
 // The intro starts drawing its carriage at once and covers the loading with its story; a link to a view gets the loading card.
 const intro = INTRO ? await startIntro({ renderer, scene, camera, post, lighting, hud }) : null;
+mark('intro');
 const loader = intro ? null : new LoadingCard();
 /** Between steps of the build: a frame for the intro's carriage, or the loading line on its way to `to` over about `seconds`. */
 const breathe = (to: number, seconds: number): Promise<void> => (intro ? intro.breathe() : loader ? loader.step(to, seconds) : Promise.resolve());
@@ -154,6 +159,7 @@ try {
   data = cityData;
   landmarks = landmarkData;
   terrain = new Terrain(terrainData);
+  mark('data');
 } catch (err) {
   hud.setStatus('Could not load the city data. Run npm run data:fetch, then reload.');
   intro?.fail();
@@ -165,6 +171,7 @@ if (DAB_ON) DriveAtBaku.prefetch(`${ROOT}data/dab/`);
 // The intro builds the city only once the journey has begun (the build holds up the page for seconds).
 if (intro) await intro.begun;
 else await breathe(0.62, 5);
+mark('begun');
 // Azadliq Square and the avenue before Government House are ours: laid before the district's hole is cut.
 const azadliq = createAzadliqGround(terrain);
 prepareDriveAtBaku();
@@ -175,6 +182,7 @@ const crossroads = new Crossroads(data, junctionInfo, terrain, landmarks?.oldCit
 const city = createCity(data, terrain, landmarks, (builder) => crossroads.paint(builder));
 joinAzadliqGround(city.group, azadliq);
 scene.add(city.group);
+mark('city');
 await breathe(0.72, 1.5);
 // Nor do they stand in Highland Park's stairs or the funicular's cutting.
 if (props) props = highlandProps(props);
@@ -184,15 +192,18 @@ if (props) fairKeepsClearOf(props);
 const masts = createAzadliqMasts(terrain);
 if (masts) scene.add(masts);
 if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
+mark('trees');
 await breathe(0.82, 1.5);
 // The traffic drives the avenue's nine lanes before Government House (OSM maps four).
 const traffic = new Traffic(azadliqTraffic(data), terrain);
+mark('traffic');
 // No cars down the odd street the district built over.
 const closed = dabClosed();
 if (closed) traffic.close(closed);
 // Bus stops step back out of the district's carriageways too; the buses still pull up at our lanes.
 const stops = busStopsData ? dabBusStops(azadliqBusStops(busStopsData)) : null;
 const busStops = stops ? new BusStops(stops.drawn, terrain) : null;
+mark('busStops');
 if (stops) traffic.setStops(stops.served);
 crossroads.connect(traffic);
 const pedestrians = new Pedestrians(data, terrain, {
@@ -205,6 +216,7 @@ const pedestrians = new Pedestrians(data, terrain, {
 });
 // The cars give way to people on the crossings, and at a zebra to anyone about to step out.
 traffic.yieldTo(pedestrians.walkers);
+mark('people');
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group, crossroads.group);
 await breathe(0.88, 1);
@@ -213,18 +225,22 @@ if (busStops) scene.add(busStops.group);
 const boatTour = new BoatTour(terrain);
 boatTour.setTime(startTime.hours);
 scene.add(boatTour.group);
+mark('boat');
 // Baku's New Year: the tree at Azneft, the trees and lights on Fountain Square and Tarqovu (in season only).
 const newYear = new NewYear(terrain);
 scene.add(newYear.group);
+mark('newYear');
 // Winter's falling snow (hidden in summer, compiled with the rest below).
 const snowfall = new Snowfall();
 scene.add(snowfall.mesh);
+mark('snowfall');
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
+mark('player');
 // Tickets for the boat trip at the kiosk on the pier (B).
 boatTour.connect(player);
 // Touch gestures work on any touch screen; phones and tablets also get the touch hints.
@@ -254,6 +270,7 @@ scene.traverse((o) => {
 });
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
+mark('patched');
 // The district from DriveAtBaku's map (his circuit; the Government House district on phones) arrives in the background.
 const district = DAB_ON ? new DriveAtBaku() : null;
 // Readied hidden, like the rest of the city, so it doesn't stall when it first comes into view.
@@ -266,7 +283,9 @@ const districtLoading = district
 // The lighting first, so the shaders compile for the sky's reflections and the sun as they'll be drawn.
 lighting.update(performance.now(), camera.position);
 await breathe(0.97, 3);
+mark('warmUp');
 await warmUp(renderer, scene, camera);
+mark('warm');
 // Compiled and uploaded with the rest above; now shown only if it's the season on the clock.
 setSeasonDate(startTime);
 // With the intro, the regular hint waits until the journey lands in the city.

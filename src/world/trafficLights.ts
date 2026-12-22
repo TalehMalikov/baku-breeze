@@ -18,6 +18,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { along, type Arm, type JunctionLayout } from './junctions';
+import { carriageway } from './carriageway';
 import { posts } from './posts';
 import type { Terrain } from './terrain';
 
@@ -326,6 +327,11 @@ export class TrafficLights {
         const lo = arm.center - arm.half;
         const hi = arm.flow === -1 ? arm.center + arm.half : arm.center;
         const at = armPoint(arm, arm.stop - 0.6, lo - KERB_SETBACK);
+        // (Off any other road that runs there; the mast reaches as much further.)
+        const spot = carriageway.clear(at.x, at.z);
+        if (!spot) continue;
+        const further = (at.x - spot[0]) * -at.dz + (at.z - spot[1]) * at.dx;
+        [at.x, at.z] = spot;
         const facing = headingOf(at.dx, at.dz);
         const wide = arm.lanesIn >= 3;
         const y = addPole(at.x, at.z, wide ? MAST_Y + 0.25 : HEAD_Y + 0.75);
@@ -333,7 +339,7 @@ export class TrafficLights {
         this.heads.push({ x: at.x + at.dx * 0.2, y: y + HEAD_Y, z: at.z + at.dz * 0.2, heading: facing, offset: cluster.offset, phase: arm.phase });
         if (wide) {
           // A mast arm out over the lanes, a head hung over their middle.
-          const span = (hi - lo) * 0.62 + KERB_SETBACK;
+          const span = (hi - lo) * 0.62 + KERB_SETBACK + Math.max(further, 0);
           const rx = -at.dz;
           const rz = at.dx;
           this.poles.push({ x: at.x, z: at.z, y: y + MAST_Y, height: span, reach: Math.atan2(rx, rz) });
@@ -351,8 +357,9 @@ export class TrafficLights {
       const mx = c.x + c.nx * c.center;
       const mz = c.z + c.nz * c.center;
       const pole = (v: number, u: number, fx: number, fz: number) => {
-        const x = mx + c.dx * v + c.nx * u;
-        const z = mz + c.dz * v + c.nz * u;
+        const spot = carriageway.clear(mx + c.dx * v + c.nx * u, mz + c.dz * v + c.nz * u);
+        if (!spot) return;
+        const [x, z] = spot;
         const y = addPole(x, z, HEAD_Y + 0.75);
         near.push({ x, z, y });
         this.heads.push({ x: x + fx * 0.2, y: y + HEAD_Y, z: z + fz * 0.2, heading: headingOf(fx, fz), offset: c.cluster!.offset, phase: 0 });
@@ -381,7 +388,12 @@ export class TrafficLights {
           x = host.x;
           z = host.z;
           y = host.y - 0.2; // below the vehicle head's countdown
-        } else y = addPole(x, z, PED_Y + 0.4);
+        } else {
+          const spot = carriageway.clear(x, z);
+          if (!spot) continue;
+          [x, z] = spot;
+          y = addPole(x, z, PED_Y + 0.4);
+        }
         this.peds.push({ x: x + fx * 0.17, y: y + PED_Y, z: z + fz * 0.17, heading: headingOf(fx, fz), offset: c.cluster.offset, phase });
       }
     }

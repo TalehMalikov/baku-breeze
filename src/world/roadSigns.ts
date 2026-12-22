@@ -14,6 +14,7 @@ import {
 } from 'three';
 import type { JunctionsData } from '../data/junctionsData';
 import { patchMaterial } from '../render/patches';
+import { carriageway } from './carriageway';
 import { along, type Excluded, type JunctionLayout } from './junctions';
 import { posts } from './posts';
 import type { Terrain } from './terrain';
@@ -257,7 +258,11 @@ export class RoadSigns {
   }
 
   private place(layout: JunctionLayout, info: JunctionsData | null, terrain: Terrain, excluded: Excluded): void {
-    const sign = (x: number, z: number, fx: number, fz: number, front: Face, back: Face) => {
+    const sign = (atX: number, atZ: number, fx: number, fz: number, front: Face, back: Face) => {
+      // Another road may run where this one's kerb would have it: beside that one then.
+      const spot = carriageway.clear(atX, atZ);
+      if (!spot) return;
+      const [x, z] = spot;
       const height = SIGN_Y;
       const y = terrain.heightAt(x, z);
       this.poles.push({ x, y, z, h: height + SIGN_SIZE / 2 });

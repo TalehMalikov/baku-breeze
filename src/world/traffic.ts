@@ -98,6 +98,12 @@ const STAND_BACK = 4.5;
 const WAIT_WRECK = 0.6;
 const WAIT_PLAYER = 2.5;
 const WAIT_KNOCKED = 7;
+// With no way round a wreck either (this many seconds without getting HEADWAY_MADE meters on), it
+// creeps on and shoves the wreck aside, toward the nearer kerb, for so long before looking again.
+const SHOVE_AFTER = 6;
+const SHOVE_FOR = 12;
+const HEADWAY_MADE = 6;
+const SHOVE_SPEED = 0.9; // m/s
 const FOLLOW = 14; // seconds after one has gone round it that the next follows without waiting
 const PASS_SPEED = 4.5; // m/s while going round
 const ROUND_LENGTHS = [9, 7, 5.5, 4];
@@ -233,6 +239,11 @@ interface Car {
   // What it would have run into this frame (-1 nothing), and seconds it has stood in something's way with it in its own.
   touch: number;
   jam: number;
+  // Seconds left shoving a wreck aside, and which way (1: to its right); since when, and from how far driven, wrecks have held it up (-1: they don't).
+  shove: number;
+  shoveTo: number;
+  foiled: number;
+  foiledAt: number;
   // The car it squeezes past, and for how long (seconds).
   past: number;
   pastFor: number;
@@ -700,6 +711,8 @@ export class Traffic implements BodyOwner {
       car.back = car.pause = 0;
       car.past = car.touch = car.seen = -1;
       car.jam = 0;
+      car.shove = 0;
+      car.foiled = -1;
       car.seenIn = 0;
       car.seenGap = Infinity;
       car.stuck = 0;
@@ -1548,6 +1561,34 @@ export class Traffic implements BodyOwner {
     return o < COUNT ? this.crashes.active(o) : o < PLAYER && this.blocker[o - COUNT].push !== undefined;
   }
 
+  /** Whether item o is a wreck (what else stands there for good, someone lying in the road, isn't shoved). */
+  private isWreck(o: number): boolean {
+    return o >= COUNT && o < PLAYER && this.blocker[o - COUNT]?.push !== undefined;
+  }
+
+  /** A car leans on wreck o: it scrapes slowly aside, and a little on ahead (not into anyone driving). */
+  private shoveAside(car: Car, o: number, dt: number): void {
+    const S = this.space;
+    const fx = -Math.sin(car.heading);
+    const fz = -Math.cos(car.heading);
+    if (car.shoveTo === 0) {
+      // To the nearer kerb on a one-way road, else to the right, off the oncoming lanes.
+      const lane = this.lanes[car.lane];
+      const across = this.offsets[car.lane][car.sub] + (S.x[o] - car.x) * -fz + (S.z[o] - car.z) * fx;
+      car.shoveTo = lane.oneway && across < lane.shift ? -1 : 1;
+    }
+    const by = SHOVE_SPEED * dt;
+    const b = this.blocker[o - COUNT];
+    const x = b.x;
+    const z = b.z;
+    const dx = (-fz * car.shoveTo * 0.85 + fx * 0.5) * by;
+    const dz = (fx * car.shoveTo * 0.85 + fz * 0.5) * by;
+    const into = S.blocks(o, x + dx, z + dz, b.heading, 0);
+    if (into < 0 || into >= COUNT) this.nudge(o, dx, dz);
+    // Up against something there: the other way (now and then, so it doesn't dither).
+    if (Math.hypot(b.x - x, b.z - z) < by * 0.3 && Math.random() < dt * 0.7) car.shoveTo = -car.shoveTo;
+  }
+
   private pushOut(i: number): void {
     const S = this.space;
     const n = S.gather(i, S.x[i], S.z[i], S.hl[i] + S.hw[i]);
@@ -1951,7 +1992,7 @@ export class Traffic implements BodyOwner {
           stopLane: -1, stopS: 0, stopAt: 0, stopId: -1, served: -1, dwell: 0, pull: 0, curbShift: 0, lat: 0, fromSub: -1,
           nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevOff: 0, dwellAll: 0,
           hl: (bus ? BUS_LENGTH : FLEET[style].length) / 2, hw: 1, axle: bus ? BUS_AXLES[0] : FLEET[style].length * 0.3, axleR: bus ? BUS_AXLES[1] : FLEET[style].length * 0.3,
-          seen: -1, seenGap: Infinity, seenSpeed: 0, seenIn: i % LOOK_EVERY, touch: -1, jam: 0, past: -1, pastFor: 0, back: 0, backFor: 0, pause: 0,
+          seen: -1, seenGap: Infinity, seenSpeed: 0, seenIn: i % LOOK_EVERY, touch: -1, jam: 0, shove: 0, shoveTo: 0, foiled: -1, foiledAt: 0, past: -1, pastFor: 0, back: 0, backFor: 0, pause: 0,
           round: 0, roundGo: 0, roundLen: 1, roundHold: 0, weave: null, weaveAt: -9, behind: 0, want: -1, lead: -1, calm: false, calmN: 0, stuck: 0, stuckAt: 0, netAt: 0, netFor: 0, unstick: 0,
           latFrom: 0, latGo: 0, latLen: 1, ask: -1, think: Math.random(),
         };
@@ -2109,8 +2150,15 @@ export class Traffic implements BodyOwner {
         car.seenIn = car.seenGap < 5 || car.round !== 0 ? 1 : away < 200 || car.seen >= 0 ? LOOK_EVERY : LOOK_EVERY * 2;
       }
       let behind = false;
+      if (car.shove > 0) car.shove -= step;
+      if (car.foiled >= 0 && Math.abs(car.odo - car.foiledAt) > HEADWAY_MADE) car.foiled = -1;
+      if (car.foiled < 0 && this.isWreck(car.seen) && car.v < 1.5) {
+        car.foiled = this.time;
+        car.foiledAt = car.odo;
+      }
+      const shoving = car.shove > 0 && this.isWreck(car.seen);
       // (Going without waiting its turn it creeps on until it would touch.)
-      if (car.seen >= 0 && car.unstick <= 0) {
+      if (car.seen >= 0 && car.unstick <= 0 && !shoving) {
         const patience = this.patienceFor(car.seen);
         behind = patience < Infinity;
         let g = Math.max(behind && car.round === 0 ? car.seenGap - STAND_BACK : car.seenGap, 0.1);
@@ -2199,6 +2247,13 @@ export class Traffic implements BodyOwner {
         car.seenIn = 0;
         car.behind = 0;
       }
+      // No way round (it has tried, backed up and tried again): shove it aside.
+      if (behind && !held && car.shove <= 0 && car.foiled >= 0 && this.time - car.foiled > SHOVE_AFTER && this.isWreck(past)) {
+        car.shove = SHOVE_FOR;
+        car.shoveTo = 0;
+        car.back = car.pause = 0;
+        car.seenIn = 0;
+      }
 
       // The road narrows straight on and this lane ends before the junction: move over in time, or
       // wait at its end for a gap (the cars in the lane it moves into let it in, near the end).
@@ -2262,6 +2317,7 @@ export class Traffic implements BodyOwner {
       let v0 = Math.max(Math.min(this.speeds[car.lane] * car.factor, this.turnLimit(car, toEnd)), 0.5);
       if (car.round !== 0) v0 = Math.min(v0, PASS_SPEED);
       if (car.unstick > 0) v0 = Math.min(v0, car.seen >= 0 && car.seenGap < 6 ? 1.2 : PASS_SPEED);
+      if (shoving) v0 = Math.min(v0, car.seenGap < 2 ? SHOVE_SPEED : 2);
       const v = car.v;
       const sStar = MIN_GAP + v * HEADWAY + (v * (v - leadSpeed)) / (2 * Math.sqrt(ACCEL * BRAKE));
       const free = 1 - (v / v0) ** 4;
@@ -2280,11 +2336,17 @@ export class Traffic implements BodyOwner {
           this.pose(car, ds);
         }
         this.ease(car, ds);
-        const o = this.space.blocks(i, this.px, this.pz, this.ph, TOUCH);
+        let o = this.space.blocks(i, this.px, this.pz, this.ph, TOUCH);
+        const pushing = (car.shove > 0 || car.unstick > 0) && this.isWreck(o);
+        if (pushing) {
+          this.shoveAside(car, o, step);
+          o = this.space.blocks(i, this.px, this.pz, this.ph, TOUCH);
+        }
         if (o >= 0) {
           if (car.v > 2) this.hardStops++;
           car.touch = o;
-          car.v = 0;
+          // (Still leaning on a wreck.)
+          car.v = pushing ? Math.min(car.v, SHOVE_SPEED) : 0;
         } else {
           car.s += ds;
           car.odo += ds;

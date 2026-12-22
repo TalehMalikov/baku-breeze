@@ -24,6 +24,7 @@ import { bakeLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { promenadeFurniture, promenadeGround, type PromenadeKind } from './boulevard';
 import { FLOWERS, grandLamp, GRAND_GLOBE_HEIGHT, hedge, modernBench, planter, ringBin, thuja, TULIP_HEAD_HEIGHT, tulipLamp } from './boulevardProps';
+import { carriageway } from './carriageway';
 import { posts } from './posts';
 import { propCleared } from './propClearings';
 import { at, GALVANIZED, GLASS, globe, IRON, merge, part, tilted, WOOD } from './propKit';
@@ -450,7 +451,9 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     const z = L[i + 1] * s;
     // A landmark with lamps of its own (Fountain Square) clears these.
     if (promenadeGround.contains(x, z) || furnitureCleared(x, z) || tarqovuFurnished(x, z) || propCleared(x, z, 'lamps')) continue;
-    bucket(x, z).lamps[L[i + 2]].push({ x, z, heading: L[i + 3], kind: L[i + 2] });
+    // (Off the road, where another runs just there.)
+    const spot = carriageway.clear(x, z);
+    if (spot) bucket(x, z).lamps[L[i + 2]].push({ x: spot[0], z: spot[1], heading: L[i + 3], kind: L[i + 2] });
   }
   for (const lamp of addedLamps) bucket(lamp.x, lamp.z).lamps[lamp.kind].push({ ...lamp });
   const B = props.benches;

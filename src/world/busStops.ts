@@ -24,6 +24,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { BUS_STOP_KINDS, STOP_LAYOUT, type BusStopsData } from '../data/busStopsData';
 import { addLampLight } from '../render/lampLight';
 import { addSkyReflection, cityLightUniforms, patchMaterial } from '../render/patches';
+import { carriageway } from './carriageway';
 import { posts } from './posts';
 import type { Terrain } from './terrain';
 
@@ -491,8 +492,7 @@ export class BusStops {
       const nx = -dz; // back from the curb
       const nz = dx;
       const angle = Math.atan2(-dz, dx);
-      const px = x + nx * L.poleSetback;
-      const pz = z + nz * L.poleSetback;
+      const [px, pz] = carriageway.clear(x + nx * L.poleSetback, z + nz * L.poleSetback) ?? [x + nx * L.poleSetback, z + nz * L.poleSetback];
       poles.push({ x: px, y: this.terrain.heightAt(px, pz), z: pz, angle });
       posts.post(px, pz, 0.05);
       if (BUS_STOP_KINDS[kind] !== 'shelter') continue;

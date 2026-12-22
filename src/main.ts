@@ -43,6 +43,7 @@ import { azadliqBusStops, azadliqProps, createAzadliqGround, joinAzadliqGround }
 import { azadliqTraffic } from './world/azadliqTraffic';
 import { createCity } from './world/city';
 import { highlandProps } from './world/landmarks/highlandSite';
+import { carriageway } from './world/carriageway';
 import { Crossroads } from './world/crossroads';
 import { DAB_ON, dabArea, dabBusStops, dabCarriageway, dabClosed, dabProps, DriveAtBaku, prepareDriveAtBaku } from './world/driveAtBaku';
 import { createGround } from './world/ground';
@@ -194,6 +195,7 @@ prepareDriveAtBaku();
 // Our trees, lamps and benches step out of the district's carriageways, and off the square.
 if (props) props = azadliqProps(dabProps(props));
 // The junctions: painted onto the roads, with their lights and signs (the district has its own).
+carriageway.build(data);
 const crossroads = new Crossroads(data, junctionInfo, terrain, landmarks?.oldCity ?? null, DAB_ON ? (x, z) => dabArea().inside(x, z) : () => false);
 const city = createCity(data, terrain, landmarks, (builder) => crossroads.paint(builder));
 joinAzadliqGround(city.group, azadliq);

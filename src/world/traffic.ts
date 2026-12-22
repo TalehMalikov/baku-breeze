@@ -19,6 +19,7 @@ import { createVehicleGeometry, FLEET, paintOf, type Detail } from '../player/mo
 import { paintColor, VEHICLE_UNIT } from '../player/models/vehicleParts';
 import { InstanceRing } from '../render/instanceRing';
 import { QUALITY } from '../render/quality';
+import { carLamps, carSnowColor } from './carLamps';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
 import type { BodyOwner, Obstacles } from './obstacles';
 import type { Terrain } from './terrain';
@@ -1471,6 +1472,7 @@ export class Traffic implements BodyOwner {
     const cz = camera.position.z;
     const near = NEAR + altitude * 0.5;
     const middle = MIDDLE + altitude * 0.5;
+    carLamps.begin();
     for (const car of this.cars) {
       if (car.lane < 0) continue;
       const d = Math.hypot(car.x - cx, car.z - cz);
@@ -1486,6 +1488,10 @@ export class Traffic implements BodyOwner {
         car.y = this.terrain.heightAt(car.x, car.z);
         car.pitch = 0;
       }
+      // Winter's falling snow glows in the nearest cars' lamps, seen or not, and settles on a car
+      // standing a long while (carLamps.ts).
+      carLamps.offer(d, car.x, car.y, car.z, fx, fz, car.len);
+      const color = carSnowColor(car.color, car.id, car.v > 0.5, this.time);
       this.sphere.center.set(car.x, car.y + 1, car.z);
       this.sphere.radius = car.len * 0.6;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
@@ -1495,8 +1501,9 @@ export class Traffic implements BodyOwner {
       this.matrix.compose(this.pos, this.quat, this.unit);
       // A bus at a stop opens its doors a moment after pulling up, and closes them a moment before it leaves.
       const open = car.bus && car.dwell > 1.2 && car.dwellAll - car.dwell > 0.8;
-      (d < near ? (open ? this.openBus : this.near[car.style]) : d < middle ? this.middle[car.style] : this.far[car.style]).add(this.matrix, car.color);
+      (d < near ? (open ? this.openBus : this.near[car.style]) : d < middle ? this.middle[car.style] : this.far[car.style]).add(this.matrix, color);
     }
+    carLamps.end();
     for (const layer of this.near) layer.finish();
     for (const layer of this.middle) layer.finish();
     for (const layer of this.far) layer.finish();

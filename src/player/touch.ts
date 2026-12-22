@@ -41,9 +41,10 @@ const FLING = { window: 0.09, idle: 0.05 }; // s: the drag's last moments that c
  * meters and then infinity, so from there on the pace stays what it was: the city keeps moving steadily, even
  * with the finger up in the sky, and comes back the same way.
  */
-const STEADY = MathUtils.degToRad(4);
+const STEADY = MathUtils.degToRad(7);
 const STEADY_REACH = 1 / Math.tan(STEADY);
 const STEADY_PACE = 1 / Math.sin(STEADY) ** 2;
+const CATCH_UP = 90; // px: drawn down from near the horizon, the spot comes back under the finger over about this far
 
 interface Finger {
   x: number;
@@ -316,6 +317,11 @@ export class TouchControls {
     else if (this.gesture === 'pan') {
       if (f.x !== p.x || f.y !== p.y) this.movedAt = this.clock;
       this.syncCamera();
+      if (f.y > p.y && -this.rayThrough(f.x, f.y, this.ray).y > Math.sin(STEADY)) {
+        const k = Math.exp((p.y - f.y) / CATCH_UP);
+        this.slack *= k;
+        this.sink *= k;
+      }
       this.holdAt(f.x, f.y);
       this.track();
     }

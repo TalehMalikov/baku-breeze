@@ -8,9 +8,9 @@ import { seasonUniforms } from './season';
  * Snow lying on the city in winter, as photos of Baku's snowfalls show it: white on everything
  * that faces up (roofs, ledges, balconies, cornices, sills and wall tops, the landmarks, benches,
  * lamps and shelters, cars' roofs and bonnets, branches), thinning in drifts on slopes and gone
- * from steep slopes and walls; lawns and parks fully white; pavements white with trodden, wet
- * patches; roads white at the kerbs and between the lanes with dark wet tracks where the wheels
- * run (more cleared on the busy avenues than on side streets).
+ * from steep slopes and walls; lawns and parks fully white; pavements white, trodden into gray
+ * slush where people walk; roads heaped white at the kerbs, gray slush between the lanes and dark
+ * wet tracks where the wheels run (more cleared on the busy avenues than on side streets).
  *
  * One patch on every lit material, driven by the season's blend (season.ts), so switching
  * compiles nothing. It works from the world-space normal and position worked out in the

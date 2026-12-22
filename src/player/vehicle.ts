@@ -86,7 +86,8 @@ export class Vehicle {
   onKnock: ((k: Knock) => void) | null = null;
   private readonly knock: Knock = { dv: 0, x: 0, z: 0, nx: 0, nz: 0, body: -1 };
   private readonly hit: Hit = { nx: 0, nz: 0, depth: 0, px: 0, pz: 0, body: -1 };
-  private readonly inertia: number;  private steer = 0; // smoothed -1..1
+  private readonly inertia: number;
+  private steer = 0; // smoothed -1..1
   private yawRate = 0;
   private roll = 0;
   private pitch = 0;

@@ -5,6 +5,8 @@ import type { CollisionWorld } from './collision';
 import { Obstacles } from './obstacles';
 import { SCAN_STATS, scanSolids, SOLID_CELL, type SolidLayer } from './solidGrid';
 import type { Terrain } from './terrain';
+import type { Pedestrians } from './pedestrians';
+import type { Traffic } from './traffic';
 import { forEachTrunk } from './trees';
 
 /** Milliseconds per frame the background scan of solid things may take (more while driving before it's done). */
@@ -14,6 +16,8 @@ const SCAN_BUDGET_DRIVING = 7;
 const NOT_SCANNED = new Set(['buildings', 'land', 'areas', 'roads', 'sea']);
 /** Top-level groups whose meshes are scanned (the New Year's only while it's up). */
 const SCANNED = ['street-furniture', 'crossroads', 'bus-stops', 'azadliq-masts', 'drive-at-baku'];
+/** Traffic cars within this many meters of the player count as bodies to bump into. */
+const BODY_RANGE = 30;
 
 /**
  * Collisions and their consequences round the player: what a car or bike
@@ -29,12 +33,27 @@ export class Impacts {
   driving = false;
   /** Seconds the scan took, once done (for the record). */
   scanSeconds = -1;
+  private traffic: Traffic | null = null;
+  private people: Pedestrians | null = null;
 
   constructor(
     walls: CollisionWorld,
     private readonly terrain: Terrain,
   ) {
     this.obstacles = new Obstacles(walls);
+  }
+
+  /** The traffic: its cars become bodies the player's car bumps and shoves, and they bump into solid things. */
+  setTraffic(traffic: Traffic): void {
+    this.traffic = traffic;
+    this.obstacles.owner = traffic;
+    traffic.crashes.setObstacles(this.obstacles);
+  }
+
+  /** The people on foot: the player's car or bike knocks them down, and they land on the ground and against walls. */
+  setPeople(people: Pedestrians): void {
+    this.people = people;
+    people.knock.obstacles = this.obstacles;
   }
 
   /** Something to scan for solid things (layer 'season': only while the New Year decorations are up). */
@@ -82,11 +101,15 @@ export class Impacts {
 
   /** Every frame, before the player moves. */
   update(player: Player): void {
-    this.driving = player.vehicle !== null;
-    if (this.ready && !this.scanning && (!QUALITY.low || this.driving)) {
-      const v = player.vehicle;
-      void this.scan(v ? { x: v.position.x, z: v.position.z } : { x: player.position.x, z: player.position.z });
-    }
+    const v = player.vehicle;
+    this.driving = v !== null;
+    const x = v ? v.position.x : player.position.x;
+    const z = v ? v.position.z : player.position.z;
+    if (this.ready && !this.scanning && (!QUALITY.low || this.driving)) void this.scan({ x, z });
+    // The traffic's cars round the player, where they are this frame (not while flying).
+    this.obstacles.count = 0;
+    if (this.traffic && player.mode !== 'fly') this.traffic.fillBodies(this.obstacles, x, z, BODY_RANGE);
+    this.people?.knock.setStriker(v);
   }
 
   /** Whether the scan has started. */

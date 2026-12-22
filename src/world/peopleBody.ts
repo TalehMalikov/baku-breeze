@@ -89,7 +89,7 @@ export function packStyle(fields: Partial<Record<StyleField, number>>): number {
 }
 
 /** Poses, read per person by the shader. */
-export const POSE = { walk: 0, stand: 1, chat: 2, sit: 3, rail: 4, photo: 5, phone: 6, look: 7 } as const;
+export const POSE = { walk: 0, stand: 1, chat: 2, sit: 3, rail: 4, photo: 5, phone: 6, look: 7, rag: 8 } as const;
 
 /** How finely a level of detail is built. */
 interface Detail {

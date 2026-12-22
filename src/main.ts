@@ -226,6 +226,8 @@ const player = new Player(city.collision, terrain);
 // What a car or bike can't drive through, and what happens when it hits something.
 const impacts = new Impacts(city.collision, terrain);
 player.obstacles = impacts.obstacles;
+impacts.setTraffic(traffic);
+impacts.setPeople(pedestrians);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);

@@ -150,6 +150,96 @@ export function ringDist(p: XZ, ring: XZ[]): number {
   return d;
 }
 
+/**
+ * A polyline or ring with its bounding box and its segments filed by cell, for asking many times
+ * whether a point is within some distance of it or inside it: the same answers as
+ * `lineDist`/`ringDist(p, ...) < d` and `inside`, found sooner (only the segments in the cells
+ * round the point are looked at, and the search stops at the first close one).
+ */
+interface Outline {
+  pts: XZ[];
+  closed: boolean;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  /** Segment indices (segment i runs from point i to the next) by cell. */
+  cells: Map<number, number[]>;
+  /** Segment indices by row of cells (the rows each one spans in z). */
+  rows: Map<number, number[]>;
+}
+
+/** Cell size of an outline's index (meters). */
+const CELL = 8;
+const cellKey = (i: number, k: number): number => i * 100003 + k;
+
+function outline(pts: XZ[], closed: boolean): Outline {
+  let [x0, z0, x1, z1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, z] of pts) {
+    x0 = Math.min(x0, x);
+    z0 = Math.min(z0, z);
+    x1 = Math.max(x1, x);
+    z1 = Math.max(z1, z);
+  }
+  const cells = new Map<number, number[]>();
+  const rows = new Map<number, number[]>();
+  const file = (map: Map<number, number[]>, key: number, seg: number): void => {
+    const list = map.get(key);
+    if (list) list.push(seg);
+    else map.set(key, [seg]);
+  };
+  const n = pts.length;
+  // Segment s runs from point s to the next (a ring's last one back to the first point).
+  for (let s = 0; s < (closed ? n : n - 1); s++) {
+    const [a, b] = [pts[s], pts[(s + 1) % n]];
+    const [i0, i1] = [Math.floor(Math.min(a[0], b[0]) / CELL), Math.floor(Math.max(a[0], b[0]) / CELL)];
+    const [k0, k1] = [Math.floor(Math.min(a[1], b[1]) / CELL), Math.floor(Math.max(a[1], b[1]) / CELL)];
+    for (let k = k0; k <= k1; k++) {
+      file(rows, k, s);
+      for (let i = i0; i <= i1; i++) file(cells, cellKey(i, k), s);
+    }
+  }
+  return { pts, closed, x0, z0, x1, z1, cells, rows };
+}
+
+/** Slack for rounding in the box tests (meters): far below anything that matters, far above float error. */
+const BOX_SLACK = 1e-3;
+
+/** Whether `p` is closer than `d` to the outline (exactly `lineDist(p, pts) < d`, or `ringDist` for a ring). */
+function near(p: XZ, o: Outline, d: number): boolean {
+  const m = d + BOX_SLACK;
+  if (p[0] < o.x0 - m || p[0] > o.x1 + m || p[1] < o.z0 - m || p[1] > o.z1 + m) return false;
+  // A segment within `d` has its closest point within `d` of p, in one of the cells it is filed under.
+  const { pts } = o;
+  const n = pts.length;
+  const [i0, i1] = [Math.floor((p[0] - m) / CELL), Math.floor((p[0] + m) / CELL)];
+  const [k0, k1] = [Math.floor((p[1] - m) / CELL), Math.floor((p[1] + m) / CELL)];
+  for (let k = k0; k <= k1; k++) {
+    for (let i = i0; i <= i1; i++) {
+      const segs = o.cells.get(cellKey(i, k));
+      if (segs) for (const s of segs) if (segDist(p, pts[s], pts[(s + 1) % n]) < d) return true;
+    }
+  }
+  return false;
+}
+
+/** Exactly `inside(p, pts)`: only edges spanning the point's z can cross the line through it. */
+function insideOutline(p: XZ, o: Outline): boolean {
+  if (p[0] < o.x0 - BOX_SLACK || p[0] > o.x1 + BOX_SLACK || p[1] < o.z0 - BOX_SLACK || p[1] > o.z1 + BOX_SLACK) return false;
+  const segs = o.rows.get(Math.floor(p[1] / CELL));
+  if (!segs) return false;
+  const ring = o.pts;
+  const n = ring.length;
+  let r = false;
+  for (const s of segs) {
+    // Edge s joins point s and the next (inside() pairs each point with the one before: the same edges).
+    const [xi, zi] = ring[(s + 1) % n];
+    const [xj, zj] = ring[s];
+    if (zi > p[1] !== zj > p[1] && p[0] < ((xj - xi) * (p[1] - zi)) / (zj - zi) + xi) r = !r;
+  }
+  return r;
+}
+
 /** The point at distance `s` along a polyline, with its unit direction. */
 export function pointAt(line: XZ[], s: number): { p: XZ; t: XZ } {
   let acc = 0;
@@ -310,13 +400,19 @@ export function plazaLayout(site: CrescentData, bridge: BridgeSample[], half: nu
   const crossPts = crossings.map((s) => pointAt(cycle, s).p);
 
   // Free ground for planters: on the paving, off the walking lines, the cycleway, the pool's promenade and the buildings.
+  const plazaO = outline(plaza, true);
+  const frontO = outline(front, false);
+  const pathsO = paths.map((l) => outline(l, false));
+  const cycleO = outline(cycle, false);
+  const poolO = outline(pool, true);
+  const solidsO = solids.map((s) => outline(s, true));
   const free = (p: XZ, margin: number): boolean => {
-    if (!inside(p, plaza) || ringDist(p, plaza) < 2.5 + margin) return false;
-    if (lineDist(p, front) < 7 + margin) return false;
-    if (paths.some((l) => lineDist(p, l) < 2.6 + margin)) return false;
-    if (lineDist(p, cycle) < CYCLE_WIDTH / 2 + 2 * ROUND_R + 1.6 + margin) return false;
-    if (inside(p, pool) || ringDist(p, pool) < PROMENADE + 2.5 + margin) return false;
-    if (solids.some((s) => inside(p, s) || ringDist(p, s) < 3 + margin)) return false;
+    if (!insideOutline(p, plazaO) || near(p, plazaO, 2.5 + margin)) return false;
+    if (near(p, frontO, 7 + margin)) return false;
+    if (pathsO.some((l) => near(p, l, 2.6 + margin))) return false;
+    if (near(p, cycleO, CYCLE_WIDTH / 2 + 2 * ROUND_R + 1.6 + margin)) return false;
+    if (insideOutline(p, poolO) || near(p, poolO, PROMENADE + 2.5 + margin)) return false;
+    if (solidsO.some((s) => insideOutline(p, s) || near(p, s, 3 + margin))) return false;
     if (crossPts.some((c) => Math.hypot(p[0] - c[0], p[1] - c[1]) < 7 + margin)) return false;
     return true;
   };
@@ -325,6 +421,7 @@ export function plazaLayout(site: CrescentData, bridge: BridgeSample[], half: nu
   // placed greedily from the biggest that fits.
   const planters: XZ[][] = [];
   const placed: XZ[][] = [];
+  const placedO: Outline[] = [];
   const shapeAt = (c: XZ, hl: number, hs: number): XZ[] => [
     [c[0] - along[0] * hl - stripe[0] * hs, c[1] - along[1] * hl - stripe[1] * hs],
     [c[0] + along[0] * hl - stripe[0] * hs, c[1] + along[1] * hl - stripe[1] * hs],
@@ -338,7 +435,7 @@ export function plazaLayout(site: CrescentData, bridge: BridgeSample[], half: nu
       for (let k = 0; k <= n; k++) {
         const p: XZ = [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n];
         if (!free(p, 0)) return false;
-        if (placed.some((o) => inside(p, o) || ringDist(p, o) < 3.2)) return false;
+        if (placedO.some((o) => insideOutline(p, o) || near(p, o, 3.2))) return false;
       }
     }
     return true;
@@ -356,6 +453,7 @@ export function plazaLayout(site: CrescentData, bridge: BridgeSample[], half: nu
           const q = shapeAt(c, hl * (0.9 + 0.2 * r()), hs * (0.9 + 0.2 * r()));
           if (!fits(q)) continue;
           placed.push(q);
+          placedO.push(outline(q, true));
         }
       }
     }

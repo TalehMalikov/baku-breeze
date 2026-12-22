@@ -216,8 +216,11 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 		float snowGrain = snowNoiseAA( snowP.xz * 9.0 + snowP.y * 5.0 + 3.7, snowPx * 9.0 );
 		#endif
 		float drift = snowBroad * 0.5 + snowFine * 0.33 + snowGrain * 0.17;
-		// It lies on what faces up, thins on slopes, and slides off steep ones and walls.
-		float cover = smoothstep( 0.45, 0.8, snowN.y + ( snowBroad - 0.5 ) * 0.3 );
+		// It lies on what faces up, thins on slopes, and slides off steep ones and walls; rough stone
+		// holds it on steeper slopes than smooth metal, glaze or paint (the Old City's domes stay white
+		// most of the way down, as in photos of the Shirvanshahs' Palace in snow).
+		float cling = smoothstep( 0.62, 0.9, roughnessFactor ) * 0.18;
+		float cover = smoothstep( 0.45 - cling, 0.8 - cling * 1.5, snowN.y + ( snowBroad - 0.5 ) * 0.3 );
 		// Water and polished glass (the smoothest surfaces) stay clear.
 		float clear = smoothstep( 0.07, 0.13, roughnessFactor );
 		#ifdef SNOW_VEHICLE
@@ -243,6 +246,10 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 			}
 			cover *= keep;
 		}
+		#endif
+		#ifdef SNOW_BARE
+		// A bare tree's twigs (world/treeMaterials.ts) hold little of it; its boughs do.
+		cover *= 1.0 - 0.75 * SNOW_BARE;
 		#endif
 		cover *= clear;
 		float wet = 0.0;

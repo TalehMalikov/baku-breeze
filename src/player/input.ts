@@ -10,6 +10,8 @@ export class Input {
   private wheelSteps = 0;
   private dragging = false;
   locked = false;
+  /** The touch screen's thumb stick (ui/thumbStick.ts): right and forward, -1 to 1. */
+  readonly stick = { x: 0, y: 0, run: false };
 
   constructor(private readonly element: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -57,6 +59,12 @@ export class Input {
   /** True once per key press. */
   wasPressed(code: string): boolean {
     return this.pressed.has(code);
+  }
+
+  /** Adds a finger's look-around to the mouse's, in the mouse's pixels. */
+  addLook(x: number, y: number): void {
+    this.lookX += x;
+    this.lookY += y;
   }
 
   /** Mouse movement in pixels since the last frame. */

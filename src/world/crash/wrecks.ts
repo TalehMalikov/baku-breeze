@@ -16,8 +16,8 @@ import { bakeWreck, WreckLayer } from './wreckModel';
 /** Wrecks kept before the oldest out of view is towed; a few more fit while they're all in view. */
 const KEEP = QUALITY.low ? 8 : 12;
 const MAX = Math.min(KEEP + 6, DAMAGE_ROWS - 1);
-/** Meters from the camera within which the player's wrecks show every detail (the two first of them). */
-const CLOSE = 14;
+/** Meters from the camera within which a wreck of the player's car shows every detail (one at a time). */
+const CLOSE = 11;
 /** Body ids from here on are wrecks (the traffic's cars count from 0). */
 export const WRECK_ID = 100000;
 /** m/s² a wreck slows by along its heading (a bent wheel, no driver) and across it; its spin, rad/s². */
@@ -133,7 +133,7 @@ export class Wrecks {
   private readonly rows = Array.from({ length: MAX }, (_, i) => new DamageRow(i + 1));
   private fleet: WreckLayer[] = [];
   private player: WreckLayer | null = null;
-  /** The player's wrecks with fewer triangles: all but the one or two right by the camera. */
+  /** The player's wrecks with fewer triangles: all but one right by the camera. */
   private light: WreckLayer | null = null;
   private readonly hit: Hit = { nx: 0, nz: 0, depth: 0, px: 0, pz: 0, body: -1 };
   private readonly matrix = new Matrix4();
@@ -486,7 +486,7 @@ export class Wrecks {
       }
       const d = Math.hypot(w.x - camera.position.x, w.z - camera.position.z);
       if (d > 900 || !this.seen(w)) continue;
-      if (w.style < 0) (this.light && (d > CLOSE || close++ > 1) ? this.light : this.player)?.add(this.matrix.compose(this.pos, this.quat, this.one), w.damage.row, null);
+      if (w.style < 0) (this.light && (d > CLOSE || close++ > 0) ? this.light : this.player)?.add(this.matrix.compose(this.pos, this.quat, this.one), w.damage.row, null);
       else this.fleet[w.style].add(this.matrix.compose(this.pos, this.quat, this.unit), w.damage.row, carSnowColor(w.color, SNOW_ID + w.slot, w.age < 1 || w.fire >= 0, this.time));
     }
     for (const l of this.fleet) l.finish();

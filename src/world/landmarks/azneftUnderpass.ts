@@ -38,7 +38,8 @@ import { stoneMaterial } from './stone';
  * with an escalator beside its stairs).
  *
  * The tunnels themselves aren't walkable (the stairwells keep walkers out);
- * phones get the pavilion's shell only.
+ * phones get the pavilion's shell only (its piers and stairwell still stop
+ * walkers and cars).
  */
 
 /** OSM buildings this replaces (the pavilion's roof, drawn as a floating ring before). */
@@ -279,7 +280,7 @@ export function createAzneftUnderpass(terrain: Terrain): { group: Group; footpri
   const footprints: Footprint[] = [];
   if (!ON) return { group, footprints };
   if (!FULL) {
-    for (const site of SITES) group.add(...pavilionShell(site, terrain));
+    for (const site of SITES) group.add(...pavilionShell(site, terrain, footprints));
     return { group, footprints };
   }
   const main = new MeshBuilder();
@@ -310,6 +311,18 @@ export function createAzneftUnderpass(terrain: Terrain): { group: Group; footpri
   group.add(nearOnly(ironMesh, 260, 0));
   for (const site of SITES) group.add(plaza(site, terrain));
   return { group, footprints };
+}
+
+/** A pier's footprint (walkers and cars stop at it). */
+function pierFootprint(pf: Frame): Footprint {
+  const pr: V2[] = [pf.at(R_IN - 0.05, -PIER - 0.05), pf.at(R_OUT + 0.05, -PIER - 0.05), pf.at(R_OUT + 0.05, PIER + 0.05), pf.at(R_IN - 0.05, PIER + 0.05)];
+  return footprintFromRing(ringArea(pr) < 0 ? pr.reverse() : pr);
+}
+
+/** The pavilion's stairwell, kept out of (nobody walks or drives down it). */
+function pitFootprint(f: Frame): Footprint {
+  const pit: V2[] = [f.at(-PIT_S - 0.3, -PIT_W - 0.3), f.at(PIT_S, -PIT_W - 0.3), f.at(PIT_S, PIT_W + 0.3), f.at(-PIT_S - 0.3, PIT_W + 0.3)];
+  return footprintFromRing(ringArea(pit) < 0 ? pit.reverse() : pit);
 }
 
 /** Builds a pavilion; returns its floor's height. */
@@ -476,9 +489,7 @@ function pavilion(
     fbox(main, pf, R_IN - 0.05, R_OUT + 0.05, -PIER - 0.05, PIER + 0.05, F, F + BASE, PLAIN);
     fbox(main, pf, R_IN - 0.07, R_OUT + 0.07, -PIER - 0.07, PIER + 0.07, F + IMPOST, F + SPRING, PLAIN, true);
     fbox(main, pf, R_IN - 0.03, R_OUT + 0.03, -PIER - 0.03, PIER + 0.03, F + IMPOST - 0.06, F + IMPOST, PLAIN);
-    // Footprints: the piers.
-    const pr: V2[] = [pf.at(R_IN - 0.05, -PIER - 0.05), pf.at(R_OUT + 0.05, -PIER - 0.05), pf.at(R_OUT + 0.05, PIER + 0.05), pf.at(R_IN - 0.05, PIER + 0.05)];
-    footprints.push(footprintFromRing(ringArea(pr) < 0 ? pr.reverse() : pr));
+    footprints.push(pierFootprint(pf));
   }
 
   // The drum over the arcade, the cornice, the roof's ring up to the dome.
@@ -548,9 +559,7 @@ function pavilion(
   stairwellInside(main, iron, f, F);
   chandelier(main, f, F, yOn(0));
 
-  // Walkers keep out of the stairwell.
-  const pit: V2[] = [f.at(-PIT_S - 0.3, -PIT_W - 0.3), f.at(PIT_S, -PIT_W - 0.3), f.at(PIT_S, PIT_W + 0.3), f.at(-PIT_S - 0.3, PIT_W + 0.3)];
-  footprints.push(footprintFromRing(ringArea(pit) < 0 ? pit.reverse() : pit));
+  footprints.push(pitFootprint(f));
   lamps.push({ x: site.c[0], z: site.c[1], kind: 0, heading: 0 });
   main.floodlit = true;
   main.sunk = null;
@@ -1183,7 +1192,7 @@ function plaza(site: Site, terrain: Terrain): Mesh {
  * Phones: the pavilion's shell in the city's limestone (piers, arches, drum,
  * cornice) and its dome in a gray of the same material, two draw calls.
  */
-function pavilionShell(site: Site, terrain: Terrain): Mesh[] {
+function pavilionShell(site: Site, terrain: Terrain, footprints: Footprint[]): Mesh[] {
   const f = new Frame(site.c, site.axis);
   let gHi = -Infinity;
   let gLo = Infinity;
@@ -1224,7 +1233,9 @@ function pavilionShell(site: Site, terrain: Terrain): Mesh[] {
   for (let k = 0; k < BAYS; k++) {
     const pf = turned(f, (k + 0.5) * step);
     fbox(mb, pf, R_IN, R_OUT, -PIER, PIER, F, F + TOP, [0, 0, 0, 0]);
+    footprints.push(pierFootprint(pf));
   }
+  footprints.push(pitFootprint(f));
   revolve(mb, f, [[R_OUT, F + TOP], [R_OUT, F + DRUM], [R_OUT + 0.3, F + DRUM + 0.22], [R_OUT + 0.3, F + DRUM + 0.38], [DOME_R, F + DOME_Y]], 32, rel);
   revolve(mb, f, [[R_IN, F + DRUM], [R_IN, F + TOP]], 32, rel);
   const shell = new Mesh(mb.build(), stoneMaterial('limestone', { tint: 0xf0dcae }));

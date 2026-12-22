@@ -73,11 +73,12 @@ const tint = new Color();
 export function carSnowColor(color: Color, id: number, moving: boolean, time: number): Color {
   if (!carLamps.active) return color;
   if (id >= movedAt.length) {
-    const grown = new Float32Array(Math.max(id + 1, movedAt.length * 2, 64));
+    const grown = new Float32Array(Math.max(id + 1, movedAt.length * 2, 64)).fill(-1); // -1: not seen yet
     grown.set(movedAt);
     movedAt = grown;
   }
-  if (moving || movedAt[id] > time) movedAt[id] = time;
+  // A car seen for the first time (one just come into the city, maybe queuing) counts as just driven.
+  if (moving || movedAt[id] < 0 || movedAt[id] > time) movedAt[id] = time;
   const t = Math.min(1, Math.max(0, (time - movedAt[id] - SNOW_OVER[0]) / (SNOW_OVER[1] - SNOW_OVER[0])));
   const clean = Math.round((1 - t * t * (3 - 2 * t)) * 7);
   const load = (Math.imul(id + 1, 2654435761) >>> 29) & 3;

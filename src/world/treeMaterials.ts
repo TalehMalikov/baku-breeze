@@ -1,6 +1,7 @@
 import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector4, type Material, type WebGLProgramParametersWithUniforms } from 'three';
 import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
+import { seasonUniforms } from '../render/season';
 import { WOOD_UV, leafAtlas, patchLeafCards } from './treeCrowns';
 import { THINNING } from './treeModels';
 
@@ -26,7 +27,12 @@ export const treeUniforms = {
   treeShadowLod: { value: new Vector4(0, 0, 0, 0) },
   /** Meters per level-of-detail cell. */
   treeCell: { value: 40 },
+  /** Winter's blend (render/season.ts): the deciduous trees drop their leaves. */
+  treeBare: seasonUniforms.winter,
 };
+
+/** Share of a bare tree's leaf cards kept in winter, drawn as the fine tracery of its twigs. */
+const TWIGS = 0.42;
 
 const NOISE = /* glsl */ `
 float treeHash( vec3 p ) {
@@ -42,7 +48,7 @@ float treeNoise( vec3 x ) {
 	            mix( mix( treeHash( i + vec3( 0, 0, 1 ) ), treeHash( i + vec3( 1, 0, 1 ) ), f.x ), mix( treeHash( i + vec3( 0, 1, 1 ) ), treeHash( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
 }`;
 
-/** GLSL after begin_vertex: thins and warps each instance. */
+/** GLSL after begin_vertex: thins and warps each instance (and bares the deciduous ones in winter). */
 const WARP = /* glsl */ `
 #ifdef USE_INSTANCING
 {
@@ -51,6 +57,17 @@ const WARP = /* glsl */ `
 	float s2 = fract( s1 * 7.31 + 0.17 );
 	float s3 = fract( s1 * 13.7 + 0.43 );
 	if ( aCard >= 0.0 && fract( aCard + s2 * 5.17 ) < treeThin ) transformed = vec3( 0.0 );
+	// Winter: the deciduous trees (their cards marked 2 up, their crown's dark core -2) drop
+	// their leaves and core, a card at a time as the season turns; the cards they keep are drawn
+	// as twigs.
+	vTreeTwig = 0.0;
+	if ( treeBare > 0.0 ) {
+		if ( aCard < -1.5 && treeBare > 0.5 ) transformed = vec3( 0.0 );
+		else if ( aCard >= 2.0 ) {
+			if ( fract( aCard * 7.13 + s3 * 3.1 ) > 1.0 - treeBare * ${(1 - TWIGS).toFixed(2)} ) transformed = vec3( 0.0 );
+			else vTreeTwig = treeBare;
+		}
+	}
 	vec3 q = transformed * 0.33 + vec3( s1, s2, s3 ) * 40.0;
 	float treeUp = smoothstep( 0.5, 6.0, transformed.y );
 	transformed += vec3( sin( q.y + q.z * 0.7 ), 0.5 * sin( q.x * 0.8 + q.z ), sin( q.x + q.y * 0.9 ) ) * ( treeWarp * treeUp );
@@ -61,8 +78,9 @@ function addWarp(material: Material): void {
   patchMaterial(material, 'tree-warp', (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.treeWarp = treeUniforms.treeWarp;
     shader.uniforms.treeThin = treeUniforms.treeThin;
+    shader.uniforms.treeBare = treeUniforms.treeBare;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float treeWarp;\nuniform float treeThin;\nattribute float aCard;')
+      .replace('#include <common>', '#include <common>\nuniform float treeWarp;\nuniform float treeThin;\nuniform float treeBare;\nattribute float aCard;\nvarying float vTreeTwig;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${WARP}`);
   });
 }
@@ -117,6 +135,7 @@ export function treeMaterials(): NonNullable<typeof kit> {
   // Crowns over a lit street glow from below.
   addLampLight(trees, { perVertex: true, strength: 0.55 });
   addWarp(trees);
+  addTwigs(trees);
   const far = farCrownMaterial();
   const treesDepth = new MeshDepthMaterial();
   addWarp(treesDepth);
@@ -205,6 +224,28 @@ if ( treeWood > 0.5 ) {
 }
 
 /**
+ * A bare tree's kept cards in winter: their leaf shapes broken by fine noise into a dark,
+ * see-through tracery of gray-brown twigs (fading to its average far off, so it doesn't shimmer).
+ */
+function addTwigs(material: MeshStandardMaterial): void {
+  patchMaterial(material, 'twigs', (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vTreeTwig;')
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+float twigW = max( fwidth( vMapUv.x ), fwidth( vMapUv.y ) ) * 170.0; // outside the branch: twig cells per pixel
+if ( vTreeTwig > 0.0 ) {
+	float twig = treeNoise( vec3( vMapUv * 170.0, 1.7 ) ) * 0.6 + treeNoise( vec3( vMapUv * 430.0, 5.3 ) ) * 0.4;
+	twig = mix( twig, 0.5, clamp( twigW * 1.2 - 0.3, 0.0, 1.0 ) );
+	diffuseColor.a *= mix( 1.0, smoothstep( 0.4, 0.6, twig ) * 1.25, vTreeTwig );
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1, 0.088, 0.077 ) * ( 0.75 + 0.5 * twig ), vTreeTwig );
+}`,
+      );
+  });
+}
+
+/**
  * The far crowns: leaf clumps from world-space noise (as bump and color
  * variation), and ragged crown edges cut where the surface turns away from
  * the eye, so crowns read as leaves rather than smooth blobs. Hidden where the
@@ -213,11 +254,20 @@ if ( treeWood > 0.5 ) {
 function farCrownMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   patchMaterial(material, 'foliage', (shader) => {
+    shader.uniforms.treeBare = treeUniforms.treeBare;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;\nuniform float treeBare;\nvarying float vFarBare;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+// A deciduous tree's crown carries 2 on its blue (trees.ts): bare in winter.
+vFarBare = 0.0;
+#ifdef USE_INSTANCING_COLOR
+if ( instanceColor.b > 1.5 ) {
+	vColor.b = color.b * ( instanceColor.b - 2.0 );
+	vFarBare = treeBare;
+}
+#endif
 vec4 leafWorld = modelMatrix * vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
 leafWorld = modelMatrix * instanceMatrix * vec4( transformed, 1.0 );
@@ -226,7 +276,7 @@ vLeafPos = leafWorld.xyz;
 vLeafy = color.g > color.r * 1.05 ? 1.0 : 0.0;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;\nvarying float vFarBare;\n${NOISE}`)
       .replace(
         '#include <clipping_planes_fragment>',
         /* glsl */ `#include <clipping_planes_fragment>
@@ -234,9 +284,16 @@ float leafClump = treeNoise( vLeafPos * 2.0 ) * 0.45 + treeNoise( vLeafPos * 5.0
 if ( vLeafy > 0.5 ) {
 	float facing = abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
 	if ( leafClump < ( 1.0 - facing ) * 0.85 - 0.1 ) discard;
+	// Bare in winter: the crown thins to a see-through haze of twigs.
+	if ( vFarBare > 0.0 && leafClump < 0.52 * vFarBare ) discard;
 }`,
       )
-      .replace('#include <color_fragment>', '#include <color_fragment>\nif ( vLeafy > 0.5 ) diffuseColor.rgb *= mix( vec3( 0.72, 0.74, 0.8 ), vec3( 1.22, 1.2, 1.02 ), leafClump );')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+if ( vLeafy > 0.5 ) diffuseColor.rgb *= mix( vec3( 0.72, 0.74, 0.8 ), vec3( 1.22, 1.2, 1.02 ), leafClump );
+if ( vLeafy > 0.5 && vFarBare > 0.0 ) diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1, 0.088, 0.077 ) * ( 0.7 + 0.6 * leafClump ), vFarBare );`,
+      )
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>

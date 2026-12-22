@@ -21,7 +21,7 @@ import { propCleared } from './propClearings';
 import type { Terrain } from './terrain';
 import { bedGeometry, bedMaterial } from './treeBeds';
 import { treeMaterials, treeUniforms } from './treeMaterials';
-import { FORMS, formWeights, treeModels, type TreeModel } from './treeModels';
+import { DECIDUOUS, FORMS, formWeights, treeModels, type TreeModel } from './treeModels';
 
 /*
  * The city's 43,000 trees and bushes in three levels of detail:
@@ -457,6 +457,8 @@ function build(all: readonly TreeSpot[], group: Group, terrain: Terrain): void {
         }
         mesh.setMatrixAt(j, m);
         color.setRGB(...t.c).multiply(farTint[t.form]);
+        // A deciduous tree's far crown is marked 2 up on its blue, to stand bare in winter (treeMaterials.ts).
+        if (DECIDUOUS.has(formList[t.form].species)) color.b += 2;
         mesh.setColorAt(j, color);
       });
       // The shader finds each crown's cell from where it stands.

@@ -50,12 +50,12 @@ const TWILIGHT_SKYLIGHT = 0.6;
 // Winter (season.ts), after photos of Baku's snowy days: a low overcast hides the sun, so the light
 // is soft and shadowless, mostly the gray-white sky's; falling snow thickens the haze so the far
 // city fades into it; after dark the cloud base glows with the city's sodium light.
-const WINTER = {
+export const WINTER = {
   /** Share of direct sunlight left through the overcast. */
-  sun: 0.1,
+  sun: 0.06,
   /** The overcast's brightness overhead at full daylight (linear, before exposure), and its tint. */
   day: 0.42,
-  dayTint: new Color(0.95, 0.975, 1.0),
+  dayTint: new Color(0.92, 0.96, 1.0),
   /** Lit from below by the city at night. */
   night: new Color(0.0105, 0.0078, 0.0062),
   /** Ambient light from it, relative to summer's skylight. */
@@ -63,9 +63,9 @@ const WINTER = {
   /** Haze density, relative to summer's clear air. */
   haze: 5.5,
   /** Exposure, in stops, by day and at night. */
-  exposureDay: 0.35,
+  exposureDay: 0.95,
   exposureNight: 0.0,
-} as const;
+};
 
 /** Smooth 0..1 ramp as x goes from a to b (either direction). */
 function ramp(x: number, a: number, b: number): number {

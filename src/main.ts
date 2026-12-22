@@ -315,6 +315,7 @@ onSeason((on) => {
   soundButton.setSeason(on);
   impacts.setSeason(on);
 });
+impacts.setSounds(player, () => music.on);
 impacts.start(scene, districtLoading ?? null);
 // The city is built: the intro reveals it, and hands over to the player when it lands.
 intro?.ready({ player, music, terrain, district: districtLoading ?? null });

@@ -29,6 +29,7 @@ const FLY_MAX = 8; // seconds before a body still moving gets up anyway
 /** Meters within which people see it happen. */
 export const NOTICE = 15;
 const UP = new Vector3(0, 1, 0);
+const LIFT = 2.5; // m/s: the most a body is lifted by the car's hood and windscreen moving under it
 
 /** A key pose of a scripted motion, reached this many seconds after the one before. */
 interface Key {
@@ -105,6 +106,13 @@ export class Knockdowns {
   private reach = 0;
   private hood = 0.95;
   private roof = 1.45;
+  /** The body as a box: its middle, forward, half length and half width. */
+  private cx = 0;
+  private cz = 0;
+  private fx = 0;
+  private fz = 0;
+  private len = 0;
+  private wide = 0;
   private svx = 0;
   private svz = 0;
   active = 0;
@@ -158,8 +166,14 @@ export class Knockdowns {
     this.bz = v.position.z - v.forwardZ * half;
     this.reach = r;
     const bike = v.spec.mass < 400;
-    this.hood = bike ? 1.0 : 0.95;
-    this.roof = bike ? 1.25 : 1.45;
+    this.hood = bike ? 0.9 : 0.95;
+    this.roof = bike ? 1.3 : 1.45;
+    this.cx = v.position.x;
+    this.cz = v.position.z;
+    this.fx = v.forwardX;
+    this.fz = v.forwardZ;
+    this.len = half + r * (bike ? 0.6 : 0.95);
+    this.wide = bike ? 0.35 : r;
     this.svx = v.vx;
     this.svz = v.vz;
   }
@@ -270,7 +284,7 @@ export class Knockdowns {
     const lift = 0.9 + 0.13 * speed;
     slot.rag.init(slot.matrix, s, J.shoulderX * s, (i, h, out) => {
       const k = h / 1.7;
-      const along = speed * (1.12 - 0.34 * k);
+      const along = speed * (1.1 - 0.24 * k);
       const across = Math.abs(side) * speed * 0.35 + (i === 3 || i === 10 || i === 11 ? spin : i === 4 || i === 12 || i === 13 ? -spin : 0);
       out.set(dx * along + lx * across, lift * (0.45 + 0.55 * k), dz * along + lz * across);
     });
@@ -531,47 +545,64 @@ export class Knockdowns {
     to.scale[s] = looks.scale[i];
   }
 
-  /** The car pushes a body's particle out of itself (onto its hood or roof if it came from above), carrying it along. */
+  /** How high the body's top is this far along it from the middle (m): the hood at the front, the windscreen rising to the roof. */
+  private top(along: number): number {
+    const front = this.len - along;
+    if (front < 1.15) return this.hood;
+    if (front < 1.95) return this.hood + ((front - 1.15) / 0.8) * (this.roof - this.hood);
+    return front > this.len * 2 - 0.9 ? this.hood + 0.05 : this.roof;
+  }
+
+  /**
+   * The car or bike pushes a body's particle out of itself, a box with a hood and a roof: out of its front
+   * or sides with at least its speed that way, or up onto it (whatever's least deep, and always up if the
+   * particle came down on it), where it rides along, slipping.
+   */
   private push(p: Float32Array, q: Float32Array, i: number, r: number, ground: number, h: number): void {
     const o = i * 3;
     const y = p[o + 1] - ground;
     if (y > this.roof + r) return;
-    const ex = this.bx - this.ax;
-    const ez = this.bz - this.az;
-    let t = ((p[o] - this.ax) * ex + (p[o + 2] - this.az) * ez) / (ex * ex + ez * ez);
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const cx = this.ax + ex * t;
-    const cz = this.az + ez * t;
-    let nx = p[o] - cx;
-    let nz = p[o + 2] - cz;
-    const d = Math.hypot(nx, nz);
-    const R = this.reach + r;
-    if (d >= R) return;
-    // The hood over the front third (to the axis's front end), the roof behind.
-    const top = t < 0.2 ? this.hood : this.roof;
-    if (y > top + r) return;
+    const dx = p[o] - this.cx;
+    const dz = p[o + 2] - this.cz;
+    const along = dx * this.fx + dz * this.fz;
+    const across = dx * -this.fz + dz * this.fx; // to the right
+    const inFront = this.len + r - along;
+    const inBack = this.len + r + along;
+    const inSide = this.wide + r - Math.abs(across);
+    if (inFront <= 0 || inBack <= 0 || inSide <= 0) return;
+    const top = this.top(along);
+    const inTop = top + r - y;
+    if (inTop <= 0) return;
     const vcx = this.svx * h;
     const vcz = this.svz * h;
-    if (q[o + 1] - ground >= top - 0.05) {
-      // Came down on it: on top, riding along.
+    if (q[o + 1] - ground >= top + r - 0.03 || inTop < Math.min(inFront, inSide, inBack)) {
+      // On top: up out of it (the windscreen lifting it, but not flinging it), riding along with some slip.
+      const vy = p[o + 1] - q[o + 1];
       p[o + 1] = ground + top + r;
-      if (q[o + 1] > p[o + 1]) q[o + 1] = p[o + 1];
-      q[o] += ((p[o] - q[o]) - vcx) * 0.2;
-      q[o + 2] += ((p[o + 2] - q[o + 2]) - vcz) * 0.2;
+      q[o + 1] = p[o + 1] - Math.min(Math.max(vy, 0) + inTop * 0.25, LIFT * h);
+      q[o] += (p[o] - q[o] - vcx) * 0.08;
+      q[o + 2] += (p[o + 2] - q[o + 2] - vcz) * 0.08;
       return;
     }
-    if (d > 1e-5) {
-      nx /= d;
-      nz /= d;
+    let nx: number;
+    let nz: number;
+    let depth: number;
+    if (inFront <= inSide && inFront <= inBack) {
+      nx = this.fx;
+      nz = this.fz;
+      depth = inFront;
+    } else if (inBack <= inSide) {
+      nx = -this.fx;
+      nz = -this.fz;
+      depth = inBack;
     } else {
-      nx = -ez;
-      nz = ex;
-      const l = Math.hypot(nx, nz) || 1;
-      nx /= l;
-      nz /= l;
+      const sg = across >= 0 ? 1 : -1;
+      nx = -this.fz * sg;
+      nz = this.fx * sg;
+      depth = inSide;
     }
-    p[o] = cx + nx * R;
-    p[o + 2] = cz + nz * R;
+    p[o] += nx * depth;
+    p[o + 2] += nz * depth;
     const vn = (p[o] - q[o]) * nx + (p[o + 2] - q[o + 2]) * nz;
     const cn = vcx * nx + vcz * nz;
     if (vn < cn) {

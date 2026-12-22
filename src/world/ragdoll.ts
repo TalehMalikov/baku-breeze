@@ -5,7 +5,8 @@ import { HEAD, J } from './peopleBody';
  * A person knocked down by a car: a skeleton of 14 particles (verlet) held
  * together by distance constraints, with the hips and shoulders as rigid
  * triangles round a spine point, limits on how far the spine, hips, knees and
- * elbows fold, ground contact with friction, and walls. Each frame its joint
+ * elbows fold, ground contact with friction, and walls; pushes from the ground
+ * and walls add no speed, so the body comes to rest. Each frame its joint
  * angles are read off the particles in the form the people's vertex shader
  * poses a body with (peopleShading.ts, the ragdoll pose): the pelvis as the
  * instance's transform, the chest's lean, twist and side bend over it, each
@@ -30,7 +31,9 @@ const ER = 10;
 const WR = 11; // wrist
 const EL = 12;
 const WL = 13;
-const N = 14;
+const FP = 14; // a point in front of the pelvis, low, holding the thighs to how far a hip turns
+const CP = 15; // and one in front of the chest, holding the chest to how far the spine twists and bends back
+const N = 16;
 
 /** Floats per pose in the shader's array (six vec4s). */
 export const RAG_FLOATS = 24;
@@ -42,13 +45,14 @@ export const V = {
 export type ValueName = keyof typeof V;
 
 /** Inverse masses: the trunk heavy, hands and feet light. */
-const W = Float32Array.from([4, 4, 5, 5, 5, 9, 12, 18, 12, 18, 22, 30, 22, 30]);
+const W = Float32Array.from([4, 4, 5, 5, 5, 9, 12, 18, 12, 18, 22, 30, 22, 30, 6, 7]);
 /** Contact radii (m at scale 1). */
-const RADIUS = Float32Array.from([0.1, 0.1, 0.11, 0.09, 0.09, 0.1, 0.06, 0.06, 0.06, 0.06, 0.05, 0.04, 0.05, 0.04]);
+const RADIUS = Float32Array.from([0.1, 0.1, 0.11, 0.09, 0.09, 0.1, 0.06, 0.06, 0.06, 0.06, 0.05, 0.04, 0.05, 0.04, 0.05, 0.08]);
 const GRAVITY = 11;
-const FRICTION = 9.5; // m/s² of sliding on the ground
+const FRICTION = 11; // m/s² of sliding on the ground
 const SUBSTEP = 1 / 120;
 const ITERATIONS = 6;
+const MAX_STEP = 45 * SUBSTEP; // m per substep
 
 /** A pose: where the pelvis is and how it's turned, and the joint angles. */
 export interface Pose {
@@ -162,6 +166,8 @@ export class Ragdoll {
     set(WR, shoulderX, J.wrist, 0);
     set(EL, -shoulderX, J.elbow, 0.02);
     set(WL, -shoulderX, J.wrist, 0);
+    set(FP, 0, 0.7, -0.35);
+    set(CP, 0, 1.25, -0.35);
     for (let i = 0; i < N; i++) {
       tmpA.fromArray(r, i * 3).applyMatrix4(m);
       tmpA.toArray(this.p, i * 3);
@@ -177,7 +183,14 @@ export class Ragdoll {
     const rigid = (i: number, j: number) => c.push(i, j, d(i, j), d(i, j));
     const range = (i: number, j: number, lo: number, hi: number) => c.push(i, j, d(i, j) * lo, d(i, j) * hi);
     const atLeast = (i: number, j: number, lo: number) => c.push(i, j, lo * s, Infinity);
+    const atMost = (i: number, j: number, hi: number) => c.push(i, j, 0, hi * s);
     rigid(HR, HL); rigid(HR, SP); rigid(HL, SP);
+    rigid(FP, HR); rigid(FP, HL); rigid(FP, SP);
+    rigid(CP, SR); rigid(CP, SL); rigid(CP, SP);
+    // The chest bends forward a long way, back and round only a little.
+    range(CP, FP, 0.4, 1.12);
+    // A thigh swings forward freely, but back only some 20 degrees and out to the side some 65.
+    atMost(KR, FP, 0.55); atMost(KL, FP, 0.55);
     rigid(SR, SL); rigid(SR, SP); rigid(SL, SP);
     // The spine bends, but only so far.
     range(HR, SR, 0.78, 1.04); range(HL, SL, 0.78, 1.04); range(HR, SL, 0.84, 1.04); range(HL, SR, 0.84, 1.04);
@@ -185,7 +198,7 @@ export class Ragdoll {
     rigid(HR, KR); rigid(KR, AR); rigid(HL, KL); rigid(KL, AL);
     rigid(SR, ER); rigid(ER, WR); rigid(SL, EL); rigid(EL, WL);
     // Thighs fold only so far toward the belly, knees and elbows fold only so far, limbs don't pass through each other.
-    atLeast(SP, KR, 0.32); atLeast(SP, KL, 0.32);
+    atLeast(SP, KR, 0.4); atLeast(SP, KL, 0.4);
     atLeast(HR, AR, 0.2); atLeast(HL, AL, 0.2);
     atLeast(SR, WR, 0.12); atLeast(SL, WL, 0.12);
     atLeast(KR, KL, 0.13); atLeast(AR, AL, 0.12);
@@ -207,9 +220,17 @@ export class Ragdoll {
       let moving = 0;
       for (let i = 0; i < N; i++) {
         const o = i * 3;
-        const vx = (p[o] - q[o]) * 0.9995;
-        const vy = (p[o + 1] - q[o + 1]) * 0.9995;
-        const vz = (p[o + 2] - q[o + 2]) * 0.9995;
+        let vx = (p[o] - q[o]) * 0.9995;
+        let vy = (p[o + 1] - q[o + 1]) * 0.9995;
+        let vz = (p[o + 2] - q[o + 2]) * 0.9995;
+        // Never faster than anything a car throws (a guard against the solver ever running away).
+        const v2 = vx * vx + vy * vy + vz * vz;
+        if (v2 > MAX_STEP * MAX_STEP) {
+          const k = MAX_STEP / Math.sqrt(v2);
+          vx *= k;
+          vy *= k;
+          vz *= k;
+        }
         q[o] = p[o];
         q[o + 1] = p[o + 1];
         q[o + 2] = p[o + 2];
@@ -218,10 +239,9 @@ export class Ragdoll {
         p[o + 2] += vz;
         moving = Math.max(moving, Math.abs(vx) + Math.abs(vy) + Math.abs(vz));
       }
-      for (let it = 0; it < ITERATIONS; it++) {
-        this.solve();
-        this.hinges();
-      }
+      // (Knees and elbows aren't held to bending one way here: corrections for that pumped energy into
+      // the body, which then never came to rest. Read back as a pose, a limb bent the wrong way shows bent the right way.)
+      for (let it = 0; it < ITERATIONS; it++) this.solve();
       for (let i = 0; i < N; i++) this.collide(i, world, pusher, h);
       this.still = moving / h < 0.25 ? this.still + h : 0;
     }
@@ -251,41 +271,6 @@ export class Ragdoll {
     }
   }
 
-  /** Knees bend only backward and elbows only forward: a limb bent the wrong way is straightened. */
-  private hinges(): void {
-    this.frame(HR, HL, SP, X, Y, Z);
-    this.frame(SR, SL, SP, Xc, Yc, Zc);
-    // A knee's "forward" is the body's: the shin mustn't swing in front of the thigh's line.
-    this.straighten(HR, KR, AR, Z, -1);
-    this.straighten(HL, KL, AL, Z, -1);
-    // An elbow's is the body's back for the forearm (it folds toward the front of the arm).
-    this.straighten(SR, ER, WR, Zc, 1);
-    this.straighten(SL, EL, WL, Zc, 1);
-  }
-
-  /** If the outer bone of a-b-c bends toward `dir * sign` relative to the inner one's line, moves c back onto that line (part way). */
-  private straighten(a: number, b: number, c: number, dir: Vector3, sign: number): void {
-    const p = this.p;
-    tmpA.set(p[b * 3] - p[a * 3], p[b * 3 + 1] - p[a * 3 + 1], p[b * 3 + 2] - p[a * 3 + 2]);
-    tmpB.set(p[c * 3] - p[b * 3], p[c * 3 + 1] - p[b * 3 + 1], p[c * 3 + 2] - p[b * 3 + 2]);
-    const la = tmpA.length() || 1e-6;
-    const lb = tmpB.length();
-    tmpA.divideScalar(la);
-    // The part of the outer bone across the inner one's line, toward dir (made perpendicular to the inner bone).
-    tmpC.copy(dir).addScaledVector(tmpA, -dir.dot(tmpA));
-    const lc = tmpC.length();
-    if (lc < 1e-4) return;
-    tmpC.divideScalar(lc);
-    const across = tmpB.dot(tmpC) * sign;
-    if (across >= 0) return;
-    // Bent the wrong way: take that part out (half of it, each iteration).
-    const fix = -across * sign * 0.5;
-    p[c * 3] -= tmpC.x * fix;
-    p[c * 3 + 1] -= tmpC.y * fix;
-    p[c * 3 + 2] -= tmpC.z * fix;
-    void lb;
-  }
-
   private collide(i: number, world: RagWorld, pusher: Pusher | null, h: number): void {
     const p = this.p;
     const q = this.prev;
@@ -293,11 +278,13 @@ export class Ragdoll {
     const r = RADIUS[i] * this.scale;
     const ground = world.heightAt(p[o], p[o + 2]);
     if (pusher) pusher.push(p, q, i, r, ground, h);
-    // Walls.
+    // Walls: pushed out, without gaining speed from it (verlet would turn the push into a velocity).
     circle.x = p[o];
     circle.z = p[o + 2];
     world.resolveCircle(circle, r);
     if (circle.x !== p[o] || circle.z !== p[o + 2]) {
+      q[o] += circle.x - p[o];
+      q[o + 2] += circle.z - p[o + 2];
       p[o] = circle.x;
       p[o + 2] = circle.z;
     }
@@ -308,9 +295,10 @@ export class Ragdoll {
     }
     // The ground: it lands, bounces a little and slides to a stop.
     if (p[o + 1] < ground + r) {
-      p[o + 1] = ground + r;
+      // Its speed before the ground stopped it: falling, it bounces a little; a kerb it slid onto doesn't launch it.
       const vy = p[o + 1] - q[o + 1];
-      if (vy < 0) q[o + 1] = p[o + 1] + vy * 0.25;
+      p[o + 1] = ground + r;
+      q[o + 1] = p[o + 1] - (vy < 0 ? -vy * 0.2 : vy);
       const vx = p[o] - q[o];
       const vz = p[o + 2] - q[o + 2];
       const v = Math.hypot(vx, vz);
@@ -348,8 +336,9 @@ export class Ragdoll {
     // The chest over the pelvis: Ry(twist) Rz(roll) Rx(-lean).
     m4.copy(rp).transpose().multiply(rc);
     euler.setFromRotationMatrix(m4, 'YZX');
-    v[V.twist] = euler.y;
-    v[V.roll] = euler.z;
+    // (Shown within what a spine does; the skeleton's limits are looser.)
+    v[V.twist] = Math.min(Math.max(euler.y, -1), 1);
+    v[V.roll] = Math.min(Math.max(euler.z, -0.8), 0.8);
     v[V.lean] = -euler.x;
     rp.transpose(); // world to pelvis
     rc.transpose(); // world to chest

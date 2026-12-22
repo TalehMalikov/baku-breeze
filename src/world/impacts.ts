@@ -1,4 +1,5 @@
 import { BufferGeometry, Float32BufferAttribute, Points, PointsMaterial, type Object3D, type Scene } from 'three';
+import { ImpactSounds } from '../audio/impactSounds';
 import { QUALITY } from '../render/quality';
 import type { Player } from '../player/player';
 import type { CollisionWorld } from './collision';
@@ -54,6 +55,18 @@ export class Impacts {
   setPeople(people: Pedestrians): void {
     this.people = people;
     people.knock.obstacles = this.obstacles;
+  }
+
+  /** The crash sounds (only while `allowed`, the sound button's choice): thumps for the player's knocks, a thud for a person, a hit car's horn. */
+  setSounds(player: Player, allowed: () => boolean): void {
+    const sounds = new ImpactSounds(allowed);
+    const near = (x: number, z: number) => {
+      const v = player.vehicle;
+      return v ? Math.hypot(x - v.position.x, z - v.position.z) : Math.hypot(x - player.position.x, z - player.position.z);
+    };
+    player.car.onKnock = player.bike.onKnock = (k) => sounds.thump(k.dv, 3);
+    if (this.traffic) this.traffic.crashes.onHorn = (x, z) => sounds.horn(near(x, z));
+    if (this.people) this.people.knock.onHit = (v, x, z) => sounds.thump(v * 0.6, near(x, z), true);
   }
 
   /** Something to scan for solid things (layer 'season': only while the New Year decorations are up). */

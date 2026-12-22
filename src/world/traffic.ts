@@ -102,6 +102,13 @@ const BLOCKERS = 64; // how many standing things are minded at most
 /** The player's own car among the boxes in the carriageway. */
 const PLAYER = COUNT + BLOCKERS;
 
+/** The car or bike the player drives (vehicle.ts): where it is and how big (half its straight part, and its radius). */
+interface PlayerVehicle {
+  readonly position: { x: number; z: number };
+  readonly heading: number;
+  readonly spec: { readonly capsule: readonly [number, number] };
+}
+
 /** A stop line at traffic lights: meters along the lane, and which light (crossroads.ts) it obeys. */
 export interface SignalStop {
   at: number;
@@ -413,7 +420,7 @@ export class Traffic implements BodyOwner {
   private readonly space = new TrafficSpace(COUNT + BLOCKERS + 1);
   private blockerCount = 0;
   /** The player's car, and seconds it has stood still. */
-  private playerCar: { x: number; z: number; heading: number; halfLength: number; halfWidth: number } | null = null;
+  private playerCar: PlayerVehicle | null = null;
   private playerStill = 0;
   private frame = 0;
   private readonly seenNow = new Int32Array(COUNT + BLOCKERS + 1);
@@ -980,14 +987,21 @@ export class Traffic implements BodyOwner {
     const total = S.gather(i, car.x + fx * reach * 0.5, car.z + fz * reach * 0.5, reach * 0.5 + 5);
     const near = this.seenNow;
     let n = 0;
+    const settled = car.lat === 0 && car.round === 0 && car.pull === 0 && car.unstick <= 0;
+    const L = this.lanes[car.lane].length;
+    const reverse = this.lanes[car.lane].reverse;
     for (let k = 0; k < total; k++) {
       const o = S.near[k];
       if (o === car.past) continue;
       const dx = S.x[o] - car.x;
       const dz = S.z[o] - car.z;
       const ahead = dx * fx + dz * fz;
-      if (ahead < -S.hl[o] && car.next < 0) continue;
       if (ahead < -S.hl[o] - 2) continue;
+      // Keeping to a lane of the same stretch: beside this car's line, or in it and already followed (leader()).
+      if (settled && o < COUNT) {
+        const c = this.cars[o];
+        if ((c.lane === car.lane || c.lane === reverse) && c.lat === 0 && c.round === 0 && c.pull === 0 && c.s > c.r0 + c.hl && c.s < L - c.r1 - c.hl && !this.crashes.active(o)) continue;
+      }
       // Crossing fast some way ahead: gone by the time this car is there.
       if (o < COUNT && ahead > 12 && this.cars[o].v > 2.5 && Math.abs(fx * S.fx[o] + fz * S.fz[o]) < 0.7) continue;
       near[n++] = o;
@@ -1453,7 +1467,7 @@ export class Traffic implements BodyOwner {
   }
 
   /** The player's car (null while on foot or in the air): the traffic never drives into it. */
-  setPlayerCar(car: { x: number; z: number; heading: number; halfLength: number; halfWidth: number } | null): void {
+  setPlayerCar(car: PlayerVehicle | null): void {
     this.playerCar = car;
   }
 
@@ -1471,9 +1485,11 @@ export class Traffic implements BodyOwner {
     this.blockerCount = n;
     const p = this.playerCar;
     if (p) {
-      const moved = Math.hypot(p.x - S.x[PLAYER], p.z - S.z[PLAYER]);
+      const { x, z } = p.position;
+      const [half, r] = p.spec.capsule;
+      const moved = Math.hypot(x - S.x[PLAYER], z - S.z[PLAYER]);
       this.playerStill = moved < 0.3 * dt ? this.playerStill + dt : 0;
-      S.set(PLAYER, p.x, p.z, p.heading, p.halfLength, p.halfWidth);
+      S.set(PLAYER, x, z, p.heading, half + r, r);
     } else if (S.hl[PLAYER] > 0) {
       S.remove(PLAYER);
       this.playerStill = 0;
@@ -1808,7 +1824,7 @@ export class Traffic implements BodyOwner {
       if (car.pastFor > 0 && (car.pastFor -= dt) <= 0) car.past = -1;
       if (--car.seenIn <= 0 || car.touch >= 0) {
         this.look(i, car, Math.min((car.v * car.v) / (2 * BRAKE) + car.v * HEADWAY + 5, LOOK_MAX));
-        car.seenIn = car.seenGap < 5 || car.round !== 0 ? 1 : LOOK_EVERY;
+        car.seenIn = car.seenGap < 5 || car.round !== 0 ? 1 : away < 200 || car.seen >= 0 ? LOOK_EVERY : LOOK_EVERY * 2;
       }
       let behind = false;
       if (car.seen >= 0) {
@@ -1965,6 +1981,10 @@ export class Traffic implements BodyOwner {
         } else {
           car.s += ds;
           car.odo += ds;
+          car.x = this.px;
+          car.z = this.pz;
+          car.heading = this.ph;
+          this.space.set(i, car.x, car.z, car.heading, car.hl, car.hw);
           if (car.lat !== 0) {
             car.latGo += ds;
             car.lat = this.lateral(car);
@@ -2023,7 +2043,6 @@ export class Traffic implements BodyOwner {
       }
       // Let go of the junctions it is clear of.
       for (let k = i * 2; k < i * 2 + 2; k++) if (this.claimNode[k] >= 0 && car.odo > this.claimUntil[k]) this.release(k);
-      if (car.touch < 0) this.put(car);
     }
 
     this.draw(camera, altitude);

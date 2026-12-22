@@ -5,7 +5,7 @@
  * others are on, so no car can move into another. Flat arrays with a hash of
  * CELL-meter cells: nothing is allocated per frame.
  */
-const CELL = 14;
+const CELL = 24;
 const BUCKETS = 4096;
 
 const hash = (ix: number, iz: number) => ((Math.imul(ix, 73856093) ^ Math.imul(iz, 19349663)) >>> 0) & (BUCKETS - 1);
@@ -41,6 +41,8 @@ export class TrafficSpace {
   readonly hl: Float32Array;
   readonly hw: Float32Array;
   private readonly cell: Int32Array;
+  private readonly cx: Int32Array;
+  private readonly cz: Int32Array;
   private readonly next: Int32Array;
   private readonly prev: Int32Array;
   private readonly head = new Int32Array(BUCKETS).fill(-1);
@@ -56,6 +58,8 @@ export class TrafficSpace {
     this.hl = new Float32Array(size);
     this.hw = new Float32Array(size);
     this.cell = new Int32Array(size).fill(-1);
+    this.cx = new Int32Array(size);
+    this.cz = new Int32Array(size);
     this.next = new Int32Array(size).fill(-1);
     this.prev = new Int32Array(size).fill(-1);
     this.near = new Int32Array(size);
@@ -69,10 +73,14 @@ export class TrafficSpace {
     this.fz[i] = -Math.cos(heading);
     this.hl[i] = halfLength;
     this.hw[i] = halfWidth;
-    const h = hash(Math.floor(x / CELL), Math.floor(z / CELL));
-    if (h === this.cell[i]) return;
+    const ix = Math.floor(x / CELL);
+    const iz = Math.floor(z / CELL);
+    if (this.cell[i] >= 0 && ix === this.cx[i] && iz === this.cz[i]) return;
+    const h = hash(ix, iz);
     this.unlink(i);
     this.cell[i] = h;
+    this.cx[i] = ix;
+    this.cz[i] = iz;
     this.prev[i] = -1;
     const o = this.head[h];
     this.next[i] = o;
@@ -107,9 +115,8 @@ export class TrafficSpace {
       for (let iz = Math.floor((z - r) / CELL); iz <= z1; iz++) {
         const h = hash(ix, iz);
         for (let o = this.head[h]; o >= 0; o = this.next[o]) {
-          if (o === self) continue;
           // (Another cell's items can share the bucket: only this cell's, so each is listed once.)
-          if (Math.floor(this.x[o] / CELL) !== ix || Math.floor(this.z[o] / CELL) !== iz) continue;
+          if (o === self || this.cx[o] !== ix || this.cz[o] !== iz) continue;
           const dx = this.x[o] - x;
           const dz = this.z[o] - z;
           const rr = reach + this.hl[o] + this.hw[o];

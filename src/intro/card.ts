@@ -1,5 +1,9 @@
 import './intro.css';
+import { startPretextures } from '../world/pretextures';
 import { STORY } from './story';
+
+// The landmarks' stone textures are drawn by workers while the card is up (world/pretextures.ts).
+startPretextures();
 
 /*
  * The site's front page, put on screen the moment the page opens (this module is tiny; the city's

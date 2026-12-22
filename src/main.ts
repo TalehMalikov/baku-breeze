@@ -60,11 +60,14 @@ import { fairKeepsClearOf } from './world/newYear/fairLayout';
 import { FestiveMusic } from './audio/festiveMusic';
 import { SoundButton } from './ui/soundButton';
 import { introTime, startIntro } from './intro/journey';
+import { pretexturesReady, releasePretextures, startPretextures } from './world/pretextures';
 import { Snowfall } from './world/snowfall';
 
 /** Load timeline marks (`load:*` in the browser's performance entries): cheap, and readable on the live site. */
 const mark = (step: string) => performance.mark(`load:${step}`);
 mark('main');
+// The landmarks' stone textures, drawn by workers meanwhile (started by the title card).
+startPretextures();
 
 // Opening view: over the bay, looking northwest past the Old City to the Flame Towers.
 const START = { x: 650, y: 300, z: 950, yaw: 48, pitch: -17 };
@@ -172,6 +175,7 @@ if (DAB_ON) DriveAtBaku.prefetch(`${ROOT}data/dab/`);
 if (intro) await intro.begun;
 else await breathe(0.62, 5);
 mark('begun');
+await pretexturesReady();
 // Azadliq Square and the avenue before Government House are ours: laid before the district's hole is cut.
 const azadliq = createAzadliqGround(terrain);
 prepareDriveAtBaku();
@@ -234,6 +238,7 @@ mark('newYear');
 const snowfall = new Snowfall();
 scene.add(snowfall.mesh);
 mark('snowfall');
+const pretextures = releasePretextures();
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
@@ -332,7 +337,7 @@ intro?.ready({ player, music, terrain, district: districtLoading ?? null });
 loader?.done();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro, season, snowfall } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro, season, snowfall, pretextures } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();

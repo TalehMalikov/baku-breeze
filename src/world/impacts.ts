@@ -81,7 +81,7 @@ export class Impacts implements BodyOwner {
       marks: this.marks,
       debris: this.debris,
       cars: () => this.traffic?.all ?? [],
-      shoveCar: (id, dx, dz, jx, jz, px, pz) => this.traffic?.shove(id, dx, dz, jx, jz, px, pz),
+      shoveCar: (id, dx, dz, jx, jz, px, pz) => this.shove(id, dx, dz, jx, jz, px, pz),
       shapeOf,
       onCrunch: (dv, x, z) => this.sounds?.crunch(dv, this.near(x, z)),
     });
@@ -100,6 +100,7 @@ export class Impacts implements BodyOwner {
       const w = this.wrecks.add({ x: car.x, z: car.z, heading: car.heading, vx, vz, spin }, car.style, shapeOf(car), car.color);
       this.wrecks.knock(w, k.px, k.pz, k.nx, k.nz, k.dv);
       traffic.takeOut(car.id);
+      this.turned.set(car.id, w.id);
       // A driver slumped on the wheel, now and then.
       this.sounds?.wrecked(w, k.dv);
       return true;
@@ -163,8 +164,12 @@ export class Impacts implements BodyOwner {
     this.crash?.knocked(k);
   }
 
+  /** Traffic cars that became wrecks this frame (their number drives on elsewhere at once, but whatever still touches them means the wreck). */
+  private readonly turned = new Map<number, number>();
+
   /** Pushed by the player's car: a wreck, or a traffic car. */
   shove(id: number, dx: number, dz: number, jx: number, jz: number, px: number, pz: number): void {
+    id = this.turned.get(id) ?? id;
     if (id >= WRECK_ID) this.wrecks.shove(id, dx, dz, jx, jz, px, pz);
     else this.traffic?.shove(id, dx, dz, jx, jz, px, pz);
   }
@@ -342,6 +347,7 @@ export class Impacts implements BodyOwner {
     }
     // The traffic's cars round the player, where they are this frame (not while flying).
     this.obstacles.count = 0;
+    this.turned.clear();
     this.listener.x = x;
     this.listener.z = z;
     if (this.traffic && player.mode !== 'fly') {

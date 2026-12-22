@@ -105,7 +105,8 @@ float mRough = 0.5;
 		float shape = 1.0 - smoothstep( 0.2, 0.42, max( abs( f.x + ( mHash( g + 3.0 ) - 0.5 ) * 0.3 ), abs( f.y ) ) );
 		// Far off the crumbs run together into a pale dust.
 		float blur = smoothstep( 0.35, 1.2, px / size );
-		a = mix( on * shape * 0.85, dense * 0.3, blur );
+		float clump = mNoise( q * 0.8 + seed ) * 0.65 + mNoise( q * 0.23 ) * 0.35;
+		a = mix( on * shape * 0.85, dense * 0.55 * smoothstep( 0.4, 0.85, clump ), blur );
 		float glint = mHash( g + 21.0 );
 		c = mix( vec3( 0.28, 0.33, 0.33 ), vec3( 0.95, 1.0, 1.0 ), mix( glint * glint, 0.3, blur ) );
 		mRough = 0.1;

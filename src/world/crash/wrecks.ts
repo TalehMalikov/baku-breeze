@@ -67,7 +67,7 @@ export interface Wreck extends HazardCar {
 export function dentFrom(row: DamageRow, shape: CarShape, x: number, z: number, nx: number, nz: number, dv: number, thin: boolean): void {
   if (dv < 1) return;
   const { halfLength: L, halfWidth: W } = shape;
-  const depth = Math.min((dv - 0.6) * 0.037, 0.58);
+  const depth = Math.min((dv - 0.6) * 0.045, 0.76);
   const j = () => Math.random() - 0.5;
   // The nearest point of the body's outline (the car collides as a rounder shape).
   const end = Math.abs(nz) > 0.6;
@@ -86,7 +86,7 @@ export function dentFrom(row: DamageRow, shape: CarShape, x: number, z: number, 
     const far = Math.min(Math.abs(x) / W, 1);
     row.dent(x, 0.56 + j() * 0.12, z, 0.85, nx * 0.4, -0.05, nz, depth);
     if (dv > 3) row.dent(x > 0 ? x - W * 1.05 : x + W * 1.05, 0.55 + j() * 0.12, z, 0.75, 0, 0, nz, depth * (0.85 - 0.45 * far));
-    if (dv > 5.5 && !shape.bus) row.dent(x * 0.4 + j() * 0.3, 0.92, z + nz * (0.85 + depth), 0.55, 0, 1, 0, Math.min(depth * 0.42, 0.2));
+    if (dv > 5.5 && !shape.bus) row.dent(x * 0.4 + j() * 0.3, 0.92, z + nz * (0.8 + depth), 0.6, 0, 1, 0, Math.min(depth * 0.45, 0.26));
   } else {
     row.dent(x, 0.62 + j() * 0.1, z, 0.8, nx, 0, nz * 0.4, depth);
     if (dv > 3.5) row.dent(x, 0.6, z + (j() > 0 ? 0.85 : -0.85), 0.75, nx, 0, 0, depth * 0.6);

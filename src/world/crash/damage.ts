@@ -25,7 +25,7 @@ const DENT_AT = 1;
 const SPLAT_AT = DENT_AT + DENTS * 2;
 const WIDTH = SPLAT_AT + SPLATS;
 /** The deepest a dent goes, meters (the engine and the cabin's frame stop it). */
-const MAX_DEPTH = 0.6;
+const MAX_DEPTH = 0.8;
 
 const data = new Float32Array(WIDTH * DAMAGE_ROWS * 4);
 const texture = new DataTexture(data, WIDTH, DAMAGE_ROWS, RGBAFormat, FloatType);
@@ -239,8 +239,8 @@ const surface = (kind: string) => /* glsl */ `
 			float fine = smoothstep( 0.3, 0.8, vDmg.y );
 			float px = length( fwidth( at ) );
 			float gap = dmgShards( at * 7.0 );
-			float web = 1.0 - smoothstep( 0.02, 0.07 + px * 9.0, gap );
-			if ( fine > 0.0 ) web = max( web, fine * ( 1.0 - smoothstep( 0.03, 0.12 + px * 26.0, dmgShards( at * 21.0 ) ) ) );
+			float web = ( 1.0 - smoothstep( 0.0, 0.028 + px * 7.0, gap ) ) * ( 0.95 - 0.35 * smoothstep( 0.002, 0.02, px ) );
+			if ( fine > 0.0 ) web = max( web, 0.75 * fine * ( 1.0 - smoothstep( 0.0, 0.05 + px * 20.0, dmgShards( at * 21.0 ) ) ) );
 			web *= smoothstep( 0.02, 0.3, vDmg.y + dmgNoise( at * 5.0 ) * 0.2 );
 			float frost = clamp( web * 0.8 + fine * 0.22, 0.0, 1.0 );
 			diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.68, 0.68 ), frost );

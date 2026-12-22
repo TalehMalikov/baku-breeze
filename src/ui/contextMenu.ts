@@ -25,7 +25,7 @@ const MODES: [mode: Mode, label: string, key: string][] = [
 const CONTROLS: Record<Mode, [keys: string, action: string][]> = {
   walk: [['WASD', 'move'], ['Shift', 'run'], ['Space', 'jump']],
   bike: [['W / S', 'pedal, brake'], ['A / D', 'steer'], ['Shift', 'sprint'], ['Space', 'brake'], ['V', 'chase or first-person view']],
-  car: [['W / S', 'drive, reverse'], ['A / D', 'steer'], ['Shift', 'boost'], ['Space', 'handbrake'], ['V', 'chase or first-person view']],
+  car: [['W / S', 'drive, reverse'], ['A / D', 'steer'], ['Shift', 'full power'], ['Space', 'handbrake'], ['V', 'chase, bonnet or driver’s view'], ['H', 'horn']],
   fly: [['WASD, arrows', 'move'], ['E / Q', 'up, down'], ['Shift', '4x faster'], ['+ / − or wheel', 'speed'], ['', 'faster the higher you fly']],
 };
 const COMMON: [string, string][] = [['Click', 'look around (Esc frees the mouse)'], ['Tab, 1–4', 'change mode'], ['[ and ]', 'step the clock'], ['B', 'boat trip ticket, at the kiosk by the Sea Terminal'], ['Right-click', 'this menu']];

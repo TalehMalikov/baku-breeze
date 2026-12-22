@@ -226,8 +226,8 @@ float dmgShards( vec3 x ) {
 float dmgH = 0.0; // the crumpled metal's height, for the normal
 float dmgMatt = 0.0; // how much of the varnish is gone`;
 
-/** GLSL (fragment): the surface's color, roughness and metalness, before the lights. `kind`: an expression, see KIND. */
-const surface = (kind: string) => /* glsl */ `
+/** GLSL (fragment): the surface's color, roughness and metalness, before the lights. `kind`: an expression, see KIND; `fromEngine`: meters from the engine's end. */
+const surface = (kind: string, fromEngine: string) => /* glsl */ `
 {
 	float dent = vDmg.x;
 	float soot = vDmgPos.w;
@@ -273,7 +273,7 @@ const surface = (kind: string) => /* glsl */ `
 	}
 	if ( soot > 0.0 ) {
 		// Burnt from the engine back: black, with ash-gray and rust where the paint has gone.
-		float burn = smoothstep( 0.0, 0.35, soot * 1.5 - ( at.z + 2.2 ) * 0.22 * ( 1.6 - soot ) + ( dmgNoise( at * 3.5 ) - 0.5 ) * 0.5 );
+		float burn = smoothstep( 0.0, 0.35, soot * 1.5 - ( ${fromEngine} ) * 0.22 * ( 1.6 - soot ) + ( dmgNoise( at * 3.5 ) - 0.5 ) * 0.5 );
 		vec3 ash = mix( vec3( 0.012 ), mix( vec3( 0.1, 0.095, 0.09 ), vec3( 0.13, 0.055, 0.025 ), dmgNoise( at * 2.3 + 9.0 ) ), smoothstep( 0.5, 0.8, dmgNoise( at * 9.0 ) ) * soot );
 		diffuseColor.rgb = mix( diffuseColor.rgb, ash, burn * 0.94 );
 		roughnessFactor = mix( roughnessFactor, 0.95, burn );
@@ -335,7 +335,7 @@ export function addDamage(material: Material, options: DamageOptions): void {
     shader.vertexShader = vs;
     let fs = shader.fragmentShader;
     fs = insert(fs, '#include <common>', `${FRAGMENT_PARS}\n${fleet ? 'varying float vDmgKind;' : ''}`);
-    fs = insert(fs, '#include <normal_fragment_begin>', surface(fleet ? 'vDmgKind' : KIND[kind].toFixed(1)), true);
+    fs = insert(fs, '#include <normal_fragment_begin>', surface(fleet ? 'vDmgKind' : KIND[kind].toFixed(1), fleet ? 'at.z + 2.2' : '2.2 - at.z'), true);
     if (!QUALITY.low) fs = insert(fs, '#include <normal_fragment_maps>', BUMP);
     fs = insert(fs, '#include <lights_physical_fragment>', fleet ? 'totalEmissiveRadiance *= 1.0 - max( step( 1.5, vDmgKind ) * step( vDmgKind, 2.5 ) * vDmg.w, vDmgPos.w );' : kind === 'lamp' ? 'totalEmissiveRadiance *= 1.0 - max( vDmg.w, vDmgPos.w );' : '', true);
     fs = insert(fs, '#include <lights_fragment_begin>', '#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= 1.0 - dmgMatt;\n#endif', true);
@@ -371,7 +371,8 @@ export function liveShadowPrimer(): Mesh {
 export function kindOf(mesh: Mesh, material: Material): DamageKind {
   const name = `${mesh.name} ${material.name}`.toLowerCase();
   if (/glass|windshield|windscreen|window/.test(name)) return 'glass';
-  if (/light|lamp|lens|tail|drl|blinker|indicator/.test(name)) return 'lamp';
+  if (/light|lamp|lens|tail|brake|_led|drl|blinker|indicator/.test(name)) return 'lamp';
+  if (/plastic|metal|interior|rubber|tire|rim|steer/.test(name)) return 'other';
   if (/paint|body|carrosserie/.test(name)) return 'paint';
   return 'other';
 }

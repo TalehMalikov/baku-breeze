@@ -23,6 +23,7 @@ body {
 
 /* Frosted glass shared by the panels. */
 .time-panel,
+.speedo,
 .menu,
 .menu-sub,
 .toast,
@@ -146,6 +147,88 @@ kbd {
 .crash-line span {
   font-size: 13px;
   opacity: 0.78;
+}
+
+/* Speed, gear and revs, while driving (bottom right, over the credits; top left on a phone, clear of the thumbs). */
+.speedo {
+  position: fixed;
+  right: calc(14px + env(safe-area-inset-right));
+  bottom: calc(44px + env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: baseline;
+  column-gap: 8px;
+  padding: 10px 16px 12px;
+  border-radius: 18px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.25s ease, visibility 0s 0.25s;
+}
+
+.speedo.visible {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.25s ease;
+}
+
+.speedo-gear {
+  min-width: 1ch;
+  margin-right: 4px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #ffd27a;
+}
+
+.speedo-speed {
+  min-width: 3ch;
+  text-align: right;
+  font-size: 38px;
+  font-weight: 300;
+  line-height: 1;
+}
+
+.speedo-unit {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+.speedo-revs {
+  grid-column: 1 / -1;
+  height: 3px;
+  margin-top: 8px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.speedo-revs span {
+  display: block;
+  height: 100%;
+  background: #f4f7fb;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.speedo-revs span.high {
+  background: #ff5a4a;
+}
+
+@media (pointer: coarse) {
+  .speedo {
+    right: auto;
+    bottom: auto;
+    left: calc(14px + env(safe-area-inset-left));
+    top: calc(14px + env(safe-area-inset-top));
+    padding: 7px 13px 9px;
+    border-radius: 16px;
+  }
+
+  .speedo-speed {
+    font-size: 26px;
+  }
 }
 
 /* Map credits: a small ⓘ in the corner that shows the attribution in small print. */

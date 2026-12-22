@@ -16,6 +16,8 @@ import { bakeWreck, WreckLayer } from './wreckModel';
 /** Wrecks kept before the oldest out of view is towed; a few more fit while they're all in view. */
 const KEEP = QUALITY.low ? 8 : 12;
 const MAX = Math.min(KEEP + 6, DAMAGE_ROWS - 1);
+/** Meters from the camera within which the player's wrecks show every detail (the two first of them). */
+const CLOSE = 14;
 /** Body ids from here on are wrecks (the traffic's cars count from 0). */
 export const WRECK_ID = 100000;
 /** m/s² a wreck slows by along its heading (a bent wheel, no driver) and across it; its spin, rad/s². */
@@ -29,6 +31,10 @@ const BURNS = 11.5;
 const PLAYER_BURNS = 19;
 /** Seconds a fire burns before it has burnt out (it smokes on). */
 const FIRE = 100;
+
+/** Where the engine is: along the car (share of its half length, + is the tail) and how high (m). The player's is behind the seats. */
+export const ENGINE = { player: { z: 0.5, y: 0.98 }, bus: { z: 0.9, y: 0.85 }, car: { z: -0.72, y: 0.85 } } as const;
+const engineOf = (w: { style: number; bus: boolean }) => (w.style < 0 ? ENGINE.player : w.bus ? ENGINE.bus : ENGINE.car);
 
 export interface CarShape {
   halfLength: number;
@@ -127,6 +133,8 @@ export class Wrecks {
   private readonly rows = Array.from({ length: MAX }, (_, i) => new DamageRow(i + 1));
   private fleet: WreckLayer[] = [];
   private player: WreckLayer | null = null;
+  /** The player's wrecks with fewer triangles: all but the one or two right by the camera. */
+  private light: WreckLayer | null = null;
   private readonly hit: Hit = { nx: 0, nz: 0, depth: 0, px: 0, pz: 0, body: -1 };
   private readonly matrix = new Matrix4();
   private readonly quat = new Quaternion();
@@ -157,6 +165,14 @@ export class Wrecks {
     this.player = bakeWreck(model, MAX);
     this.group.add(this.player.group);
     return this.player.group;
+  }
+
+  /** A lighter model of the same car, for its wrecks some way off. Returns what to warm up. */
+  setLightModel(model: VehicleModel): Group {
+    if (this.light) this.group.remove(this.light.group);
+    this.light = bakeWreck(model, MAX, 'wreck-player-light');
+    this.group.add(this.light.group);
+    return this.light.group;
   }
 
   /** A place for one more: past the budget the oldest out of view goes; only with no room left at all, the farthest. */
@@ -340,8 +356,7 @@ export class Wrecks {
       // What it leaks, once, under the engine.
       if (!w.oil && w.worst > SMOKES) {
         w.oil = true;
-        const e = w.bus ? -1 : 1;
-        const at = w.shape.halfLength * 0.62 * e;
+        const at = -engineOf(w).z * w.shape.halfLength;
         this.world.marks.add('oil', w.x - Math.sin(w.heading) * at, w.z - Math.cos(w.heading) * at, 0.8 + Math.random() * 0.5, undefined, 0, -1, 25);
         if (w.fire >= 0) this.world.marks.add('scorch', w.x - Math.sin(w.heading) * at * 0.7, w.z - Math.cos(w.heading) * at * 0.7, 2.1, 2.5, -Math.sin(w.heading), -Math.cos(w.heading), 40);
       }
@@ -451,12 +466,14 @@ export class Wrecks {
     this.frustum = frustum;
     for (const l of this.fleet) l.begin();
     this.player?.begin();
+    this.light?.begin();
+    let close = 0;
     for (const w of this.list) {
       this.quat.setFromEuler(this.euler.set(w.pitch, w.heading, w.roll));
       this.pos.set(w.x, w.y, w.z);
       if (w.smoke > 0) {
         const e = this.emitter;
-        this.tmp.set(0, 0.85, (w.bus ? 0.9 : -0.72) * w.shape.halfLength).applyQuaternion(this.quat).add(this.pos);
+        this.tmp.set(0, engineOf(w).y, engineOf(w).z * w.shape.halfLength).applyQuaternion(this.quat).add(this.pos);
         e.x = this.tmp.x;
         e.y = this.tmp.y;
         e.z = this.tmp.z;
@@ -469,11 +486,12 @@ export class Wrecks {
       }
       const d = Math.hypot(w.x - camera.position.x, w.z - camera.position.z);
       if (d > 900 || !this.seen(w)) continue;
-      if (w.style < 0) this.player?.add(this.matrix.compose(this.pos, this.quat, this.one), w.damage.row, null);
+      if (w.style < 0) (this.light && (d > CLOSE || close++ > 1) ? this.light : this.player)?.add(this.matrix.compose(this.pos, this.quat, this.one), w.damage.row, null);
       else this.fleet[w.style].add(this.matrix.compose(this.pos, this.quat, this.unit), w.damage.row, carSnowColor(w.color, SNOW_ID + w.slot, w.age < 1 || w.fire >= 0, this.time));
     }
     for (const l of this.fleet) l.finish();
     this.player?.finish();
+    this.light?.finish();
   }
 
   /** Whether (x, z) is within `r` of a wreck. */

@@ -1,5 +1,7 @@
 import { MathUtils, Vector3 } from 'three';
 import type { Hit, Obstacles } from '../world/obstacles';
+import { CarDynamics } from './carDynamics';
+import { Suspension } from './suspension';
 import type { VehicleModel } from './vehicleModels';
 
 /** Anything that knows how high the ground is. */
@@ -29,10 +31,11 @@ export interface VehicleSpec {
   lean: 'roll' | 'bike';
 }
 
+/** The Ferrari 458's size and weight; how it drives is in carDynamics.ts (its speeds here are only for reference). */
 export const CAR: VehicleSpec = {
-  maxSpeed: 26, boostSpeed: 38, reverseSpeed: 7, accel: 7, brake: 14, coast: 1.5,
-  wheelbase: 2.7, track: 1.6, slopeEffect: 0.4, steerLow: 0.6, steerHigh: 0.12, grip: 12, wheelRadius: 0.34,
-  capsule: [1.4, 0.9], mass: 1400, lean: 'roll',
+  maxSpeed: 45, boostSpeed: 72, reverseSpeed: 9, accel: 8.5, brake: 11.5, coast: 1.5,
+  wheelbase: 2.65, track: 1.66, slopeEffect: 0.4, steerLow: 0.58, steerHigh: 0.12, grip: 11.2, wheelRadius: 0.357,
+  capsule: [1.29, 0.97], mass: 1560, lean: 'roll',
 };
 
 export const BIKE: VehicleSpec = {
@@ -89,10 +92,12 @@ export class Vehicle {
   private readonly hit: Hit = { nx: 0, nz: 0, depth: 0, px: 0, pz: 0, body: -1 };
   private readonly inertia: number;
   private steer = 0; // smoothed -1..1
-  private yawRate = 0;
+  /** rad/s, clockwise seen from above. */
+  yawRate = 0;
+  /** The car's engine, gearbox and tires, and its springs (a bike has neither). */
+  readonly car: CarDynamics | null;
+  readonly springs: Suspension | null;
   private roll = 0;
-  private pitch = 0;
-  private lastSpeed = 0;
   private slopePitch = 0; // the ground's tilt under the vehicle, nose up positive
   private slopeRoll = 0; // right side up positive
   private readonly probe = { x: 0, z: 0 };
@@ -101,12 +106,28 @@ export class Vehicle {
 
   constructor(
     readonly spec: VehicleSpec,
-    readonly model: VehicleModel,
+    public model: VehicleModel,
     private readonly ground: Ground | null = null,
   ) {
     const length = (spec.capsule[0] + spec.capsule[1]) * 2;
     const width = spec.capsule[1] * 2;
     this.inertia = (spec.mass * (length * length + width * width)) / 12;
+    this.car = spec.lean === 'roll' ? new CarDynamics() : null;
+    this.springs = this.car && ground ? new Suspension(ground) : null;
+  }
+
+  /** Called with a model that takes the place of the one before (the car's, when its file arrives). */
+  readonly onModel: ((model: VehicleModel) => void)[] = [];
+
+  /** Swaps the model, keeping its place in the scene and whether it shows. */
+  setModel(model: VehicleModel): void {
+    const old = this.model.root;
+    model.root.visible = old.visible;
+    old.parent?.add(model.root);
+    old.removeFromParent();
+    this.model = model;
+    for (const fn of this.onModel) fn(model);
+    this.syncModel(0);
   }
 
   get rightX(): number {
@@ -139,6 +160,8 @@ export class Vehicle {
     this.slide = 0;
     this.spin = 0;
     this.steer = 0;
+    this.yawRate = 0;
+    this.car?.reset();
     this.jolt.set(0, 0, 0);
     this.joltV.set(0, 0, 0);
     if (world) {
@@ -150,6 +173,7 @@ export class Vehicle {
       this.position.x = this.probe.x;
       this.position.z = this.probe.z;
     }
+    this.springs?.reset(this.position.x, this.position.z, heading);
     this.followGround(0);
     this.syncModel(0);
   }
@@ -175,6 +199,35 @@ export class Vehicle {
   }
 
   update(dt: number, c: DriveControls, world: Obstacles | null): void {
+    const angle = this.car ? this.driveCar(this.car, dt, c) : this.ride(dt, c);
+
+    // Move in small steps, resolving collisions as we go (a knock changes the velocity for the steps after it).
+    this.hardest = 0;
+    const steps = Math.max(1, Math.ceil((Math.hypot(this.speed, this.slide) * dt) / STEP));
+    const h = dt / steps;
+    for (let i = 0; i < steps; i++) {
+      this.position.x += this.vx * h;
+      this.position.z += this.vz * h;
+      if (world) this.collide(world);
+    }
+    if (world && this.hardest > 0) this.feel(this.hardest);
+    this.updateJolt(dt);
+
+    this.followGround(dt);
+    this.syncModel(dt, angle);
+  }
+
+  /** The car: its engine and tires change its velocity. Returns the front wheels' angle. */
+  private driveCar(car: CarDynamics, dt: number, c: DriveControls): number {
+    // A knock's spin is the car's own now, for the tires to catch.
+    this.yawRate -= this.spin;
+    this.spin = 0;
+    this.heading -= car.update(this, dt, c, this.slopePitch);
+    return car.steerAngle;
+  }
+
+  /** The bike: arcade steering on a kinematic bicycle model. Returns the front wheel's angle. */
+  private ride(dt: number, c: DriveControls): number {
     const s = this.spec;
     const top = c.boost ? s.boostSpeed : s.maxSpeed;
 
@@ -210,21 +263,7 @@ export class Vehicle {
     this.heading += this.spin * dt;
     this.spin *= Math.exp(-SPIN_BACK * dt);
     this.slide *= Math.exp(-GRIP_BACK * dt);
-
-    // Move in small steps, resolving collisions as we go (a knock changes the velocity for the steps after it).
-    this.hardest = 0;
-    const steps = Math.max(1, Math.ceil((Math.hypot(this.speed, this.slide) * dt) / STEP));
-    const h = dt / steps;
-    for (let i = 0; i < steps; i++) {
-      this.position.x += this.vx * h;
-      this.position.z += this.vz * h;
-      if (world) this.collide(world);
-    }
-    if (world && this.hardest > 0) this.feel(this.hardest);
-    this.updateJolt(dt);
-
-    this.followGround(dt);
-    this.syncModel(dt, angle);
+    return angle;
   }
 
   /** The camera's kick springs back (a stiff, damped spring). */
@@ -273,6 +312,14 @@ export class Vehicle {
   private followGround(dt: number): void {
     const g = this.ground;
     if (!g) return;
+    const springs = this.springs;
+    if (springs) {
+      springs.update(dt, this.position.x, this.position.z, this.heading, this.car!.ax, this.car!.ay);
+      this.position.y = springs.y;
+      this.slopePitch = springs.pitch;
+      this.slopeRoll = springs.roll;
+      return;
+    }
     const s = this.spec;
     const fx = this.forwardX;
     const fz = this.forwardZ;
@@ -371,26 +418,25 @@ export class Vehicle {
     const m = this.model;
     m.root.position.copy(this.position);
     m.root.rotation.set(this.slopePitch, this.heading, this.slopeRoll, 'YXZ');
-    for (const w of m.wheels) w.rotation.x -= (this.speed * dt) / this.spec.wheelRadius;
+    const rolled = (this.speed * dt) / this.spec.wheelRadius;
+    // The car's rear wheels may be locked by the handbrake, or spinning.
+    for (let i = 0; i < m.wheels.length; i++) m.wheels[i].rotation.x -= rolled * (this.car && i > 1 ? this.car.rearSpin : 1);
     for (const s of m.steering) s.rotation.y = -steerAngle;
 
-    if (dt > 0) {
-      const lateral = this.speed * this.yawRate; // centripetal acceleration
-      const longitudinal = (this.speed - this.lastSpeed) / dt;
-      this.lastSpeed = this.speed;
-      const k = 1 - Math.exp(-6 * dt);
-      if (this.spec.lean === 'bike') {
-        // Bikes lean into the turn.
-        const lean = MathUtils.clamp(Math.atan(lateral / GRAVITY), -0.6, 0.6);
-        this.roll += (-lean - this.roll) * k;
-        this.pitch = 0;
-      } else {
-        // Cars roll out of the turn and squat or dive a little.
-        this.roll += (MathUtils.clamp(lateral * 0.008, -0.06, 0.06) - this.roll) * k;
-        this.pitch += (MathUtils.clamp(longitudinal * 0.004, -0.04, 0.04) - this.pitch) * k;
-      }
+    const car = this.car;
+    if (car) {
+      this.springs?.apply(m);
+      this.roll = this.springs?.lean ?? 0;
+      m.lamps?.(car);
+      m.animate?.(dt, this.speed, steerAngle);
+      return;
     }
-    m.body.rotation.set(this.pitch, 0, this.roll);
+    if (dt > 0) {
+      // Bikes lean into the turn.
+      const lean = MathUtils.clamp(Math.atan((this.speed * this.yawRate) / GRAVITY), -0.6, 0.6);
+      this.roll += (-lean - this.roll) * (1 - Math.exp(-6 * dt));
+    }
+    m.body.rotation.set(0, 0, this.roll);
     m.animate?.(dt, this.speed, steerAngle);
   }
 

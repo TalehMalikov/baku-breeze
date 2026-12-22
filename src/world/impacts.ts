@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Float32BufferAttribute, Frustum, Group, Matrix4, Points, PointsMaterial, type Camera, type Object3D, type Scene } from 'three';
+import { BufferGeometry, Color, Float32BufferAttribute, Frustum, Group, Matrix4, Points, PointsMaterial, type Camera, type Material, type MeshStandardMaterial, type Object3D, type Scene } from 'three';
 import { ImpactSounds } from '../audio/impactSounds';
 import { QUALITY } from '../render/quality';
 import type { VehicleModel } from '../player/models/kit';
@@ -6,12 +6,12 @@ import type { Player } from '../player/player';
 import type { Knock, Vehicle } from '../player/vehicle';
 import type { PostProcessing } from '../render/post';
 import type { CollisionWorld } from './collision';
-import { DamageRow, liveShadowPrimer, PLAYER_ROW, setDamageFrame, takeDamage } from './crash/damage';
+import { DamageRow, kindOf, liveShadowPrimer, PLAYER_ROW, setDamageFrame, takeDamage } from './crash/damage';
 import { Debris } from './crash/debris';
 import { Marks } from './crash/marks';
 import { PlayerCrash } from './crash/playerCrash';
 import { Smoke } from './crash/smoke';
-import { dentFrom, isThin, WRECK_ID, Wrecks, type CarShape } from './crash/wrecks';
+import { dentFrom, ENGINE, isThin, WRECK_ID, Wrecks, type CarShape } from './crash/wrecks';
 import { Obstacles, type BodyOwner } from './obstacles';
 import { SCAN_STATS, scanSolids, SOLID_CELL, type SolidLayer } from './solidGrid';
 import type { Terrain } from './terrain';
@@ -30,9 +30,6 @@ const NOT_SCANNED = new Set(['buildings', 'land', 'areas', 'roads', 'sea']);
 const SCANNED = ['street-furniture', 'crossroads', 'bus-stops', 'azadliq-masts', 'drive-at-baku'];
 /** Traffic cars within this many meters of the player count as bodies to bump into. */
 const BODY_RANGE = 30;
-
-/** The player's car's color to the bits that fly off its wrecks. */
-const PLAYER_PAINT = new Color('#d9dadb');
 
 /**
  * Collisions and their consequences round the player: what a car or bike
@@ -112,10 +109,11 @@ export class Impacts implements BodyOwner {
   setPlayer(player: Player, post: PostProcessing): void {
     this.player = player;
     this.setCarModel(player.car.model);
+    player.car.onModel.push((m) => this.setCarModel(m));
     player.car.onKnock = (k) => this.knocked(player.car, k);
     this.crash = new PlayerCrash(player, post, this.obstacles.walls, this.terrain, {
       leave: (v, fatal) => {
-        const w = this.wrecks.add({ x: v.position.x, z: v.position.z, heading: v.heading, vx: v.vx, vz: v.vz, spin: v.spin }, -1, this.playerShape(v), PLAYER_PAINT, this.damage);
+        const w = this.wrecks.add({ x: v.position.x, z: v.position.z, heading: v.heading, vx: v.vx, vz: v.vz, spin: v.spin - v.yawRate }, -1, this.playerShape(v), this.paint, this.damage);
         this.wrecks.struck(w, fatal ? Math.max(this.worst, 9) : 7);
         if (fatal) this.sounds?.wrecked(w, 99);
         return w;
@@ -133,9 +131,18 @@ export class Impacts implements BodyOwner {
    * wrecks are drawn after it. Returns the wrecks' meshes, to warm up when it comes after the city's warm-up.
    */
   setCarModel(model: VehicleModel): Group {
+    if (this.carModel === model) return this.wreckGroup!;
+    this.carModel = model;
     if (model.damageMeshes) takeDamage(model.damageMeshes);
-    return this.wrecks.setPlayerModel(model);
+    const paint = model.damageMeshes?.find((m) => kindOf(m, m.material as Material) === 'paint')?.material as MeshStandardMaterial | undefined;
+    if (paint) this.paint.copy(paint.color);
+    return (this.wreckGroup = this.wrecks.setPlayerModel(model));
   }
+
+  private carModel: VehicleModel | null = null;
+  private wreckGroup: Group | null = null;
+  /** The car's color, for the bits that fly off it. */
+  private readonly paint = new Color('#d9dadb');
 
   private playerShape(v: Vehicle): CarShape {
     const [half, r] = v.spec.capsule;
@@ -158,7 +165,7 @@ export class Impacts implements BodyOwner {
       dentFrom(this.damage, this.playerShape(v), rx * c - rz * s, rx * s + rz * c, k.nx * c - k.nz * s, k.nx * s + k.nz * c, k.dv, thin);
       this.worst = Math.max(this.worst, k.dv);
       if (k.dv > 2.5) {
-        this.debris.burst(k.x, v.position.y + 0.45, k.z, v.vx, v.vz, Math.min(Math.round(k.dv * 1.5), 20), PLAYER_PAINT);
+        this.debris.burst(k.x, v.position.y + 0.45, k.z, v.vx, v.vz, Math.min(Math.round(k.dv * 1.5), 20), this.paint);
         if (k.dv > 4) this.marks.add('glass', k.x + k.nx * 0.4, k.z + k.nz * 0.4, 0.6 + Math.min(k.dv * 0.07, 1), undefined, k.nx, k.nz);
       }
     }
@@ -238,8 +245,8 @@ export class Impacts implements BodyOwner {
       const wear = this.crash?.wear ?? 0;
       if (p.mode === 'car' && root.visible && wear > 0.45) {
         const v = p.car;
-        const at = v.spec.capsule[0] + v.spec.capsule[1] * 0.35;
-        this.smoke.add({ x: v.position.x + v.forwardX * at, y: v.position.y + 0.85, z: v.position.z + v.forwardZ * at, smoke: Math.min((wear - 0.45) * 1.3, 0.8), fire: 0, black: Math.min((wear - 0.45) * 0.7, 0.5), vx: v.vx, vz: v.vz }, camera);
+        const at = ENGINE.player.z * -(v.spec.capsule[0] + v.spec.capsule[1]);
+        this.smoke.add({ x: v.position.x + v.forwardX * at, y: v.position.y + ENGINE.player.y, z: v.position.z + v.forwardZ * at, smoke: Math.min((wear - 0.45) * 1.3, 0.8), fire: 0, black: Math.min((wear - 0.45) * 0.7, 0.5), vx: v.vx, vz: v.vz }, camera);
       }
     }
     this.wrecks.draw(camera, this.frustum);

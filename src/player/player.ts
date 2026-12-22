@@ -2,8 +2,11 @@ import { Group, MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import type { CollisionWorld } from '../world/collision';
 import type { Obstacles } from '../world/obstacles';
 import type { Input } from './input';
+import { carBeamUniforms } from '../render/lampLight';
+import { cityLightUniforms } from '../render/patches';
+import { TireEffects } from './tireEffects';
 import { BIKE, CAR, Vehicle, type DriveControls, type Ground } from './vehicle';
-import { createBikeModel, createCarModel } from './vehicleModels';
+import { createBikeModel, createCarModel, emptyModel } from './vehicleModels';
 
 export const MODES = ['walk', 'bike', 'car', 'fly'] as const;
 export type Mode = (typeof MODES)[number];
@@ -27,9 +30,13 @@ export interface Ride {
 
 /** Chase camera per vehicle: distance behind, pivot height, default pitch (down is negative). */
 const CHASE = {
-  car: { distance: 7.5, height: 1.6, pitch: -0.2, eye: new Vector3(-0.37, 1.22, 0.15) },
+  car: { distance: 5.9, height: 1.12, pitch: -0.17, eye: new Vector3(-0.35, 1.0, 0.22) },
   bike: { distance: 4.5, height: 1.4, pitch: -0.18, eye: new Vector3(0, 1.68, -0.15) },
 };
+/** The view over the car's bonnet. */
+const BONNET = new Vector3(0, 1.02, -0.98);
+/** The car's chase camera: how stiffly it swings round and keeps its distance (1/s), and how far it falls back. */
+const SPRING = { swing: 6.5, reach: 5, perAccel: 0.075, perSpeed: 0.016, drift: 0.4 };
 
 /**
  * The player: on foot, on a bike, in a car, or flying. Tab cycles modes and
@@ -42,7 +49,8 @@ export class Player {
   yaw = 0; // look direction, radians, 0 = north (-Z), positive turns left
   pitch = 0;
   flySpeed = FLY.speed;
-  firstPersonInVehicles = false;
+  /** The camera in a vehicle: behind it, over the bonnet (the car only), or the driver's (or rider's) eyes. */
+  vehicleView: 'chase' | 'bonnet' | 'seat' = 'chase';
   /** Vertical field of view at rest, degrees; wider on portrait screens. */
   baseFov = BASE_FOV;
   /** What's carrying the player, if anything (they fly along with it, looking freely). */
@@ -76,6 +84,15 @@ export class Player {
   private chaseYaw = 0; // smoothed camera azimuth
   private readonly chasePos = new Vector3();
   private chaseReady = false;
+  // The car's chase camera rides on springs.
+  private swingV = 0;
+  private reach = 0;
+  private reachV = 0;
+  private pivotY = 0;
+  /** Skid marks and smoke. */
+  readonly tires: TireEffects;
+  /** The horn is held down. */
+  horn = false;
   private readonly tmp = new Vector3();
   private readonly feet = { x: 0, z: 0 };
   private travel: {
@@ -94,11 +111,20 @@ export class Player {
     private readonly collision: CollisionWorld | null,
     private readonly ground: Ground = FLAT,
   ) {
-    this.car = new Vehicle(CAR, createCarModel(), ground);
+    this.car = new Vehicle(CAR, emptyModel(), ground);
     this.bike = new Vehicle(BIKE, createBikeModel(), ground);
     this.car.model.root.visible = false;
     this.bike.model.root.visible = false;
-    this.vehicles.add(this.car.model.root, this.bike.model.root);
+    this.tires = new TireEffects(ground);
+    this.vehicles.add(this.car.model.root, this.bike.model.root, this.tires.group);
+  }
+
+  get firstPersonInVehicles(): boolean {
+    return this.vehicleView !== 'chase';
+  }
+
+  set firstPersonInVehicles(on: boolean) {
+    this.vehicleView = on ? 'seat' : 'chase';
   }
 
   /** The car or bike the player is on, if any. */
@@ -238,6 +264,8 @@ export class Player {
       }
     } else {
       const v = this.vehicle!;
+      // Driving before the car's own model has arrived: a plain one until it does.
+      if (v === this.car && !v.model.wheels.length) v.setModel(createCarModel());
       // Coming down from the sky, land facing where we were looking.
       v.place(from.x, from.z, wasFlying ? this.yaw : lookYaw, this.obstacles);
       v.model.root.visible = true;
@@ -257,6 +285,7 @@ export class Player {
 
   update(dt: number, input: Input): void {
     if (this.hold) {
+      this.horn = false;
       input.consumeLook();
       input.consumeWheel();
       return;
@@ -267,7 +296,7 @@ export class Player {
       if (input.wasPressed(`Digit${i + 1}`)) this.setMode(m);
     });
     if (input.wasPressed('KeyV')) {
-      this.firstPersonInVehicles = !this.firstPersonInVehicles;
+      this.vehicleView = this.vehicleView === 'seat' ? 'chase' : this.vehicleView === 'chase' && this.mode === 'car' ? 'bonnet' : 'seat';
       this.chaseReady = false;
     }
 
@@ -293,6 +322,7 @@ export class Player {
     }
 
     const v = this.vehicle;
+    this.horn = v === this.car && input.isDown('KeyH');
     if (v) {
       // Something new may have appeared round a standing car (the solid things are found in the background): out of it.
       if (this.obstacles && (this.unstickAge += dt) > 0.5) {
@@ -422,13 +452,18 @@ export class Player {
       if (this.isRunning) fov += 4 * this.bobAmount;
     } else {
       const chase = CHASE[v === this.car ? 'car' : 'bike'];
-      for (const o of v.model.hideInFirstPerson) o.visible = !this.firstPersonInVehicles;
-      if (this.firstPersonInVehicles) this.firstPerson(camera, v, chase.eye);
+      const seat = this.vehicleView === 'seat' || (this.vehicleView === 'bonnet' && v !== this.car);
+      for (const o of v.model.hideInFirstPerson) o.visible = !seat;
+      v.model.setInside?.(seat);
+      if (this.firstPersonInVehicles) this.firstPerson(camera, v, seat ? chase.eye : BONNET);
+      else if (v.car) this.springChase(camera, v, chase, dt);
       else this.chase(camera, v, chase, dt);
       // A hard knock shakes the camera (it springs back).
       camera.position.add(v.jolt);
-      fov += (v === this.car ? 12 : 6) * Math.min(Math.abs(v.speed) / v.spec.maxSpeed, 1.4);
+      fov += v === this.car ? 15 * Math.min(Math.abs(v.speed) / 60, 1) ** 0.8 : 6 * Math.min(Math.abs(v.speed) / v.spec.maxSpeed, 1.4);
     }
+    this.headlights();
+    this.tires.update(dt, v === this.car ? v : null, (window.innerHeight * window.devicePixelRatio) / (2 * Math.tan(MathUtils.degToRad(camera.fov) / 2)));
     // A wider view at speed makes motion feel faster.
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov += (fov - camera.fov) * (1 - Math.exp(-4 * dt));
@@ -436,15 +471,59 @@ export class Player {
     }
   }
 
+  /** The car's headlights light what's ahead of it after dark. */
+  private headlights(): void {
+    const beam = carBeamUniforms.carBeam.value;
+    const night = cityLightUniforms.cityLights.value;
+    if (this.mode !== 'car' || this.hold || night <= 0) {
+      beam.w = 0;
+      return;
+    }
+    const v = this.car;
+    beam.set(v.position.x + v.forwardX * 1.95, v.position.y + 0.66, v.position.z + v.forwardZ * 1.95, 8);
+    carBeamUniforms.carBeamDir.value.set(v.forwardX, Math.sin(v.groundPitch), v.forwardZ);
+  }
+
   private firstPerson(camera: PerspectiveCamera, v: Vehicle, eye: Vector3): void {
     // The eye point rides with the vehicle body.
     v.model.body.updateWorldMatrix(true, false);
     this.tmp.copy(eye).applyMatrix4(v.model.body.matrixWorld);
     camera.position.copy(this.tmp);
-    const pitch = this.orbitPitch + v.groundPitch * Math.cos(this.orbitYaw);
-    camera.rotation.set(pitch, v.heading + this.orbitYaw, v.spec.lean === 'bike' ? v.leanAngle * 0.5 : 0, 'YXZ');
+    const pitch = this.orbitPitch + v.groundPitch * Math.cos(this.orbitYaw) - (v.car ? 0.05 : 0);
+    camera.rotation.set(pitch, v.heading + this.orbitYaw, v.leanAngle * 0.5, 'YXZ');
     this.chasePos.copy(camera.position);
     this.chaseYaw = v.heading + this.orbitYaw;
+  }
+
+  /**
+   * Behind the car on springs: it swings after the car's turns and a little past them, looks partly
+   * where a drift is going, and falls back as the car pulls away, catching up as it settles.
+   */
+  private springChase(camera: PerspectiveCamera, v: Vehicle, c: (typeof CHASE)['car'], dt: number): void {
+    const going = v.speed > 4 ? Math.atan2(v.slide, v.speed) : 0;
+    const targetYaw = v.heading + this.orbitYaw - MathUtils.clamp(going, -0.9, 0.9) * SPRING.drift;
+    const wanted = c.distance + MathUtils.clamp(v.car!.ax * SPRING.perAccel, -0.7, 0.9) + Math.abs(v.speed) * SPRING.perSpeed;
+    if (!this.chaseReady) {
+      this.chaseYaw = targetYaw;
+      this.swingV = this.reachV = 0;
+      this.reach = wanted;
+      this.pivotY = v.position.y;
+    }
+    const n = Math.max(1, Math.ceil(dt / 0.01));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      const off = targetYaw - this.chaseYaw;
+      const delta = Math.atan2(Math.sin(off), Math.cos(off));
+      const w = SPRING.swing;
+      this.swingV += (w * w * delta - 2 * 0.86 * w * this.swingV) * h;
+      this.chaseYaw += this.swingV * h;
+      const q = SPRING.reach;
+      this.reachV += (q * q * (wanted - this.reach) - 2 * 0.8 * q * this.reachV) * h;
+      this.reach += this.reachV * h;
+    }
+    // Kerbs shake the car, not the camera.
+    this.pivotY += (v.position.y - this.pivotY) * (1 - Math.exp(-11 * dt));
+    this.placeChase(camera, v.position.x, this.pivotY + c.height, v.position.z, this.reach, MathUtils.clamp(c.pitch + this.orbitPitch, -1.2, 0.5));
   }
 
   private chase(camera: PerspectiveCamera, v: Vehicle, c: (typeof CHASE)['car'], dt: number): void {
@@ -455,10 +534,12 @@ export class Player {
     this.chaseYaw += delta * (1 - Math.exp(-5 * dt));
 
     const pitch = MathUtils.clamp(c.pitch + this.orbitPitch, -1.2, 0.5);
-    const pivotX = v.position.x;
-    const pivotY = v.position.y + c.height;
-    const pivotZ = v.position.z;
-    const horizontal = Math.cos(pitch) * c.distance;
+    this.placeChase(camera, v.position.x, v.position.y + c.height, v.position.z, c.distance, pitch);
+  }
+
+  /** Puts the camera `distance` behind the pivot along chaseYaw, clear of walls and the ground, looking at it. */
+  private placeChase(camera: PerspectiveCamera, pivotX: number, pivotY: number, pivotZ: number, distance: number, pitch: number): void {
+    const horizontal = Math.cos(pitch) * distance;
     let cx = pivotX + Math.sin(this.chaseYaw) * horizontal;
     let cz = pivotZ + Math.cos(this.chaseYaw) * horizontal;
 
@@ -466,13 +547,13 @@ export class Player {
     if (this.collision) {
       const t = this.collision.raycast(pivotX, pivotZ, cx, cz);
       if (t < 1) {
-        const k = Math.max(t - 0.6 / c.distance, 0.05);
+        const k = Math.max(t - 0.6 / distance, 0.05);
         cx = pivotX + (cx - pivotX) * k;
         cz = pivotZ + (cz - pivotZ) * k;
       }
     }
     // Stay above the ground (on a downhill the camera behind is higher up the slope).
-    const cy = Math.max(pivotY - Math.sin(pitch) * c.distance, this.ground.heightAt(cx, cz) + 0.4);
+    const cy = Math.max(pivotY - Math.sin(pitch) * distance, this.ground.heightAt(cx, cz) + 0.4);
     this.chasePos.set(cx, cy, cz);
     this.chaseReady = true;
     camera.position.copy(this.chasePos);

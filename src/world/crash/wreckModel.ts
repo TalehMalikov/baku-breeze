@@ -1,7 +1,8 @@
 import { BackSide, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Vector3, type Material, type Mesh, type Object3D, type WebGLProgramParametersWithUniforms } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { VehicleModel } from '../../player/models/kit';
-import { patchMaterial } from '../../render/patches';
+import { addLampLight } from '../../render/lampLight';
+import { addSkyReflection, patchMaterial } from '../../render/patches';
 import { addDamage, damageDepthMaterial, kindOf, type DamageKind, type DamageOptions } from './damage';
 
 /** Several wrecks of one shape drawn together: a mesh per material, instanced, each instance with its row of the damage texture. */
@@ -12,7 +13,7 @@ export class WreckLayer {
   private count = 0;
 
   constructor(
-    parts: { geometry: BufferGeometry; material: Material; shadow: boolean }[],
+    parts: { geometry: BufferGeometry; material: Material; shadow: boolean; order?: number }[],
     options: DamageOptions,
     readonly capacity: number,
     painted: boolean,
@@ -35,6 +36,7 @@ export class WreckLayer {
       mesh.receiveShadow = true;
       mesh.customDepthMaterial = depth;
       mesh.name = name;
+      mesh.renderOrder = part.order ?? 0;
       // Shown but empty until the first frame, so the warm-up compiles it, shadows too.
       mesh.count = 0;
       this.meshes.push(mesh);
@@ -116,13 +118,19 @@ function wreckMaterial(source: Material, kind: DamageKind): Material {
  * car's own frame and joined by material, so each wreck is an instance and all of them cost one
  * draw per material.
  */
-export function bakeWreck(model: VehicleModel, capacity: number): WreckLayer {
+export function bakeWreck(model: VehicleModel, capacity: number, name = 'wreck-player'): WreckLayer {
   const root = model.root;
   root.updateWorldMatrix(true, true);
   const toCar = root.matrixWorld.clone().invert();
   const local = new Matrix4();
-  const groups = new Map<Material, { kind: DamageKind; shadow: boolean; list: BufferGeometry[] }>();
-  const rest = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.6, metalness: 0.15 });
+  const groups = new Map<Material, { kind: DamageKind; shadow: boolean; order: number; list: BufferGeometry[] }>();
+  const rest = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.6, metalness: 0.05 });
+  const bare = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.3, metalness: 1 });
+  addSkyReflection(bare, 0.5);
+  for (const m of [rest, bare]) {
+    addLampLight(m, { perVertex: true, height: '0.8' });
+    m.userData.snow = 0;
+  }
   const visit = (o: Object3D): void => {
     if (!o.visible && o !== root) return;
     const mesh = o as Mesh;
@@ -143,6 +151,7 @@ export function bakeWreck(model: VehicleModel, capacity: number): WreckLayer {
         const part = new BufferGeometry();
         part.setAttribute('position', position);
         part.setAttribute('normal', normal);
+        if (g.getAttribute('color')) part.setAttribute('color', floats(g, 'color', 3, null));
         if (g.getAttribute('uv')) part.setAttribute('uv', floats(g, 'uv', 2, null));
         const index = new Uint32Array(Math.min(p.count, total - p.start));
         for (let i = 0; i < index.length; i++) {
@@ -151,22 +160,28 @@ export function bakeWreck(model: VehicleModel, capacity: number): WreckLayer {
           index[i] = g.index ? g.index.getX(at) : at;
         }
         part.setIndex(new BufferAttribute(index, 1));
-        // Only the vertices it uses.
-        const own = part.toNonIndexed();
+        // Only the vertices it uses, if it's a part of the mesh.
+        const own = parts.length > 1 ? part.toNonIndexed() : part;
+        if (!own.index) own.setIndex(Array.from({ length: own.getAttribute('position').count }, (_, i) => i));
         const std = material as MeshStandardMaterial;
         let key = material;
         const kind = kindOf(mesh, material);
         if (kind === 'other' && !std.map && !std.transparent && std.isMeshStandardMaterial) {
           // Trim, tires, the seats: one draw together, each in its color.
-          key = rest;
+          key = std.metalness > 0.6 ? bare : rest;
           const n = own.getAttribute('position').count;
           const c = new Float32Array(n * 3);
-          for (let i = 0; i < n; i++) std.color.toArray(c, i * 3);
+          const tint = std.vertexColors ? own.getAttribute('color') : null;
+          for (let i = 0; i < n; i++) {
+            c[i * 3] = std.color.r * (tint?.getX(i) ?? 1);
+            c[i * 3 + 1] = std.color.g * (tint?.getY(i) ?? 1);
+            c[i * 3 + 2] = std.color.b * (tint?.getZ(i) ?? 1);
+          }
           own.setAttribute('color', new BufferAttribute(c, 3));
           own.deleteAttribute('uv');
         }
         let entry = groups.get(key);
-        if (!entry) groups.set(key, (entry = { kind, shadow: false, list: [] }));
+        if (!entry) groups.set(key, (entry = { kind, shadow: false, order: mesh.renderOrder, list: [] }));
         entry.shadow ||= mesh.castShadow;
         entry.list.push(own);
       }
@@ -174,12 +189,12 @@ export function bakeWreck(model: VehicleModel, capacity: number): WreckLayer {
     for (const c of o.children) visit(c);
   };
   visit(root);
-  const parts = [...groups].map(([material, { kind, shadow, list }]) => {
+  const parts = [...groups].map(([material, { kind, shadow, order, list }]) => {
     const uv = list.every((g) => g.getAttribute('uv'));
     if (!uv) for (const g of list) g.deleteAttribute('uv');
     const geometry = mergeGeometries(list, false)!;
     geometry.computeBoundingSphere();
-    return { geometry, material: wreckMaterial(material, kind), shadow };
+    return { geometry, material: wreckMaterial(material, kind), shadow, order };
   });
-  return new WreckLayer(parts, { mode: 'wreck' }, capacity, false, 'wreck-player');
+  return new WreckLayer(parts, { mode: 'wreck' }, capacity, false, name);
 }

@@ -18,7 +18,18 @@ Every outside asset used in Baku Breeze, with its source and license.
 
 ## Vehicles, people and trees
 
-The car, the bike and its rider (`src/player/models/`) are modeled in code, as are the traffic cars (`src/world/traffic.ts`, from the same car model), the pedestrians (`src/world/pedestrians.ts`) and the trees (`src/world/trees.ts`, `src/world/treeCrowns.ts`). Their leaf textures and the number plate are painted on a canvas at startup. No outside models, textures, or photos are used.
+The bike and its rider, the car's driver and the plain stand-in car (`src/player/models/`) are modeled in code (the player's own car is not: see "The player's car" below), as are the traffic cars (`src/world/traffic.ts`, from the same car model), the pedestrians (`src/world/pedestrians.ts`) and the trees (`src/world/trees.ts`, `src/world/treeCrowns.ts`). Their leaf textures and the number plate are painted on a canvas at startup. No outside models, textures, or photos are used.
+
+## The player's car (2026-12-22)
+
+- **Ferrari 458 Italia** by vicent091036: `public/data/car/ferrari.glb` (computers) and `public/data/car/ferrari-low.glb` (phones).
+  - Source: https://sketchfab.com/3d-models/ferrari-458-italia-57bf6cc56931426e87494f554df1dab6, as distributed in the three.js examples: https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/models/gltf/ferrari.glb
+  - License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. The Sketchfab page no longer opened when checked on 2026-12-22; the license is as recorded for this file and that page in three.js's own asset list, https://github.com/mrdoob/three.js/issues/23089.
+  - Changes: parts merged and simplified, recolored, and compressed (`tools/car/pack.mjs`); a driver modeled in code was added. No affiliation with or endorsement by Ferrari.
+- **Engine loops**: `public/data/car/engine-0.wav`, `engine-1.wav` and `engine-2.wav`, from "racing car engine sound loops" by domasx2.
+  - Source: https://opengameart.org/content/racing-car-engine-sound-loops. License: CC0. Changes: trimmed and resampled to 22 kHz.
+- **Tire squeal**: `public/data/car/squeal.wav`, from "Car tire squeal skid loop" by audible-edge (Tom Haigh), submitted by qubodup.
+  - Source: https://opengameart.org/content/car-tire-squeal-skid-loop. License: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. Changes: resampled to 22 kHz.
 
 ## Landmarks
 

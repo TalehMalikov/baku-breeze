@@ -73,6 +73,7 @@ html[data-page='view'] body {
 /* The city's own controls wait until the journey lands. */
 html.intro-playing .time-panel,
 html.intro-playing .credits,
+html.intro-playing .compass,
 html.intro-playing .toast,
 html.intro-playing .menu,
 html.intro-playing .menu-backdrop {
@@ -81,6 +82,7 @@ html.intro-playing .menu-backdrop {
 }
 html[data-page] .time-panel,
 html[data-page] .credits,
+html[data-page] .compass,
 html[data-page] .toast:not(.visible) {
   transition: opacity 1.6s ease;
 }

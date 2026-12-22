@@ -8,7 +8,7 @@ export interface HudState {
 const INTRO = 'Right-click for places, modes and controls';
 const INTRO_SECONDS = 6;
 const TOAST_SECONDS = 1.8;
-const TOUCH_HINT = 'Drag to move · pinch to zoom · twist to turn · two fingers up or down to tilt · hold for the menu';
+const TOUCH_HINT = 'Drag to move · pinch to zoom · twist or slide the compass to turn · two fingers up or down to tilt · hold for the menu';
 const TOUCH_HINT_GESTURES = 4; // the touch hint fades after this many gestures...
 const TOUCH_HINT_SECONDS = 25; // ...or this long
 

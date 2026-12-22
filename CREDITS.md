@@ -108,6 +108,15 @@ The round 13 rebuild (2026-12-21) was also compared side by side with press phot
 
 Where Commons had nothing, these press and fund photo pages were looked at for reference only (nothing from them is in the repository): the Nargis Fund's 2026–27 opening gallery (https://nargisfund.com/az/fairs/soyuq-ll-r-i-sti-ur-k-2026-2027-acilis/), Day.Az (https://news.day.az/azerinews/1877756.html), AZƏRTAC (https://azertag.az/en/xeber/baku_on_new_years_eve_new_years_trees_lights_and_moments_of_joy-3928907, https://azertag.az/en/xeber/baku_prepares_for_arrival_of_the_new_year___photos-2870944) and 1news.az (https://1news.az/az/news/20251215125241713-Baki-yeni-ile-bele-hazirlashir-FOTO).
 
+## Winter (2026-12-21)
+
+Modeled in code (`src/render/snowCover.ts`, `src/render/season.ts`, `src/world/snowfall.ts`); nothing downloaded is shipped. The snow, the slush on roads and paths, the bare trees, the overcast sky and the winter sea were compared side by side with these photos of Baku in snow, looked at only (nothing from them is in the repository):
+
+- Wikimedia Commons: "Baku in winter.jpg" (CC BY-SA 3.0, 2014, https://commons.wikimedia.org/wiki/File:Baku_in_winter.jpg), "Khagani Garden Winter.jpg" (public domain, 2013, https://commons.wikimedia.org/wiki/File:Khagani_Garden_Winter.jpg), "Nizami Park Winter9.jpg" (CC BY-SA 4.0, 2015, https://commons.wikimedia.org/wiki/File:Nizami_Park_Winter9.jpg), "СНЕГ.jpg", "Снег в Баку.jpg" and "СНЕГ В БАКУ.jpg" (CC0, January 2024), and the Panoramio photos "Cuma", "Beauty Of Gray" and "Bembeyaz" (CC BY-SA 3.0, February 2012)
+- Pixabay (Pixabay License), a January 2024 series: https://pixabay.com/photos/baku-azerbaijan-snow-view-nature-8512666/ and its neighbours 8512677, 8512680, 8512682, 8512683, 8512687 and 8512694
+- Pexels (Pexels License): https://www.pexels.com/photo/winter-view-of-baku-flame-towers-and-old-city-33451666/ and https://www.pexels.com/photo/winter-view-of-baku-with-iconic-flame-towers-34010212/
+- Press and stock pages, all rights reserved, for reference only: Xinhua (22 February 2025, https://english.news.cn/asiapacific/20250222/bf23056a64524ed3870b05ae334a8371/c.html and https://english.news.cn/20250222/178bfb5e58e741ce9925ea2e9a2e328a/c.html), AzerNews (https://www.azernews.az/travel/108316.html), Oxu.az (https://oxu.az/cemiyyet/qarli-bakinin-gece-goruntusu-fotoreportaj), Wanderon (https://wanderon.in/blogs/snowfall-in-baku, https://wanderon.in/blogs/baku-in-january), Qafqazinfo and Primeinfo, and Dreamstime and Vecteezy previews
+
 ## Intro traveller (2026-12-21)
 
 The intro's traveller (`public/intro/traveller.glb`, and `traveller-low.glb` for phones) is a human model made in Blender with MPFB (MakeHuman for Blender), shaped, dressed and posed by `tools/avatar/build_avatar.py` and compressed by `tools/avatar/pack.mjs`. The owner's photos were looked at only: nothing of them is in the model or its textures.

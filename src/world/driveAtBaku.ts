@@ -376,6 +376,33 @@ interface Laid {
 /** Laid districts not yet taken, by base URL (so `attachNow` can tell without waiting). */
 const ready = new Map<string, Laid>();
 
+/** Downloads a file in a worker (fetchWorker.ts), so it keeps coming while the page is busy; on the page if there's no worker. */
+function fetchOffThread(url: string): Promise<ArrayBuffer> {
+  const onPage = () =>
+    fetch(url).then((res) => {
+      if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);
+      return res.arrayBuffer();
+    });
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./fetchWorker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return onPage();
+  }
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<{ buffer?: ArrayBuffer; error?: string }>) => {
+      worker.terminate();
+      if (e.data.buffer) resolve(e.data.buffer);
+      else reject(new Error(e.data.error));
+    };
+    worker.onerror = () => {
+      worker.terminate();
+      onPage().then(resolve, reject);
+    };
+    worker.postMessage({ url: new URL(url, location.href).href });
+  });
+}
+
 /**
  * Downloads, parses and lays the district (see DriveAtBaku.prefetch): meshopt decodes in
  * workers and images decode off the main thread; laying it onto the terrain goes a slice per frame.
@@ -383,10 +410,7 @@ const ready = new Map<string, Laid>();
 async function layDistrict(base: string, terrain: Terrain): Promise<Laid> {
   const suffix = DAB_SMALL ? '-low' : '';
   const url = `${base}district${suffix}.glb`;
-  const model = fetch(url).then((res) => {
-    if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);
-    return res.arrayBuffer();
-  });
+  const model = fetchOffThread(url);
   void model.then(() => performance.mark('load:dab-fetched'), () => undefined);
   const info = fetch(`${base}district${suffix}.json`).then((res) => {
     if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);

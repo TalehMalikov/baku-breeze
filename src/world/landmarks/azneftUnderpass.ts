@@ -101,6 +101,8 @@ const DRUM = 4.77; // the cornice's foot
 const COURSE = 0.45;
 const BLOCK = 1.05;
 const PLINTH = 6.55; // the low step round it
+const STEP = 0.12;
+const APRON = 7.9; // the pale ring of pavers round the step
 const SOFFIT = 4.6; // where the gilded soffit leaves the drum inside
 const DOME_R = 6.0; // the glass rises from just inside the cornice's crown
 const DOME_Y = 5.19;
@@ -126,8 +128,10 @@ const FLOOR: Tag = [AZ.marble, 2, 0.8, INSIDE];
 const TREADS: Tag = [AZ.marble, 2, 0, INSIDE];
 const WHITE: Tag = [AZ.marble, 0, 1.2, INSIDE];
 const PINK: Tag = [AZ.marble, 1, 1.2, 0];
+/** Inside the open stairwells, lit by their wall lamps after dark. */
+const PINK_IN: Tag = [AZ.marble, 1, 1.2, 0.55];
 const PINK_TOP: Tag = [AZ.marble, 1, 0, 0];
-const CREAM_STEP: Tag = [AZ.marble, 2, 0, 0];
+const CREAM_STEP: Tag = [AZ.marble, 2, 0, 0.55];
 const GOLD: Tag = [AZ.gold, 0.62, 0, INSIDE];
 const LAMP: Tag = [AZ.lamp, 1, 0, 0];
 const DIM_LAMP: Tag = [AZ.lamp, 0.35, 0, 0];
@@ -325,14 +329,15 @@ function pavilion(
     gHi = Math.max(gHi, h);
     gLo = Math.min(gLo, h);
   }
-  const F = gHi + 0.1;
+  // A low step over the paving (on average; the paving falls a little toward the sea).
+  const F = (gHi + gLo) / 2 + 0.13;
   const rel = (r: number, y: number, phi: number): V2 => [r * phi, y - F];
   const ring = (r: number, n: number): V2[] => Array.from({ length: n }, (_, k) => {
     const p = f.polar(r, (k / n) * Math.PI * 2, 0);
     return [p[0], p[2]] as V2;
   });
-  // The ground's drapes leave the rotunda to its own floor.
-  addDrapeCut(ring(PLINTH + 0.02, 32).flat());
+  // The ground's drapes leave the rotunda and its apron to them.
+  addDrapeCut(ring(APRON + 0.03, 40).flat());
   const clear = ring(12.5, 24);
   clearProps(clear.flat(), { trees: true, lamps: true, promenade: true });
 
@@ -342,8 +347,27 @@ function pavilion(
 
   // The step round it and its riser.
   main.tag = PLAIN;
-  revolve(main, f, [[PLINTH, gLo - 0.1], [PLINTH, F]], 64, rel);
+  revolve(main, f, [[PLINTH, F - STEP - 0.1], [PLINTH, F]], 64, rel);
   revolve(main, f, [[PLINTH, F], [R_OUT - 0.02, F]], 64, (r, _y, phi) => [r * phi, r]);
+  // A ring of pale pavers round it, graded from the step's foot to the paving (the ground here falls toward the sea).
+  main.tag = [AZ.stone, 0.45, 0.6, 0];
+  {
+    const n = 64;
+    const at = (r: number, k: number, y: number | null): V3 => {
+      const p = f.polar(r, (k / n) * Math.PI * 2, 0);
+      return [p[0], y ?? terrain.heightAt(p[0], p[2]) + DRAPE_LIFT + 0.01, p[2]];
+    };
+    for (let k = 0; k < n; k++) {
+      const a = at(PLINTH, k, F - STEP);
+      const b = at(PLINTH, k + 1, F - STEP);
+      const c = at(APRON, k + 1, null);
+      const d = at(APRON, k, null);
+      const u0 = (k / n) * Math.PI * 2 * APRON;
+      const u1 = ((k + 1) / n) * Math.PI * 2 * APRON;
+      const nrm = normalize(cross3(sub3(c, a), sub3(d, b)));
+      main.face([a, b, c, d], nrm[1] > 0 ? nrm : [-nrm[0], -nrm[1], -nrm[2]], [[u0, PLINTH], [u1, PLINTH], [u1, APRON], [u0, APRON]]);
+    }
+  }
 
   // The arcade, bay by bay: bay b's middle at b * 30 degrees from the axis, the piers between.
   const step = (Math.PI * 2) / BAYS;
@@ -478,7 +502,9 @@ function pavilion(
     const r = DOME_R * (1 - k / 10);
     outer.push([r, yOn(r)]);
   }
-  glass.floodlit = false;
+  // High over the lamps: the street's light doesn't reach it.
+  glass.floodlit = true;
+  glass.ground = F - 20;
   glass.tag = [AZ.dome, 0, 0, 0];
   revolve(glass, f, outer, 96, ribUv);
   const inner: V2[] = [];
@@ -966,10 +992,10 @@ function stairwell(main: MeshBuilder, iron: MeshBuilder, w: Stairwell, terrain: 
   for (const side of [-1, 1]) {
     const o = side * hw;
     const nrm: V3 = [-eo[0] * side, 0, -eo[2] * side];
-    main.tag = PINK;
+    main.tag = PINK_IN;
     main.face([P(0, o, floor - 0.1), P(L, o, floor - 0.1), P(L, o, g), P(0, o, g)], nrm, [[0, floor - 0.1 - g], [L, floor - 0.1 - g], [L, 0], [0, 0]]);
   }
-  main.tag = PINK;
+  main.tag = PINK_IN;
   const endN: V3 = [-eu[0], 0, -eu[2]];
   const m0 = -mouthW / 2;
   const m1 = mouthW / 2;
@@ -1132,8 +1158,7 @@ function plaza(site: Site, terrain: Terrain): Mesh {
       builder.triangle(a[0], a[1], c[0], c[1], d[0], d[1]);
     }
   };
-  annulus(PLINTH - 0.1, PLINTH + 0.9, new Color(0.78, 0.74, 0.66));
-  annulus(PLINTH + 0.9, 13, new Color(0.6, 0.6, 0.59));
+  annulus(APRON - 0.05, 13, new Color(0.6, 0.6, 0.59));
   const material = surfaceMaterial();
   addGroundDetail(material);
   addLampLight(material);
@@ -1154,7 +1179,7 @@ function pavilionShell(site: Site, terrain: Terrain): Mesh[] {
     gHi = Math.max(gHi, h);
     gLo = Math.min(gLo, h);
   }
-  const F = gHi + 0.1;
+  const F = (gHi + gLo) / 2 + 0.13;
   const ring = (r: number, n: number): V2[] => Array.from({ length: n }, (_, k) => {
     const p = f.polar(r, (k / n) * Math.PI * 2, 0);
     return [p[0], p[2]] as V2;

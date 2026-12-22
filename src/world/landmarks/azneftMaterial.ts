@@ -69,10 +69,12 @@ float azLine( float x, float w, float fw ) {
 }
 /** Veins in marble round world point p: thin wandering lines (0..1). */
 float azVeins( vec3 p, float sharp ) {
-	float n = azFbm( p * 0.8 );
-	float v = abs( sin( ( p.x * 0.55 + p.y * 0.9 + p.z * 0.4 + n * 5.5 ) * 2.1 ) );
-	float fine = abs( sin( ( p.x * 1.3 - p.y * 0.6 + p.z * 1.1 + azFbm( p * 2.3 + 5.0 ) * 4.0 ) * 3.7 ) );
-	return max( 1.0 - smoothstep( 0.0, sharp, v ), 0.5 * ( 1.0 - smoothstep( 0.0, sharp * 0.6, fine ) ) );
+	float n = azFbm( p * 1.1 );
+	float v = abs( sin( ( p.x * 0.7 + p.y * 1.2 + p.z * 0.5 + n * 3.2 ) * 3.3 ) );
+	float fine = abs( sin( ( p.x * 1.9 - p.y * 0.8 + p.z * 1.6 + azFbm( p * 3.1 + 5.0 ) * 2.6 ) * 6.1 ) );
+	// Veins fade in and out along their length, as in real stone.
+	float along = smoothstep( 0.35, 0.7, azNoise( p * 0.9 + 11.0 ) );
+	return along * max( 1.0 - smoothstep( 0.0, sharp, v ), 0.45 * ( 1.0 - smoothstep( 0.0, sharp * 0.7, fine ) ) );
 }
 #define SNOW_SHELTER azSheltered
 `;
@@ -108,6 +110,8 @@ export function azneftMaterial(): MeshStandardMaterial {
 	float azShade = 1.0; // the share of the sun and sky that reaches it (the passage's dark)
 	float azLight = 0.0; // lit by the pavilion's own lamps after dark
 	float azBig = azNoise( vAzW / 7.0 + 2.3 );
+	// 1 once twilight is over (cityLights peaks at the windows' brightness, 0.7: render/lighting.ts).
+	float azNight = clamp( cityLights / 0.7, 0.0, 1.0 );
 	if ( azKind == ${AZ.stone}.0 ) {
 		// Absheron limestone, a warm yellow cream, in big sawn blocks with fine joints.
 		vec3 cream = vec3( 0.66, 0.5, 0.27 );
@@ -148,9 +152,9 @@ export function azneftMaterial(): MeshStandardMaterial {
 		}
 		if ( tone < 0.5 ) {
 			// White marble veined with gray (the passage, the pavilion's stairwell).
-			float v = azVeins( p, 0.09 );
+			float v = azVeins( p, 0.05 );
 			float cloud = azFbm( p * 0.35 );
-			diffuseColor.rgb = mix( vec3( 0.7, 0.69, 0.66 ) * ( 0.92 + 0.12 * cloud ), vec3( 0.3, 0.3, 0.31 ), v * 0.75 );
+			diffuseColor.rgb = mix( vec3( 0.72, 0.71, 0.68 ) * ( 0.93 + 0.1 * cloud ), vec3( 0.42, 0.42, 0.43 ), v * 0.5 );
 			azRough = 0.2;
 		} else if ( tone < 1.5 ) {
 			// Pinkish beige, in streaky bands along the slab (the open stairwells' walls).
@@ -194,7 +198,7 @@ export function azneftMaterial(): MeshStandardMaterial {
 			// Inside: pale glass, the sky's light through it by day, warm with the lamps after dark.
 			diffuseColor.rgb = mix( vec3( 0.7, 0.74, 0.77 ), vec3( 0.12, 0.12, 0.12 ), rib );
 			azRough = 0.4;
-			azAlways = vec3( 0.62, 0.7, 0.8 ) * ( 1.0 - rib ) * ( 1.0 - cityLights ) * 1.1;
+			azAlways = vec3( 0.6, 0.68, 0.78 ) * ( 1.0 - rib ) * ( 1.0 - azNight ) * 0.9;
 			azGlow = vec3( 1.0, 0.74, 0.46 ) * ( 1.0 - rib ) * 0.1;
 		}
 	} else if ( azKind == ${AZ.dark}.0 ) {
@@ -226,8 +230,8 @@ export function azneftMaterial(): MeshStandardMaterial {
 		float tone = vAzTag.y;
 		vec3 c;
 		if ( tone < 0.25 ) {
-			float v = azVeins( vAzW, 0.09 );
-			c = mix( vec3( 0.7, 0.7, 0.68 ), vec3( 0.32, 0.32, 0.33 ), v * 0.7 );
+			float v = azVeins( vAzW, 0.05 );
+			c = mix( vec3( 0.72, 0.71, 0.68 ), vec3( 0.42, 0.42, 0.43 ), v * 0.5 );
 			azRough = 0.15;
 		} else if ( tone < 0.75 ) {
 			float cloud = azFbm( vAzW * 0.9 );
@@ -242,9 +246,9 @@ export function azneftMaterial(): MeshStandardMaterial {
 		azAlways = c * vec3( 1.0, 0.86, 0.68 ) * 0.28 * ( 0.08 + 0.92 * exp( - depth / 9.0 ) );
 	} else if ( azKind == ${AZ.glass}.0 ) {
 		// Seen through: the steel and the steps beyond, a green tinge at the edges.
-		diffuseColor.rgb = vec3( 0.2, 0.23, 0.22 );
-		azRough = 0.1;
-		azMetal = 0.35;
+		diffuseColor.rgb = vec3( 0.36, 0.4, 0.39 );
+		azRough = 0.08;
+		azMetal = 0.2;
 	}
 	// No snow under the pavilion's dome, nor underground.
 	float azSheltered = azKind == ${AZ.passage}.0 ? 1.0 : 0.0;
@@ -258,7 +262,7 @@ export function azneftMaterial(): MeshStandardMaterial {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n\tmetalnessFactor = azMetal;')
       .replace(
         '#include <aomap_fragment>',
-        '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= azShade;\n\treflectedLight.directSpecular *= azShade;\n\treflectedLight.indirectDiffuse *= azShade;\n\treflectedLight.indirectSpecular *= azShade;\n\t// Under the dome the polished stone and steel mirror the arcade and the glass, not the open sky.\n\tif ( azSheltered > 0.5 && azKind != ' + AZ.dome + '.0 ) { reflectedLight.indirectSpecular *= 0.35; reflectedLight.indirectDiffuse *= 0.85; }',
+        '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= azShade;\n\treflectedLight.directSpecular *= azShade;\n\treflectedLight.indirectDiffuse *= azShade;\n\treflectedLight.indirectSpecular *= azShade;\n\t// Under the dome the polished stone and steel mirror the arcade and the glass, not the open sky.\n\tif ( azSheltered > 0.5 && azKind != ' + AZ.dome + '.0 ) { reflectedLight.indirectSpecular *= 0.35; reflectedLight.indirectDiffuse *= vec3( 1.0, 0.86, 0.68 ); }',
       )
       .replace(
         '#include <emissivemap_fragment>',

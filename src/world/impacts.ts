@@ -13,6 +13,7 @@ import { PlayerCrash } from './crash/playerCrash';
 import { Smoke } from './crash/smoke';
 import { dentFrom, ENGINE, isThin, WRECK_ID, Wrecks, type CarShape } from './crash/wrecks';
 import { Obstacles, type BodyOwner } from './obstacles';
+import { posts } from './posts';
 import { SCAN_STATS, scanSolids, SOLID_CELL, type SolidLayer } from './solidGrid';
 import type { Terrain } from './terrain';
 import type { Pedestrians } from './pedestrians';
@@ -220,7 +221,9 @@ export class Impacts implements BodyOwner {
           const ox = c.x - f.x;
           const oz = c.z - f.z;
           const along = ox * fx + oz * fz;
-          return Math.abs(ox * fz - oz * fx) < 2.6 && along < 9 + c.len / 2 && along > -14 - c.len / 2;
+          // (Nor crossing right by it.)
+          if (ox * ox + oz * oz < (4 + c.len / 2) ** 2) return true;
+          return Math.abs(ox * fz - oz * fx) < 2.6 && along < 9 + c.len / 2 && along > -10 - c.v * 1.6 - c.len / 2;
         });
         if (!busy) return f;
       }
@@ -233,6 +236,7 @@ export class Impacts implements BodyOwner {
   draw(dt: number, camera: Camera): void {
     this.primer.visible = false;
     this.wrecks.update(dt);
+    this.traffic?.separate();
     camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.smoke.begin(dt);
@@ -314,6 +318,10 @@ export class Impacts implements BodyOwner {
    * finds its solid things: on a computer right away, on a phone the first time the player gets on wheels.
    */
   start(scene: Scene, district: Promise<unknown> | null): void {
+    // The trees' trunks are solid at once, like the street furniture (not those up on a terrace or a roof).
+    forEachTrunk((x, z, r, above) => {
+      if (r > 0 && above < 1) posts.post(x, z, r);
+    });
     const ready = () => {
       if (this.ready) return;
       this.ready = true;
@@ -374,17 +382,13 @@ export class Impacts implements BodyOwner {
   }
 
   /**
-   * Starts finding the solid things in the background (nearest to `near` first): the trees'
-   * trunks at once, then the static meshes a few milliseconds a frame.
+   * Starts finding the solid things in the background (nearest to `near` first): the static
+   * meshes, a few milliseconds a frame.
    */
   scan(near: { x: number; z: number }): Promise<void> {
     if (this.scanning) return this.scanning;
     const grid = this.obstacles.grid;
     const t0 = performance.now();
-    // Trunks standing on the ground (not up on a terrace or a roof).
-    forEachTrunk((x, z, r, above) => {
-      if (above < 1) grid.disc(x, z, r);
-    });
     const skipped = this.skipped;
     this.scanning = scanSolids(grid, this.roots, this.terrain, (o) => skipped.has(o), near, () => (this.driving ? SCAN_BUDGET_DRIVING : SCAN_BUDGET)).then(() => {
       this.scanSeconds = (performance.now() - t0) / 1000;
@@ -404,7 +408,7 @@ export class Impacts implements BodyOwner {
   trunksNear(x: number, z: number, r: number): number[][] {
     const out: number[][] = [];
     forEachTrunk((tx, tz, tr, above) => {
-      if (above < 1 && Math.hypot(tx - x, tz - z) < r) out.push([tx, tz, tr]);
+      if (tr > 0 && above < 1 && Math.hypot(tx - x, tz - z) < r) out.push([tx, tz, tr]);
     });
     return out;
   }

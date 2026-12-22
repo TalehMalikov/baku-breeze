@@ -116,16 +116,18 @@ export function azadliqTraffic(data: CityData): CityData {
   const b1 = [sa + da * 30, sc + dc * 30];
   const b2 = [startA, arcC + 25];
   const b3 = [startA, arcC];
-  for (let k = 1; k <= 40; k++) {
-    const u = k / 40;
+  // (In steps of a few meters: finer ones, rounded to the data's decimeters, would make the lanes
+  // far out from the line waver.)
+  for (let k = 1; k <= 14; k++) {
+    const u = k / 14;
     const v = 1 - u;
     const w = [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u];
     push(w[0] * b0[0] + w[1] * b1[0] + w[2] * b2[0] + w[3] * b3[0], w[0] * b0[1] + w[1] * b1[1] + w[2] * b2[1] + w[3] * b3[1]);
   }
   // Round into the avenue.
   const centerA = startA + radius;
-  for (let k = 1; k <= 24; k++) {
-    const th = (k / 24) * (Math.PI / 2);
+  for (let k = 1; k <= 9; k++) {
+    const th = (k / 9) * (Math.PI / 2);
     push(centerA - radius * Math.cos(th), arcC - radius * Math.sin(th));
   }
   pts.push(jx, jz);

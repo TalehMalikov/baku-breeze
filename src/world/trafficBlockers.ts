@@ -9,6 +9,8 @@ export interface TrafficBlocker {
   heading: number;
   halfLength: number;
   halfWidth: number;
+  /** Moves it, if it's something another car can push out of itself (a wreck). */
+  push?(dx: number, dz: number): void;
 }
 
 const blockers = new Map<number, TrafficBlocker>();

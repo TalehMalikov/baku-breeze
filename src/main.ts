@@ -494,7 +494,8 @@ renderer.setAnimationLoop((timestamp) => {
   music.update(dt, camera);
   updateTrees(camera, altitude);
   crossroads.update(dt, camera);
-  traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);
+  traffic.setPlayerCar(player.hold ? null : player.vehicle); // (hidden while a drive ends: its wreck stands there)
+  traffic.update(dt, camera, !player.hold && player.groundPosition(playerSpot) ? playerSpot : null);
   busStops?.update(camera, altitude);
   pedestrians.update(dt, camera);
   impacts.draw(dt, camera);

@@ -4,16 +4,14 @@ import type { Terrain } from './terrain';
 /**
  * Everything solid at a car's height, as a fine grid of occupied cells: what a
  * car (or a bike) must not drive through beyond the buildings' walls, which the
- * collision world (collision.ts) already has. It is filled two ways:
- *
- * - by scanning the city's static meshes (the landmarks, street furniture, bus
- *   shelters, traffic lights, railings, the district's buildings and walls, the
- *   New Year fair): every steep face with a part between BAND[0] and BAND[1]
- *   above the ground marks the cells it stands in. So the Maiden Tower, a lamp
- *   post, a bench's legs, a bollard, a market stall's wall and the Boulevard's
- *   balustrade all block, while kerbs, paving and lawns don't;
- * - by stamping discs where trees stand (their meshes move with the camera, so
- *   they come from the props instead).
+ * collision world (collision.ts) already has, and the posts, trunks and street
+ * furniture registered where they stand (posts.ts). It is filled by scanning the
+ * city's static meshes (the landmarks, fountains, railings, the district's
+ * buildings and walls, the New Year fair): every steep face with a part between
+ * BAND[0] and BAND[1] above the ground marks the cells it stands in. So the
+ * Maiden Tower, a bollard, a market stall's wall and the Boulevard's balustrade
+ * all block, while kerbs, paving and lawns don't, nor do hedges, shrubs, flower
+ * beds and grass.
  *
  * Cells are SOLID_CELL meters, kept as bits in TILE x TILE tiles (only where
  * something stands). Queries read the cells round a car: a few hundred bits.
@@ -71,19 +69,6 @@ export class SolidGrid {
     this.setCell(Math.floor(x / SOLID_CELL), Math.floor(z / SOLID_CELL), layer);
   }
 
-  /** Marks every cell whose middle is within r of (x, z) (and the cell under it). */
-  disc(x: number, z: number, r: number, layer: SolidLayer = 'base'): void {
-    const reach = r + SOLID_CELL * 0.35;
-    this.set(x, z, layer);
-    for (let ix = Math.floor((x - reach) / SOLID_CELL); ix <= Math.floor((x + reach) / SOLID_CELL); ix++) {
-      for (let iz = Math.floor((z - reach) / SOLID_CELL); iz <= Math.floor((z + reach) / SOLID_CELL); iz++) {
-        const cx = (ix + 0.5) * SOLID_CELL - x;
-        const cz = (iz + 0.5) * SOLID_CELL - z;
-        if (cx * cx + cz * cz <= reach * reach) this.setCell(ix, iz, layer);
-      }
-    }
-  }
-
   /** Whether cell (ix, iz) is solid. */
   solidCell(ix: number, iz: number): boolean {
     const tx = Math.floor(ix / TILE);
@@ -122,6 +107,10 @@ function solidMaterial(m: Material | Material[]): boolean {
   return list.some((x) => !(x.transparent && (!x.depthWrite || x.blending !== NormalBlending)) && x.visible !== false);
 }
 
+/** Hedges, shrubs, flower beds and grass, by name: a car or a walker goes through them (see also `leafy`). */
+const PLANTS = /hedge|shrub|grass|planting|carnation|flower|-leaves$/i;
+/** Drawn only near the camera, so registered where they stand instead (posts.ts); and the clipped thujas. */
+const POSTED = /^(traffic-light-poles|traffic-light-heads|pedestrian-lights|road-sign-poles|road-signs|bus-shelters|bus-shelter-glass|bus-stop-poles|street-lamps|bench|benchModern|barrel|ringBin|planter|planterRed|thuja)$/;
 /** Names of meshes that look solid but aren't there to bump into (water, light, cloth, things that move). */
 const NOT_SOLID = /water|jet|spray|glow|beam|cone|flood|led|light-|lights|strings|shadow|cloth|state-flag|snow|wake|halo|ray|funicular-cars|night|fog|mist|haze/i;
 
@@ -147,7 +136,7 @@ export async function scanSolids(
       if ((mesh.isMesh || (o as InstancedMesh).isInstancedMesh) && !(o as { isPoints?: boolean }).isPoints && mesh.geometry?.getAttribute('position')) {
         const inst = (o as InstancedMesh).isInstancedMesh ? (o as InstancedMesh) : null;
         const moving = inst && inst.instanceMatrix.usage === DynamicDrawUsage;
-        if (!moving && solidMaterial(mesh.material) && !NOT_SOLID.test(o.name)) {
+        if (!moving && solidMaterial(mesh.material) && !NOT_SOLID.test(o.name) && !PLANTS.test(o.name) && !POSTED.test(o.name)) {
           const g = mesh.geometry;
           if (!g.boundingSphere) g.computeBoundingSphere();
           const s = g.boundingSphere!;
@@ -179,6 +168,18 @@ export async function scanSolids(
     spent += performance.now() - from;
     if (import.meta.env.DEV) SCAN_STATS.push([job.mesh.name || job.mesh.parent?.name || '?', Math.round(spent * 10) / 10]);
   }
+}
+
+/**
+ * Which vertices of a mesh of many things are leaves or blooms: the props' material marks them
+ * with a negative `lit`, and Victory Park's stone tints its box hedges green. Null if none are.
+ */
+function leafy(g: BufferGeometry): ((i: number) => boolean) | null {
+  const lit = g.getAttribute('lit');
+  if (lit) return (i) => lit.getX(i) < -0.5;
+  const tag = g.getAttribute('tag');
+  if (tag && tag.itemSize === 4) return (i) => tag.getW(i) > 1.5 && tag.getY(i) > 1.8 * tag.getX(i) && tag.getY(i) > 1.8 * tag.getZ(i);
+  return null;
 }
 
 /** A prop's solid columns in its own space: x, z, lowest and highest y of its steep faces there. */
@@ -319,6 +320,7 @@ class Scanner {
     const first = Math.max(0, Math.floor(range.start / 3));
     const last = Math.min(tris, Number.isFinite(range.count) ? first + Math.floor(range.count / 3) : tris);
     const idx = index ? index.array : null;
+    const leaves = leafy(g);
     let work = 0;
     for (let t = first; t < last; t++) {
       const a = (idx ? idx[t * 3] : t * 3) * 3;
@@ -328,6 +330,7 @@ class Scanner {
       const by = w[b + 1];
       const cy = w[c + 1];
       work++;
+      if (leaves?.(a / 3)) continue;
       if ((ay > hi && by > hi && cy > hi) || (ay < lo && by < lo && cy < lo)) continue;
       work += this.face(w[a], ay, w[a + 2], w[b], by, w[b + 2], w[c], cy, w[c + 2]);
       if (work > 6000) {

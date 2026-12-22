@@ -214,6 +214,7 @@ export class Wrecks {
       len: shape.halfLength * 2, half: shape.halfWidth, bus: shape.bus, round: style < 0, dead: 0, pitch: 0, roll: 0, moving: true, age: 0, born: this.time, damage: row,
       worst: 0, smoke: 0, fire: -1, blocker: trafficBlockers.add(spot), spot, oil: false,
     };
+    spot.push = (dx, dz) => this.nudge(w, dx, dz);
     this.slots[slot] = w;
     this.list.push(w);
     this.settle(w);
@@ -280,6 +281,21 @@ export class Wrecks {
       this.knock(w, px, pz, jx / j, jz / j, j / w.shape.mass);
     }
     if (j > 0 || dx * dx + dz * dz > 1e-8) w.moving = true;
+  }
+
+  /** Moves a wreck out of another car it reaches into, as far as the walls let it. */
+  private nudge(w: Wreck, dx: number, dz: number): void {
+    w.x += dx;
+    w.z += dz;
+    const half = Math.max(w.shape.halfLength - w.half, 0.1);
+    const fx = -Math.sin(w.heading) * half;
+    const fz = -Math.cos(w.heading) * half;
+    const h = this.hit;
+    if (this.world.obstacles.deepest(w.x + fx, w.z + fz, w.x - fx, w.z - fz, w.half, h, false)) {
+      w.x += h.nx * h.depth;
+      w.z += h.nz * h.depth;
+    }
+    this.settle(w);
   }
 
   private inertia(w: Wreck): number {

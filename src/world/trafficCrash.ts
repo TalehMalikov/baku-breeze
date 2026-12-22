@@ -138,6 +138,24 @@ export class TrafficCrashes {
     this.crashes.splice(this.crashes.indexOf(c), 1);
   }
 
+  /** The cars knocked loose. */
+  *ids(): IterableIterator<number> {
+    for (const c of this.crashes) yield c.car.id;
+  }
+
+  /** Moves a knocked car out of another it reaches into, as far as the walls let it. */
+  nudge(car: CrashCar, dx: number, dz: number): void {
+    car.x += dx;
+    car.z += dz;
+    const w = TrafficCrashes.halfWidth(car);
+    const half = Math.max(car.len / 2 - w, 0.1);
+    const fx = -Math.sin(car.heading) * half;
+    const fz = -Math.cos(car.heading) * half;
+    if (!this.obstacles?.deepest(car.x + fx, car.z + fz, car.x - fx, car.z - fz, w, this.hit, false)) return;
+    car.x += this.hit.nx * this.hit.depth;
+    car.z += this.hit.nz * this.hit.depth;
+  }
+
   get count(): number {
     return this.crashes.length;
   }

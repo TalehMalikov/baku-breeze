@@ -511,7 +511,7 @@ function palaceTrees(trees: [number, number, TreeSpecies, number][], terrain: Te
     for (const mesh of [leaves, wood]) {
       mesh.computeBoundingSphere();
       mesh.castShadow = mesh.receiveShadow = true;
-      mesh.name = `palace-trees-${sp}`;
+      mesh.name = `palace-trees-${sp}${mesh === leaves ? '-leaves' : ''}`;
       out.push(mesh);
     }
   }

@@ -23,7 +23,7 @@ import { carLamps, carSnowColor } from './carLamps';
 import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
 import type { BodyOwner, Obstacles } from './obstacles';
 import type { Terrain } from './terrain';
-import { trafficBlockers } from './trafficBlockers';
+import { trafficBlockers, type TrafficBlocker } from './trafficBlockers';
 import { TrafficCrashes } from './trafficCrash';
 import { createTrafficMaterial } from './trafficMaterial';
 import { lanePoint, turnPoint, turnReach, type PathPoint } from './trafficPaths';
@@ -98,6 +98,7 @@ const STAND_BACK = 4.5;
 const WAIT_WRECK = 0.6;
 const WAIT_PLAYER = 2.5;
 const WAIT_KNOCKED = 7;
+const FOLLOW = 14; // seconds after one has gone round it that the next follows without waiting
 const PASS_SPEED = 4.5; // m/s while going round
 const ROUND_LENGTHS = [9, 7, 5.5, 4];
 const BACK_UP = 1.3; // m/s in reverse
@@ -429,6 +430,11 @@ export class Traffic implements BodyOwner {
   /** Every car's box, the wrecks' and the player's car's. */
   private readonly space = new TrafficSpace(COUNT + BLOCKERS + 1);
   private blockerCount = 0;
+  private readonly blocker: TrafficBlocker[] = [];
+  /** The car last taken out as a wreck. */
+  private taken = -1;
+  /** When a car last went round each standing item. */
+  private readonly roundAt = new Float64Array(PLAYER + 1).fill(-1e9);
   /** The player's car, and seconds it has stood still. */
   private playerCar: PlayerVehicle | null = null;
   private playerStill = 0;
@@ -1022,7 +1028,7 @@ export class Traffic implements BodyOwner {
     }
     if (!n) return;
     const hl = car.hl;
-    const hw = car.hw + SIDE;
+    const hw = car.hw + (car.round !== 0 ? SIDE * 0.6 : SIDE); // (going round something it has been found to fit)
     let free = 0;
     for (let ds = 0.5; ds <= reach; ds += ds < 8 ? 0.75 : 1.8) {
       this.pose(car, ds);
@@ -1485,18 +1491,74 @@ export class Traffic implements BodyOwner {
     this.playerCar = car;
   }
 
-  /** Puts what stands in the carriageway for good (wrecks), and the player's car, among the boxes. */
-  private standing(dt: number): void {
+  /** Puts the wrecks (and whoever lies in the road) among the boxes, where they are now. */
+  private blockers(): void {
     const S = this.space;
     let n = 0;
     if (trafficBlockers.size) {
       for (const b of trafficBlockers.all()) {
         if (n >= BLOCKERS) break;
+        this.blocker[n] = b;
         S.set(COUNT + n++, b.x, b.z, b.heading, b.halfLength, b.halfWidth);
       }
     }
     for (let k = n; k < this.blockerCount; k++) S.remove(COUNT + k);
     this.blockerCount = n;
+  }
+
+  /**
+   * Eases apart the cars knocked loose and the wrecks that reach into another car (they slide as
+   * capsules, so their corners can): every frame, once they have moved. Those driving stay where they are.
+   */
+  separate(): void {
+    if (!trafficBlockers.size && !this.crashes.count) return;
+    this.blockers();
+    for (const id of this.crashes.ids()) {
+      const car = this.cars[id];
+      this.space.set(id, car.x, car.z, car.heading, car.hl, car.hw);
+    }
+    for (const id of this.crashes.ids()) this.pushOut(id);
+    for (let k = 0; k < this.blockerCount; k++) if (this.blocker[k].push) this.pushOut(COUNT + k);
+  }
+
+  /** Whether item o can be pushed aside: a wreck, or a car knocked loose. */
+  private pushable(o: number): boolean {
+    return o < COUNT ? this.crashes.active(o) : o < PLAYER && this.blocker[o - COUNT].push !== undefined;
+  }
+
+  private pushOut(i: number): void {
+    const S = this.space;
+    const n = S.gather(i, S.x[i], S.z[i], S.hl[i] + S.hw[i]);
+    // (Pushing moves items between the hash's cells, not in this list.)
+    for (let k = 0; k < n; k++) {
+      const o = S.near[k];
+      if (o === PLAYER || (o >= COUNT && !this.pushable(o))) continue;
+      const d = S.apart(i, o);
+      if (d <= 0.004) continue;
+      const by = Math.min(d + 0.01, 0.15);
+      const share = this.pushable(o) ? 0.5 : 1;
+      const { outX, outZ } = S;
+      this.nudge(i, outX * by * share, outZ * by * share);
+      if (share < 1) this.nudge(o, -outX * by * share, -outZ * by * share);
+    }
+  }
+
+  private nudge(i: number, dx: number, dz: number): void {
+    if (i < COUNT) {
+      const car = this.cars[i];
+      this.crashes.nudge(car, dx, dz);
+      this.space.set(i, car.x, car.z, car.heading, car.hl, car.hw);
+    } else {
+      const b = this.blocker[i - COUNT];
+      b.push!(dx, dz);
+      this.space.set(i, b.x, b.z, b.heading, b.halfLength, b.halfWidth);
+    }
+  }
+
+  /** Puts what stands in the carriageway for good (wrecks), and the player's car, among the boxes. */
+  private standing(dt: number): void {
+    const S = this.space;
+    this.blockers();
     const p = this.playerCar;
     if (p) {
       const { x, z } = p.position;
@@ -1616,9 +1678,9 @@ export class Traffic implements BodyOwner {
         car.roundLen = len;
         car.roundHold = Math.max(to + 1 + car.axleR - len, 0);
         const total = 2 * len + car.roundHold + car.axle;
-        const blocked = this.standingAhead(car, Math.min(total + 2, 45), SIDE * 0.7);
+        const blocked = this.standingAhead(car, Math.min(total + 2, 45), SIDE * 1.3);
         const oncoming = !lane.oneway && base + out - car.hw < 0.15;
-        if (!blocked && (!oncoming || this.oncomingClear(car, total, car.behind > 14))) return true;
+        if (!blocked && (!oncoming || (this.roomBeyond(i, car, total) && this.oncomingClear(car, total, car.behind > 7 || this.following(car))))) return true;
         car.round = 0;
         if (!blocked) return false; // room enough, but someone is coming: wait
       }
@@ -1629,6 +1691,34 @@ export class Traffic implements BodyOwner {
       car.pause = 0;
     }
     return false;
+  }
+
+  /** Whether the lane has room to come back into, `total` meters on (not left standing beside the wreck, out in the oncoming lane, by a queue past it). */
+  private roomBeyond(i: number, car: Car, total: number): boolean {
+    // (Counting everyone ahead as if they had to stop in a queue at the end of the stretch.)
+    let room = this.lanes[car.lane].length - (car.s + total);
+    let some = false;
+    for (let o = this.head[car.lane]; o >= 0; o = this.chain[o]) {
+      const c = this.cars[o];
+      if (o === i || c.sub !== car.sub || c.s <= car.s) continue;
+      some = true;
+      room -= c.len + MIN_GAP;
+    }
+    return !some || room > car.hl;
+  }
+
+  /** Meters car o, out in the oncoming lane round something and facing `car`, has to go before it is back in its own (0: it isn't). */
+  private stillOut(o: number, car: Car): number {
+    if (o >= COUNT) return 0;
+    const c = this.cars[o];
+    const S = this.space;
+    if (c.round >= 0 || S.fx[o] * S.fx[car.id] + S.fz[o] * S.fz[car.id] > -0.5) return 0;
+    return Math.max(2 * c.roundLen + c.roundHold - c.roundGo + 1, 0);
+  }
+
+  /** Whether another has just gone round what this car stands behind: it goes after it, as a queue does. */
+  private following(car: Car): boolean {
+    return car.seen >= 0 && this.time - this.roundAt[car.seen] < FOLLOW;
   }
 
   /** How far right of its lane a car moving over still is. */
@@ -1687,7 +1777,9 @@ export class Traffic implements BodyOwner {
     const node = this.lanes[car.lane].to;
     const mine = this.holds(i, node) || car.s < 12;
     const theirs = this.holds(o, this.lanes[other.lane].to) || other.s < 12;
-    const first = mine !== theirs ? mine : i < o;
+    // (One out round something goes before whoever it meets there.)
+    const out = this.stillOut(i, other) > 0;
+    const first = out !== this.stillOut(o, car) > 0 ? out : mine !== theirs ? mine : i < o;
     if (first) {
       if (car.jam > 1 && car.past !== o) {
         car.past = o;
@@ -1695,7 +1787,7 @@ export class Traffic implements BodyOwner {
         car.seenIn = 0;
       }
     }
-    if (car.jam > (first ? 9 : 4)) {
+    if (car.jam > (first ? (out ? 25 : 9) : 4)) {
       car.jam = 0;
       car.back = 5;
       car.pause = first ? 1 : 4;
@@ -1830,7 +1922,10 @@ export class Traffic implements BodyOwner {
         const ox = car.x;
         const oz = car.z;
         const oh = car.heading;
+        this.taken = -1;
         const loose = this.crashes.step(car, step, this.px, this.pz, this.ph, this.cars);
+        // (It hit something hard enough to be a wreck: this is another car now, elsewhere.)
+        if (this.taken === i) continue;
         // Steering back it waits for whoever is in the way (sliding, it knocks them loose instead).
         const slow = Math.hypot(car.x - ox, car.z - oz) < 3 * step || Math.hypot(car.x - ox, car.z - oz) > 40 * step;
         if (slow && this.space.blocks(i, car.x, car.z, car.heading, TOUCH) >= 0) {
@@ -1902,7 +1997,17 @@ export class Traffic implements BodyOwner {
       if (car.seen >= 0 && car.unstick <= 0) {
         const patience = this.patienceFor(car.seen);
         behind = patience < Infinity;
-        const g = Math.max(behind && car.round === 0 ? car.seenGap - STAND_BACK : car.seenGap, 0.1);
+        let g = Math.max(behind && car.round === 0 ? car.seenGap - STAND_BACK : car.seenGap, 0.1);
+        // One coming the other way out in this lane, round something: leave it the room it needs to get back in.
+        const back = car.round === 0 ? this.stillOut(car.seen, car) : 0;
+        if (back > 0) {
+          g = car.seenGap - back;
+          if (g < -0.6 && car.v < 0.3 && car.back <= 0 && car.pause <= 0) {
+            car.back = Math.min(-g, 5);
+            car.pause = 0.5;
+          }
+          g = Math.max(g, 0.1);
+        }
         if (g < gap) {
           gap = g;
           leadSpeed = car.seenSpeed;
@@ -1972,7 +2077,9 @@ export class Traffic implements BodyOwner {
         if (o.bus && o.lane === car.lane && o.sub === car.sub && (o.dwell > 0 || o.stopLane === o.lane)) this.moveOver(i, car, map);
       }
       // Behind something that won't move: round it.
-      if (behind && car.behind > this.patienceFor(car.seen) && (this.frame + i) % 12 === 0 && this.goRound(i, car, map)) {
+      const past = car.seen;
+      if (behind && (car.behind > this.patienceFor(past) || this.following(car)) && (this.frame + i) % 12 === 0 && this.goRound(i, car, map)) {
+        this.roundAt[past] = this.time;
         car.seenIn = 0;
         car.behind = 0;
       }
@@ -2152,6 +2259,47 @@ export class Traffic implements BodyOwner {
   shove(id: number, dx: number, dz: number, jx: number, jz: number, px: number, pz: number): void {
     const car = this.cars[id];
     if (car && car.lane >= 0) this.crashes.shove(car, dx, dz, jx, jz, px, pz);
+  }
+
+  /** Every car, for wrecks sliding into them (those not on a lane right now stand nowhere). */
+  get all(): readonly Car[] {
+    return this.cars;
+  }
+
+  /** Takes a car that has been wrecked out of the traffic: another drives on somewhere else in its place. */
+  takeOut(id: number): void {
+    const car = this.cars[id];
+    this.taken = id;
+    // (Its wreck stands there from now on, for whoever still moves this frame.)
+    this.blockers();
+    if (this.place(car)) return;
+    this.crashes.clear(id);
+    this.releaseAll(car);
+    this.relink(id, -1);
+    this.space.remove(id);
+    car.lane = -1;
+    car.v = 0;
+    car.x = car.z = 1e6;
+  }
+
+  /** The vehicle types' detailed geometries, by style (the buses last), for drawing their wrecks. */
+  get shapes(): BufferGeometry[] {
+    return this.near.map((l) => l.mesh.geometry);
+  }
+
+  /** Calls `fn` with points every few meters along every driving lane within `r` of (x, z), and the way it runs. */
+  forEachLanePoint(x: number, z: number, r: number, fn: (x: number, z: number, heading: number) => void): void {
+    const at = this.sample;
+    this.lanes.forEach((lane, i) => {
+      if (!this.weights[i] || lane.length < 12 || Math.hypot(lane.mx - x, lane.mz - z) > r + lane.length / 2) return;
+      for (const off of this.offsets[i]) {
+        let seg = 0;
+        for (let s = 6; s < lane.length - 5; s += 5) {
+          seg = sampleLane(lane, s, off, seg, at);
+          if (Math.hypot(at.x - x, at.z - z) < r) fn(at.x, at.z, Math.atan2(-at.dx, -at.dz));
+        }
+      }
+    });
   }
 
   private draw(camera: Camera, altitude: number): void {

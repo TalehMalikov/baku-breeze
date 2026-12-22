@@ -5,7 +5,7 @@ import type { Input } from './input';
 import { carBeamUniforms } from '../render/lampLight';
 import { cityLightUniforms } from '../render/patches';
 import { TireEffects } from './tireEffects';
-import { BIKE, CAR, Vehicle, type Ground } from './vehicle';
+import { BIKE, CAR, Vehicle, type DriveControls, type Ground } from './vehicle';
 import { createBikeModel, createCarModel, emptyModel } from './vehicleModels';
 
 export const MODES = ['walk', 'bike', 'car', 'fly'] as const;
@@ -58,6 +58,12 @@ export class Player {
   readonly vehicles = new Group();
   /** Everything solid a car or bike can't pass through (and the traffic's cars, which block walkers too). */
   obstacles: Obstacles | null = null;
+
+  /** While set the controls do nothing (a drive has just ended in a crash). */
+  hold = false;
+  /** Changes what the driver's controls do to a damaged car (world/crash/playerCrash.ts). */
+  handicap: ((c: DriveControls, v: Vehicle) => void) | null = null;
+  private readonly controls: DriveControls = { throttle: 0, brake: 0, steer: 0, boost: false, handbrake: false };
 
   readonly car: Vehicle;
   readonly bike: Vehicle;
@@ -267,7 +273,23 @@ export class Player {
     }
   }
 
+  /** Puts the player in the car afresh, standing at (x, z). */
+  newCar(x: number, z: number, heading: number): void {
+    if (this.mode !== 'car') this.setMode('car');
+    this.car.place(x, z, heading, this.obstacles);
+    this.car.model.root.visible = true;
+    this.orbitYaw = 0;
+    this.orbitPitch = 0;
+    this.chaseReady = false;
+  }
+
   update(dt: number, input: Input): void {
+    if (this.hold) {
+      this.horn = false;
+      input.consumeLook();
+      input.consumeWheel();
+      return;
+    }
     if (this.ride && (input.wasPressed('Tab') || MODES.some((_, i) => input.wasPressed(`Digit${i + 1}`)))) this.ride = null;
     if (input.wasPressed('Tab')) this.setMode(MODES[(MODES.indexOf(this.mode) + 1) % MODES.length]);
     MODES.forEach((m, i) => {
@@ -307,17 +329,14 @@ export class Player {
         this.unstickAge = 0;
         v.unstick(this.obstacles);
       }
-      v.update(
-        dt,
-        {
-          throttle: MathUtils.clamp(f, 0, 1),
-          brake: MathUtils.clamp(-f, 0, 1),
-          steer: MathUtils.clamp(r - turn, -1, 1),
-          boost: fast,
-          handbrake: input.isDown('Space'),
-        },
-        this.obstacles,
-      );
+      const c = this.controls;
+      c.throttle = MathUtils.clamp(f, 0, 1);
+      c.brake = MathUtils.clamp(-f, 0, 1);
+      c.steer = MathUtils.clamp(r - turn, -1, 1);
+      c.boost = fast;
+      c.handbrake = input.isDown('Space');
+      this.handicap?.(c, v);
+      v.update(dt, c, this.obstacles);
       this.updateVehicleLook(dt, look);
       return;
     }
@@ -458,7 +477,7 @@ export class Player {
   private headlights(): void {
     const beam = carBeamUniforms.carBeam.value;
     const night = cityLightUniforms.cityLights.value;
-    if (this.mode !== 'car' || night <= 0) {
+    if (this.mode !== 'car' || this.hold || night <= 0) {
       beam.w = 0;
       return;
     }

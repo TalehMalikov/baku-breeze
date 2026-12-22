@@ -155,6 +155,30 @@ export class TrafficSpace {
     return -1;
   }
 
+  /** How far items i and o reach into each other; the way i is best pushed out goes into (outX, outZ). */
+  apart(i: number, o: number): number {
+    const dx = this.x[i] - this.x[o];
+    const dz = this.z[i] - this.z[o];
+    let best = Infinity;
+    for (let k = 0; k < 4; k++) {
+      const b = k < 2 ? i : o;
+      const ax = k & 1 ? -this.fz[b] : this.fx[b];
+      const az = k & 1 ? this.fx[b] : this.fz[b];
+      const ri = this.hl[i] * Math.abs(this.fx[i] * ax + this.fz[i] * az) + this.hw[i] * Math.abs(this.fx[i] * az - this.fz[i] * ax);
+      const ro = this.hl[o] * Math.abs(this.fx[o] * ax + this.fz[o] * az) + this.hw[o] * Math.abs(this.fx[o] * az - this.fz[o] * ax);
+      const at = dx * ax + dz * az;
+      const d = ri + ro - Math.abs(at);
+      if (d <= 0) return 0;
+      if (d >= best) continue;
+      best = d;
+      this.outX = at < 0 ? -ax : ax;
+      this.outZ = at < 0 ? -az : az;
+    }
+    return best;
+  }
+  outX = 0;
+  outZ = 0;
+
   /** Whether a box here touches nothing but `self`. */
   free(self: number, x: number, z: number, heading: number, hl: number, hw: number): boolean {
     const fx = -Math.sin(heading);

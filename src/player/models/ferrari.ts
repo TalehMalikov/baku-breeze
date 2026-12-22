@@ -50,11 +50,14 @@ export const carPartsNow = (): CarParts | null => loaded;
 
 /** Downloads and unpacks the car (once). */
 export function loadCarParts(base: string): Promise<CarParts> {
-  return (loading ??= load(base).then((p) => (loaded = p)));
+  return (loading ??= load(base, LOW).then((p) => (loaded = p)));
 }
 
-async function load(base: string): Promise<CarParts> {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}ferrari${LOW ? '-low' : ''}.glb`);
+/** The lighter car, for the wrecks away from the camera (on a phone it is the car). */
+export const loadLightCarParts = (base: string): Promise<CarParts> => (LOW ? loadCarParts(base) : load(base, true));
+
+async function load(base: string, light: boolean): Promise<CarParts> {
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}ferrari${light ? '-low' : ''}.glb`);
   const geometry = new Map<string, BufferGeometry>();
   const steering = { position: new Vector3(), quaternion: new Quaternion() };
   const scale = new Matrix4();

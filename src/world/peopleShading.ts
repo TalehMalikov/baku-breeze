@@ -1,4 +1,5 @@
-import { MeshDepthMaterial, MeshStandardMaterial } from 'three';
+import { DataTexture, FloatType, MeshDepthMaterial, MeshStandardMaterial, NearestFilter, RGBAFormat } from 'three';
+import { QUALITY } from '../render/quality';
 import { addLampLight } from '../render/lampLight';
 import { patchMaterial } from '../render/patches';
 import { HEAD, HEMS, J, LIMB, POSE, REGION, SIT_HIP, STYLE, WEAR } from './peopleBody';
@@ -16,11 +17,23 @@ import { HEAD, HEMS, J, LIMB, POSE, REGION, SIT_HIP, STYLE, WEAR } from './peopl
 const f = (v: number) => v.toFixed(4);
 
 /**
- * Bodies knocked down by a car (knockdowns.ts) are posed from this array, six vec4s each: the ragdoll pose,
- * its slot in the array in place of the stride (iAnim.z). Shared by every people material.
+ * Bodies knocked down by a car (knockdowns.ts) are posed from this texture, a row of six texels each: the
+ * ragdoll pose, its row in place of the stride (iAnim.z). After the ragdolls' rows, those of the people
+ * lying dead (crash/bodies.ts). Shared by every people material.
  */
 export const RAG_SLOTS = 8;
-export const ragUniform = { value: new Float32Array(RAG_SLOTS * 24) };
+export const BODY_SLOTS = QUALITY.low ? 24 : 40;
+const ragTexture = new DataTexture(new Float32Array((RAG_SLOTS + BODY_SLOTS) * 24), 6, RAG_SLOTS + BODY_SLOTS, RGBAFormat, FloatType);
+ragTexture.minFilter = ragTexture.magFilter = NearestFilter;
+ragTexture.needsUpdate = true;
+export const ragUniform = {
+  value: ragTexture,
+  /** Writes a pose (24 joint values) into a row. */
+  set(row: number, values: Float32Array): void {
+    (ragTexture.image.data as Float32Array).set(values, row * 24);
+    ragTexture.needsUpdate = true;
+  },
+};
 const style = (k: keyof typeof STYLE) => `pStyle( ${STYLE[k][0]}, ${STYLE[k][1]} )`;
 const wears = (k: keyof typeof WEAR) => `pWears( ${WEAR[k]} )`;
 const isLimb = (k: keyof typeof LIMB) => `( abs( limb - ${f(LIMB[k])} ) < 0.5 )`;
@@ -40,7 +53,7 @@ attribute vec4 iColA;
 attribute vec4 iColB;
 attribute vec4 iAnim;
 attribute vec4 iBody;
-uniform vec4 pRag[ ${RAG_SLOTS * 6} ];
+uniform highp sampler2D pRag;
 const float P_HEMS[ 6 ] = float[ 6 ]( ${HEMS.map(f).join(', ')} );
 const float P_HAIR[ 4 ] = float[ 4 ]( 1.535, 1.47, 1.4, 1.32 );
 const float P_PUFF[ 4 ] = float[ 4 ]( 0.006, 0.024, 0.003, 0.005 );
@@ -200,13 +213,13 @@ vec3 pPose( vec3 p, vec3 n, out mat3 R, out vec3 obj ) {
 	if ( fabric == 1 ) abd += 0.05;
 	if ( rag ) {
 		// Knocked down: every angle from the ragdoll (knockdowns.ts), legs spread and twisted at the hips, the chest bent sideways too.
-		int b = int( amp + 0.5 ) * 6;
-		vec4 r0 = pRag[ b ];
-		vec4 r1 = pRag[ b + 1 ];
-		vec4 r2 = pRag[ b + 2 ];
-		vec4 r3 = pRag[ b + 3 ];
-		vec4 r4 = pRag[ b + 4 ];
-		vec4 r5 = pRag[ b + 5 ];
+		int b = int( amp + 0.5 );
+		vec4 r0 = texelFetch( pRag, ivec2( 0, b ), 0 );
+		vec4 r1 = texelFetch( pRag, ivec2( 1, b ), 0 );
+		vec4 r2 = texelFetch( pRag, ivec2( 2, b ), 0 );
+		vec4 r3 = texelFetch( pRag, ivec2( 3, b ), 0 );
+		vec4 r4 = texelFetch( pRag, ivec2( 4, b ), 0 );
+		vec4 r5 = texelFetch( pRag, ivec2( 5, b ), 0 );
 		thR = r0.x; thL = r0.y; knR = r0.z; knL = r0.w;
 		abR = r1.x; abL = r1.y; twR = r1.z; twL = r1.w;
 		ftR = r2.x; ftL = r2.y;

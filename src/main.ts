@@ -19,7 +19,7 @@ import { loadLandmarkData, type LandmarkData } from './data/landmarkData';
 import { loadPropsData, type PropsData } from './data/propsData';
 import { loadTerrainData } from './data/terrainData';
 import { Input } from './player/input';
-import { carPartsNow, createFerrari, loadCarParts } from './player/models/ferrari';
+import { carPartsNow, createFerrari, loadCarParts, loadLightCarParts } from './player/models/ferrari';
 import { Player } from './player/player';
 import { TouchControls } from './player/touch';
 import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink';
@@ -263,6 +263,8 @@ const impacts = new Impacts(city.collision, terrain);
 player.obstacles = impacts.obstacles;
 impacts.setTraffic(traffic);
 impacts.setPeople(pedestrians);
+impacts.setPlayer(player, post);
+scene.add(impacts.group);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
@@ -299,7 +301,10 @@ const dress = (root: Object3D): void => root.traverse((o) => {
   }
 });
 dress(scene);
-player.car.onModel.push((model) => dress(model.root));
+player.car.onModel.push((model) => {
+  dress(model.root);
+  dress(impacts.group); // its wrecks
+});
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 mark('patched');
@@ -332,13 +337,27 @@ if (!carParts) {
   carLoading
     .then(async (parts) => {
       const model = createFerrari(parts);
+      const wrecks = impacts.setCarModel(model);
       dress(model.root);
+      dress(wrecks);
       model.root.visible = false;
       scene.add(model.root);
       await warmUp(renderer, scene, camera, model.root);
+      await warmUp(renderer, scene, camera, wrecks);
       player.car.setModel(model);
     })
     .catch((err: unknown) => console.warn('The car model is unavailable (a plain one stands in):', err));
+}
+// The wrecks' lighter model, in the background too (a phone's car is light as it is).
+if (!QUALITY.low) {
+  carLoading
+    .then(() => loadLightCarParts(CAR_BASE))
+    .then(async (parts) => {
+      const wrecks = impacts.wrecks.setLightModel(createFerrari(parts));
+      dress(wrecks);
+      await warmUp(renderer, scene, camera, wrecks);
+    })
+    .catch((err: unknown) => console.warn('The lighter car is unavailable (wrecks keep the full one):', err));
 }
 // With the intro, the regular hint waits until the journey lands in the city.
 if (!intro) hud.setStatus(null);
@@ -436,7 +455,9 @@ if (import.meta.env.DEV) (window as unknown as { baku: Record<string, unknown> }
 renderer.setAnimationLoop((timestamp) => {
   governor.begin();
   timer.update(timestamp);
-  const dt = Math.min(timer.getDelta(), 0.1);
+  const real = Math.min(timer.getDelta(), 0.1);
+  // (The city's time runs slow for a moment when a crash ends a drive.)
+  const dt = real * impacts.timeScale;
 
   season.update(dt);
   boatTour.update(dt, camera);
@@ -447,9 +468,11 @@ renderer.setAnimationLoop((timestamp) => {
   } else {
     touch.update(dt);
     impacts.update(player);
+    impacts.crash?.update(real);
     player.update(dt, input);
     input.endFrame();
     player.applyTo(camera, dt);
+    impacts.crash?.camera(camera, real);
   }
 
   // Keep the shadowed area just ahead of the camera, sized to how much ground is in view.
@@ -471,10 +494,11 @@ renderer.setAnimationLoop((timestamp) => {
   music.update(dt, camera);
   updateTrees(camera, altitude);
   crossroads.update(dt, camera);
-  traffic.setPlayerCar(player.vehicle);
-  traffic.update(dt, camera, player.groundPosition(playerSpot) ? playerSpot : null);
+  traffic.setPlayerCar(player.hold ? null : player.vehicle); // (hidden while a drive ends: its wreck stands there)
+  traffic.update(dt, camera, !player.hold && player.groundPosition(playerSpot) ? playerSpot : null);
   busStops?.update(camera, altitude);
   pedestrians.update(dt, camera);
+  impacts.draw(dt, camera);
   updateStreetFurniture(camera, altitude, timer.getElapsed());
   updateSea(timer.getElapsed());
   snowfall.update(dt, camera, terrain);
@@ -483,7 +507,8 @@ renderer.setAnimationLoop((timestamp) => {
   renderer.toneMappingExposure = lighting.exposure;
   post.setBloom(lighting.exposure, lighting.darkness);
 
-  const driven = player.mode === 'car' && !intro?.active ? player.car : null;
+  // (Not once a crash has ended the drive: the engine's dead, and the next car isn't there yet.)
+  const driven = player.mode === 'car' && !intro?.active && !player.hold ? player.car : null;
   carSounds.update(dt, driven?.car ?? null, driven?.speed ?? 0, player.horn);
   speedometer.update(driven?.car ?? null, driven?.speed ?? 0);
   hud.update({ mode: player.mode, flySpeed: player.flySpeed });
@@ -492,6 +517,6 @@ renderer.setAnimationLoop((timestamp) => {
     compass?.update(player.yaw, !player.vehicle);
     thumbStick?.show(!intro?.active && !player.travelling && (player.mode !== 'fly' || touch.atStreetLevel));
   }
-  post.render(dt);
+  post.render(real);
   governor.end();
 });

@@ -57,14 +57,16 @@ export const WINTER = {
   day: 0.42,
   dayTint: new Color(0.92, 0.96, 1.0),
   /** Lit from below by the city at night. */
-  night: new Color(0.0105, 0.0078, 0.0062),
+  night: new Color(0.045, 0.03, 0.025),
   /** Ambient light from it, relative to summer's skylight. */
   skylight: 2.1,
   /** Haze density, relative to summer's clear air. */
   haze: 5.5,
+  /** The tone curve's color boost (post.ts TONE_LOOK.saturation in summer): overcast light is muted. */
+  saturation: 1.1,
   /** Exposure, in stops, by day and at night. */
   exposureDay: 0.95,
-  exposureNight: 0.0,
+  exposureNight: 0.5,
 };
 
 /** Smooth 0..1 ramp as x goes from a to b (either direction). */

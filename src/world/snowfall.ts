@@ -23,10 +23,10 @@ import { season } from '../render/season';
  * Lit by the overcast sky by day and after dark by the street lamps' baked light map, so the
  * flakes glow warm in the sodium pools. Phones get fewer flakes.
  */
-const NEAR = { count: QUALITY.low ? 2600 : 9000, box: [26, 18, 26] };
+const NEAR = { count: QUALITY.low ? 2600 : 9000, box: [18, 14, 18] };
 const FAR = { count: QUALITY.low ? 2400 : 9000, box: [90, 44, 90] };
-/** Flake radius in meters (a few millimetres to a centimetre and a half, wet clumps at the top). */
-const SIZE: [number, number] = [0.006, 0.016];
+/** Flake radius in meters (wet flakes clumped together, up to two centimetres; drawn a little blurred, as a camera sees them). */
+const SIZE: [number, number] = [0.008, 0.02];
 const FALL = 1.15; // m/s, as snowflakes fall in still air
 const WIND = [0.55, 1.6]; // m/s toward +x, +z: the khazri from the north-northwest
 
@@ -87,8 +87,8 @@ void main() {
 		l *= vec2( exp( - max( h - 4.0, 0.0 ) / 2.5 ), exp( - max( h - 8.0, 0.0 ) / 4.0 ) );
 		vLamp = ( l.r * vec3( 1.0, 0.6, 0.28 ) + l.g * vec3( 1.0, 0.78, 0.54 ) ) * 1.9 * ( lampCityLights / 0.7 );
 	}
-	// Falling: a touch longer than wide.
-	mv.xy += corner * drawn * vec2( 1.0, 1.25 );
+	// Falling: drawn longer than wide, the streak it makes in a frame.
+	mv.xy += corner * drawn * vec2( 1.0, 1.5 );
 	gl_Position = projectionMatrix * mv;
 }`;
 

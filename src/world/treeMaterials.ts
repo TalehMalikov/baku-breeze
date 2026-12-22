@@ -234,11 +234,15 @@ function addTwigs(material: MeshStandardMaterial): void {
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
-float twigW = max( fwidth( vMapUv.x ), fwidth( vMapUv.y ) ) * 170.0; // outside the branch: twig cells per pixel
+float twigW = max( fwidth( vMapUv.x ), fwidth( vMapUv.y ) ); // outside the branch: atlas per pixel
 if ( vTreeTwig > 0.0 ) {
+	// Fine twigs close by; farther off, where they'd shimmer, coarser gaps keep the crown see-through.
 	float twig = treeNoise( vec3( vMapUv * 170.0, 1.7 ) ) * 0.6 + treeNoise( vec3( vMapUv * 430.0, 5.3 ) ) * 0.4;
-	twig = mix( twig, 0.5, clamp( twigW * 1.2 - 0.3, 0.0, 1.0 ) );
-	diffuseColor.a *= mix( 1.0, smoothstep( 0.4, 0.6, twig ) * 1.25, vTreeTwig );
+	float twigFar = clamp( twigW * 170.0 * 1.2 - 0.3, 0.0, 1.0 );
+	float twigFarthest = clamp( twigW * 55.0 * 1.2 - 0.3, 0.0, 1.0 );
+	twig = mix( twig, treeNoise( vec3( vMapUv * 55.0, 3.1 ) ), twigFar );
+	twig = mix( twig, 0.5, twigFarthest );
+	diffuseColor.a *= mix( 1.0, mix( smoothstep( 0.4, 0.6, twig ) * 1.25, 0.45, twigFarthest ), vTreeTwig );
 	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1, 0.088, 0.077 ) * ( 0.75 + 0.5 * twig ), vTreeTwig );
 }`,
       );

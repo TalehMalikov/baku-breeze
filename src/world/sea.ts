@@ -146,7 +146,7 @@ diffuseColor.rgb *= mix( vec3( 0.85, 0.92, 0.95 ), vec3( 1.12, 1.18, 1.1 ), smoo
 // blue; night photos of the bay show it near black, a mirror for the lights around it.
 diffuseColor.rgb *= 1.0 - 0.8 * seaNight;
 // In winter the Caspian is dark and cold, a gray green under the overcast, and rougher on the khazri.
-diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.5, 0.6, 0.56 ), seaWinter );
+diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.64, 0.41, 0.25 ), seaWinter );
 diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.74, 0.79, 0.81 ), seaFoam * 0.6 );`,
       )
       .replace(

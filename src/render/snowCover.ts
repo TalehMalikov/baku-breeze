@@ -54,6 +54,10 @@ float snowNoise( vec2 p ) {
 	f = f * f * ( 3.0 - 2.0 * f );
 	return mix( mix( snowHash( i ), snowHash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( snowHash( i + vec2( 0.0, 1.0 ) ), snowHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
 }
+// Where people have walked the snow into slush: broad smooth patches, 0 to 1.
+float snowTrod( vec3 p, float fine ) {
+	return smoothstep( 0.42, 0.8, snowNoise( p.xz * 0.16 + 3.0 ) * 0.75 + fine * 0.25 );
+}
 // Noise that fades to 0.5 where its cells shrink below a pixel (px: meters per pixel / cell size).
 float snowNoiseAA( vec2 p, float px ) {
 	return mix( snowNoise( p ), 0.5, clamp( px * 1.5 - 0.5, 0.0, 1.0 ) );
@@ -79,27 +83,35 @@ const GROUND = /* glsl */ `
 		if ( gKind > 8.5 ) {
 			// The junctions: churned slush.
 			cover = mix( 0.55, 0.3, busy ) * ( 0.4 + 1.2 * snowBroad );
+			slush = 0.8;
 		} else {
 			float lanes = max( 1.0, floor( ( gOneway ? 2.0 : 1.0 ) * half_ / ${LANE_WIDTH.toFixed(2)} + 0.25 ) );
 			float laneW = gOneway ? 2.0 * half_ / lanes : half_ / lanes;
 			float pos = gOneway ? gRoad.y + half_ : across;
-			float wob = ( snowNoise( vec2( gRoad.x * 0.035, pos * 0.5 ) ) - 0.5 ) * 0.7;
+			// The tracks wander, slowly and in small swerves, and widen where cars have changed lanes.
+			float wob = ( snowNoise( vec2( gRoad.x * 0.035, pos * 0.5 ) ) - 0.5 ) * 0.7
+				+ ( snowNoise( vec2( gRoad.x * 0.31, pos * 0.9 + 4.0 ) ) - 0.5 ) * 0.18;
 			float inLane = ( fract( pos / laneW ) - 0.5 ) * laneW + wob;
 			float wheel = abs( abs( inLane ) - 0.8 );
+			float spread = 0.5 + 0.35 * snowNoise( vec2( gRoad.x * 0.06, pos * 0.3 + 9.0 ) );
 			float pw = max( grw.y, 1e-4 ); // derivatives from outside the branches (groundDetail.ts)
-			float rut = 1.0 - smoothstep( 0.22 - pw, 0.5 + pw, wheel );
+			float rut = 1.0 - smoothstep( 0.18 - pw, spread + pw, wheel + ( snowFine - 0.5 ) * 0.25 );
 			rut = mix( rut, 0.42, clamp( pw * 2.5 - 0.5, 0.0, 1.0 ) );
 			float between = mix( 0.85, 0.42, busy ) * ( 0.55 + 0.9 * snowBroad );
 			cover = between * ( 1.0 - rut );
-			// Heaped against the kerb.
-			cover = max( cover, smoothstep( half_ - 1.5 - 0.6 * snowBroad, half_ - 0.45, across ) );
+			slush = mix( 0.55, 0.85, busy ) * ( 1.0 - 0.4 * rut );
+			// Heaped against the kerb, whiter.
+			float heap = smoothstep( half_ - 1.5 - 0.6 * snowBroad, half_ - 0.45, across );
+			cover = max( cover, heap );
+			slush *= 1.0 - 0.6 * heap;
 		}
 		wet = 1.0;
 	} else {
-		// Paving: white, trodden into grey wet patches where people walk (paths down their middle).
-		float trod = smoothstep( 0.5, 0.78, snowNoise( snowP.xz * 0.16 + 3.0 ) * 0.7 + snowFine * 0.3 );
+		// Paving: white, trodden into gray slush where people walk (paths down their middle).
+		float trod = snowTrod( snowP, snowFine );
 		if ( gSnowKind > 3.5 ) trod = max( trod, 1.0 - smoothstep( 0.25, 0.7, abs( gRoad.y ) / max( vSurface.w, 0.5 ) ) );
-		cover = 1.0 - 0.72 * trod;
+		cover = 1.0 - 0.45 * smoothstep( 0.6, 1.0, trod );
+		slush = trod;
 		wet = trod;
 	}
 #endif`;
@@ -122,27 +134,37 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 	// Water and polished glass (the smoothest surfaces) stay clear.
 	cover *= smoothstep( 0.07, 0.13, roughnessFactor );
 	float wet = 0.0;
+	float slush = 0.0; // how much of the snow is trodden or driven into gray slush
 	if ( snowSurface.y > 0.0 ) {
-		float trod = smoothstep( 0.5, 0.78, snowNoise( snowP.xz * 0.16 + 3.0 ) * 0.7 + snowFine * 0.3 ) * snowSurface.y;
-		cover *= 1.0 - 0.72 * trod;
+		float trod = snowTrod( snowP, snowFine ) * snowSurface.y;
+		cover *= 1.0 - 0.45 * smoothstep( 0.6, 1.0, trod );
+		slush = trod;
 		wet = trod;
 	}
 	if ( snowSurface.z > 1.5 || ( snowSurface.z > 0.5 && dot( diffuseColor.rgb, vec3( 0.333 ) ) < 0.11 ) ) {
-		// Ground without road data: dark is asphalt, slushy with cleared wet patches.
-		cover *= mix( 0.15, 0.75, smoothstep( 0.35, 0.75, snowBroad * 0.6 + snowFine * 0.4 ) );
+		// Ground without road data (the avenues): dark is asphalt, wet, with gray slush lying in
+		// smears and a little whiter snow in the quiet spots.
+		float smear = snowNoise( snowP.xz * vec2( 0.9, 0.45 ) + 11.0 ) * 0.55 + snowFine * 0.45;
+		cover *= mix( 0.05, 0.62, smoothstep( 0.3, 0.85, smear * 0.7 + snowBroad * 0.3 ) );
+		slush = mix( 0.95, 0.6, snowBroad );
 		wet = 1.0;
 	}
 	${GROUND}
 	cover *= snowSurface.x;
-	// Patchy edges: the cover is a threshold on the drift noise, so thin snow lies in patches.
-	snowMask = clamp( ( drift + cover * 1.24 - 1.12 ) / 0.12, 0.0, 1.0 ) * snowWinter;
+	// Patchy edges: the cover is a threshold on the drift noise, so thin snow lies in patches
+	// (slush with softer edges, as it's spread).
+	float edge = mix( 0.12, 0.3, slush );
+	snowMask = clamp( ( drift + cover * ( 1.12 + edge ) - 1.12 ) / edge, 0.0, 1.0 ) * snowWinter;
 	// Bare ground and stone under thawing snow are wet: darker and glossier.
 	float soak = wet * snowWinter * ( 1.0 - snowMask );
 	diffuseColor.rgb *= 1.0 - 0.5 * soak;
 	roughnessFactor = mix( roughnessFactor, 0.3, soak );
 	snowAlbedo *= 0.94 + 0.1 * snowGrain;
+	// Slush: gray, wet snow with the ground's color through it, mottled by footprints and tyres.
+	slush = clamp( slush * ( 0.8 + 0.4 * snowGrain ), 0.0, 1.0 );
+	snowAlbedo = mix( snowAlbedo, mix( snowAlbedo * 0.36, diffuseColor.rgb * 0.55, 0.3 ), slush * 0.9 );
 	diffuseColor.rgb = mix( diffuseColor.rgb, snowAlbedo, snowMask );
-	roughnessFactor = mix( roughnessFactor, 0.85, snowMask );
+	roughnessFactor = mix( roughnessFactor, mix( 0.85, 0.5, slush ), snowMask );
 	metalnessFactor = mix( metalnessFactor, 0.0, snowMask );
 }
 vec3 snowAfter = diffuseColor.rgb;`;

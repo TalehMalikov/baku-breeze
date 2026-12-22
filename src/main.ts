@@ -22,11 +22,11 @@ import { Player } from './player/player';
 import { TouchControls } from './player/touch';
 import { readTimeFromHash, readViewFromHash, ViewLink } from './player/viewLink';
 import { FarShadow, addFarShadow } from './render/farShadow';
-import { Lighting } from './render/lighting';
+import { Lighting, WINTER } from './render/lighting';
 import { addBounce, addHaze } from './render/patches';
 import { DEFAULT_SEASON, readSeasonFromLocation, season } from './render/season';
 import { addSnow } from './render/snowCover';
-import { PostProcessing } from './render/post';
+import { PostProcessing, TONE_LOOK } from './render/post';
 import { FrameGovernor } from './render/frameGovernor';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
@@ -98,7 +98,10 @@ const startTime = readTimeFromHash() ?? (INTRO ? introTime() : null) ?? bakuToda
 lighting.setTime(startTime);
 // The season: summer unless the link asks for winter (not tied to the date on the clock).
 season.set(readSeasonFromLocation() ?? DEFAULT_SEASON, true);
-season.listen((_s, blend) => lighting.setWinter(blend));
+season.listen((_s, blend) => {
+  lighting.setWinter(blend);
+  post.toneLook.value.y = TONE_LOOK.saturation + (WINTER.saturation - TONE_LOOK.saturation) * blend;
+});
 scene.add(createGround());
 
 window.addEventListener('resize', () => {

@@ -29,11 +29,12 @@ const CONTROLS: Record<Mode, [keys: string, action: string][]> = {
   fly: [['WASD, arrows', 'move'], ['E / Q', 'up, down'], ['Shift', '4x faster'], ['+ / − or wheel', 'speed'], ['', 'faster the higher you fly']],
 };
 const COMMON: [string, string][] = [['Click', 'look around (Esc frees the mouse)'], ['Tab, 1–4', 'change mode'], ['[ and ]', 'step the clock'], ['B', 'boat trip ticket, at the kiosk by the Sea Terminal'], ['Right-click', 'this menu']];
-const TOUCH: [string, string][] = [['Drag', 'move'], ['Pinch', 'zoom'], ['Twist', 'turn'], ['Two fingers up, down', 'tilt'], ['Double-tap', 'zoom in'], ['Hold', 'this menu']];
+const TOUCH: [string, string][] = [['Drag', 'move'], ['Pinch', 'zoom'], ['Twist', 'turn'], ['Two fingers up, down', 'tilt'], ['Double-tap', 'zoom in'], ['Compass', 'tap for north, slide to turn'], ['Left thumb stick', 'walk or drive, on the ground'], ['Hold', 'this menu']];
 const COARSE = matchMedia('(pointer: coarse)').matches;
 
 const LONG_PRESS_MS = 550;
-const LONG_PRESS_SLOP = 12; // px a finger may wander and still count as holding still
+const LONG_PRESS_SLOP = 10; // px a finger may wander and still count as holding still
+const LONG_PRESS_REST = { ms: 180, px: 1.5 }; // and it must have been at rest for this long: a slow drag never is
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -211,6 +212,9 @@ export class ContextMenu {
     let timer = 0;
     let x0 = 0;
     let y0 = 0;
+    let restX = 0; // where the finger last came to rest, and when
+    let restY = 0;
+    let restAt = 0;
     const cancel = () => {
       clearTimeout(timer);
       timer = 0;
@@ -222,10 +226,15 @@ export class ContextMenu {
         if (e.touches.length !== 1) return;
         x0 = e.touches[0].clientX;
         y0 = e.touches[0].clientY;
-        timer = window.setTimeout(() => {
+        restX = x0;
+        restY = y0;
+        restAt = 0;
+        const check = () => {
           timer = 0;
-          this.open(x0, y0);
-        }, LONG_PRESS_MS);
+          if (performance.now() - restAt > LONG_PRESS_REST.ms) this.open(x0, y0);
+          else timer = window.setTimeout(check, 90);
+        };
+        timer = window.setTimeout(check, LONG_PRESS_MS);
       },
       { passive: true },
     );
@@ -233,6 +242,11 @@ export class ContextMenu {
       'touchmove',
       (e) => {
         if (timer && (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX - x0, e.touches[0].clientY - y0) > LONG_PRESS_SLOP)) cancel();
+        if (timer && Math.hypot(e.touches[0].clientX - restX, e.touches[0].clientY - restY) > LONG_PRESS_REST.px) {
+          restX = e.touches[0].clientX;
+          restY = e.touches[0].clientY;
+          restAt = performance.now();
+        }
       },
       { passive: true },
     );

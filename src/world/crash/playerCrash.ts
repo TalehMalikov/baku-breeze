@@ -11,7 +11,7 @@ import type { Wreck } from './wrecks';
 /** The change of speed (m/s) that kills: head-on into something solid at just under 50 km/h. */
 const FATAL = 14;
 /** Wear from a knock: none below the first (m/s); one knock of the second's more takes a whole car. */
-const WEAR = [2, 13];
+const WEAR = [2, 17];
 /** Wear from which it drives worse. */
 const LIMPS = 0.4;
 

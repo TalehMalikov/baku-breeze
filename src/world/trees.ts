@@ -600,6 +600,23 @@ function fill(camera: Camera, x: number, z: number, above: number): void {
   }
 }
 
+/** A trunk's radius at scale 1 (meters at a car's height), by species; a bush's whole body. */
+const TRUNK: Record<TreeSpecies, number> = { broadleaf: 0.3, pine: 0.2, cypress: 0.17, olive: 0.2, mulberry: 0.22, acacia: 0.17, palm: 0.24, shrub: 0.5 };
+
+/**
+ * Every planted tree's trunk, for collisions: where it stands, how thick it is at a car's height
+ * (a raised planter counts whole) and how far its foot is above the terrain there.
+ */
+export function forEachTrunk(fn: (x: number, z: number, r: number, above: number) => void): void {
+  if (!planted) return;
+  const { spots, terrain } = planted;
+  for (const t of spots) {
+    const s = Math.min(Math.max(t.scale ?? 1, 0.6), 1.6);
+    const r = Math.max(TRUNK[t.species] * s, t.bed === 'planter' ? 0.85 : 0);
+    fn(t.x, t.z, r, t.y === undefined ? 0 : t.y - terrain.heightAt(t.x, t.z));
+  }
+}
+
 /** How many trees of each form there are (for the model sheet and stats in development). */
 export function treeForms(): { name: string; species: TreeSpecies; count: number }[] {
   return forms.map((f) => ({ name: f.model.name, species: f.model.species, count: f.count }));

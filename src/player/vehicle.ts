@@ -1,5 +1,5 @@
 import { MathUtils, Vector3 } from 'three';
-import type { CollisionWorld } from '../world/collision';
+import type { Hit, Obstacles } from '../world/obstacles';
 import type { VehicleModel } from './vehicleModels';
 
 /** Anything that knows how high the ground is. */
@@ -21,8 +21,10 @@ export interface VehicleSpec {
   steerHigh: number; // max steering angle at top speed, radians
   grip: number; // max sideways acceleration in a turn, m/s² (caps turn rate at speed)
   wheelRadius: number;
-  /** Collision circles along the vehicle's length: [offset forward (m), radius]. */
-  colliders: [number, number][];
+  /** The body as a capsule along the heading: half its straight part and its radius (m). */
+  capsule: [number, number];
+  /** kg, with the driver (or rider). */
+  mass: number;
   /** Body roll per unit of lateral acceleration (car), or lean like a bike. */
   lean: 'roll' | 'bike';
 }
@@ -30,13 +32,13 @@ export interface VehicleSpec {
 export const CAR: VehicleSpec = {
   maxSpeed: 26, boostSpeed: 38, reverseSpeed: 7, accel: 7, brake: 14, coast: 1.5,
   wheelbase: 2.7, track: 1.6, slopeEffect: 0.4, steerLow: 0.6, steerHigh: 0.12, grip: 12, wheelRadius: 0.34,
-  colliders: [[1.3, 0.92], [-1.3, 0.92]], lean: 'roll',
+  capsule: [1.4, 0.9], mass: 1400, lean: 'roll',
 };
 
 export const BIKE: VehicleSpec = {
   maxSpeed: 7.5, boostSpeed: 11, reverseSpeed: 1.5, accel: 3, brake: 7, coast: 0.6,
   wheelbase: 1.04, track: 0.3, slopeEffect: 0.8, steerLow: 0.7, steerHigh: 0.2, grip: 6, wheelRadius: 0.34,
-  colliders: [[0, 0.45]], lean: 'bike',
+  capsule: [0.55, 0.3], mass: 95, lean: 'bike',
 };
 
 export interface DriveControls {
@@ -48,13 +50,44 @@ export interface DriveControls {
 }
 
 const GRAVITY = 9.81;
-const BOUNCE = 0.25; // fraction of speed into a wall that bounces back
+/** Share of the speed into something that bounces back, and the friction along it while they touch. */
+const RESTITUTION = 0.18;
+const BOUNCE = 4; // m/s of closing speed above which the bounce stops growing
+const SCRAPE = 0.35;
+/** Per second: how fast a sideways slide is caught by the tires, and a spin from a knock dies away. */
+const GRIP_BACK = 4;
+const SPIN_BACK = 2.2;
+const MAX_SPIN = 2.5;
+/** Meters per collision step (well under the capsule's radius, so nothing is skipped). */
+const STEP = 0.15;
+
+/** A knock: the vehicle's change of speed (m/s), where and which way, and whether it was against something that moves. */
+export interface Knock {
+  dv: number;
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
+  body: number;
+}
 
 /** Arcade vehicle: kinematic bicycle model with speed-sensitive steering. */
 export class Vehicle {
   readonly position = new Vector3(); // on the ground
   heading = 0; // yaw, 0 = facing north (-Z)
   speed = 0; // m/s along heading, negative when reversing
+  /** m/s to the right of the heading: a slide after a knock, caught again by the tires. */
+  slide = 0;
+  /** rad/s of yaw from a knock, on top of the steering's. */
+  spin = 0;
+  /** The camera's shake: a kick that springs back (meters, world x/y/z). */
+  readonly jolt = new Vector3();
+  private readonly joltV = new Vector3();
+  /** Called on every knock hard enough to feel (for the sound). */
+  onKnock: ((k: Knock) => void) | null = null;
+  private readonly knock: Knock = { dv: 0, x: 0, z: 0, nx: 0, nz: 0, body: -1 };
+  private readonly hit: Hit = { nx: 0, nz: 0, depth: 0, px: 0, pz: 0, body: -1 };
+  private readonly inertia: number;
   private steer = 0; // smoothed -1..1
   private yawRate = 0;
   private roll = 0;
@@ -63,35 +96,74 @@ export class Vehicle {
   private slopePitch = 0; // the ground's tilt under the vehicle, nose up positive
   private slopeRoll = 0; // right side up positive
   private readonly probe = { x: 0, z: 0 };
+  /** The knock felt this frame (largest change of speed), for the camera and the sound. */
+  private hardest = 0;
 
   constructor(
     readonly spec: VehicleSpec,
     readonly model: VehicleModel,
     private readonly ground: Ground | null = null,
-  ) {}
+  ) {
+    const length = (spec.capsule[0] + spec.capsule[1]) * 2;
+    const width = spec.capsule[1] * 2;
+    this.inertia = (spec.mass * (length * length + width * width)) / 12;
+  }
+
+  get rightX(): number {
+    return Math.cos(this.heading);
+  }
+
+  get rightZ(): number {
+    return -Math.sin(this.heading);
+  }
+
+  /** Velocity over the ground (m/s), slide included. */
+  get vx(): number {
+    return this.forwardX * this.speed + this.rightX * this.slide;
+  }
+
+  get vz(): number {
+    return this.forwardZ * this.speed + this.rightZ * this.slide;
+  }
 
   /** The ground's pitch under the vehicle, radians (nose up positive). */
   get groundPitch(): number {
     return this.slopePitch;
   }
 
-  /** Places the vehicle, nudging it out of buildings and the sea. */
-  place(x: number, z: number, heading: number, collision: CollisionWorld | null): void {
+  /** Places the vehicle, nudging it out of buildings, the sea and anything else solid. */
+  place(x: number, z: number, heading: number, world: Obstacles | null): void {
     this.position.set(x, 0, z);
     this.heading = heading;
     this.speed = 0;
+    this.slide = 0;
+    this.spin = 0;
     this.steer = 0;
-    if (collision) {
+    this.jolt.set(0, 0, 0);
+    this.joltV.set(0, 0, 0);
+    if (world) {
       // Find open ground with room for the whole vehicle.
       this.probe.x = x;
       this.probe.z = z;
-      const [offset, radius] = this.spec.colliders[0];
-      collision.findFreeSpot(this.probe, Math.abs(offset) + radius + 0.3);
+      const [half, radius] = this.spec.capsule;
+      world.findFreeSpot(this.probe, heading, half, radius + 0.15);
       this.position.x = this.probe.x;
       this.position.z = this.probe.z;
     }
     this.followGround(0);
     this.syncModel(0);
+  }
+
+  /** If it stands inside something (it was moved there, or something new appeared), moves it out to the nearest free spot. */
+  unstick(world: Obstacles): void {
+    const [half, radius] = this.spec.capsule;
+    if (world.capsuleFree(this.position.x, this.position.z, this.heading, half, radius * 0.6)) return;
+    this.probe.x = this.position.x;
+    this.probe.z = this.position.z;
+    if (world.findFreeSpot(this.probe, this.heading, half, radius)) {
+      this.position.x = this.probe.x;
+      this.position.z = this.probe.z;
+    }
   }
 
   get forwardX(): number {
@@ -102,7 +174,7 @@ export class Vehicle {
     return -Math.cos(this.heading);
   }
 
-  update(dt: number, c: DriveControls, collision: CollisionWorld | null): void {
+  update(dt: number, c: DriveControls, world: Obstacles | null): void {
     const s = this.spec;
     const top = c.boost ? s.boostSpeed : s.maxSpeed;
 
@@ -134,18 +206,67 @@ export class Vehicle {
     const maxYaw = (s.grip * (c.handbrake ? 1.8 : 1)) / Math.max(Math.abs(this.speed), 0.1);
     this.yawRate = MathUtils.clamp((this.speed / s.wheelbase) * Math.tan(angle) * (c.handbrake ? 1.5 : 1), -maxYaw, maxYaw);
     this.heading -= this.yawRate * dt; // steering right turns clockwise (yaw decreases)
+    // A knock's spin and slide die away as the tires bite again.
+    this.heading += this.spin * dt;
+    this.spin *= Math.exp(-SPIN_BACK * dt);
+    this.slide *= Math.exp(-GRIP_BACK * dt);
 
-    // Move in small steps, resolving collisions as we go.
-    const dist = this.speed * dt;
-    const steps = Math.max(1, Math.ceil(Math.abs(dist) / 0.2));
+    // Move in small steps, resolving collisions as we go (a knock changes the velocity for the steps after it).
+    this.hardest = 0;
+    const steps = Math.max(1, Math.ceil((Math.hypot(this.speed, this.slide) * dt) / STEP));
+    const h = dt / steps;
     for (let i = 0; i < steps; i++) {
-      this.position.x += (this.forwardX * dist) / steps;
-      this.position.z += (this.forwardZ * dist) / steps;
-      if (collision) this.collide(collision);
+      this.position.x += this.vx * h;
+      this.position.z += this.vz * h;
+      if (world) this.collide(world);
     }
+    if (world && this.hardest > 0) this.feel(this.hardest);
+    this.updateJolt(dt);
 
     this.followGround(dt);
     this.syncModel(dt, angle);
+  }
+
+  /** The camera's kick springs back (a stiff, damped spring). */
+  private updateJolt(dt: number): void {
+    const k = 260;
+    const c = 2 * Math.sqrt(k) * 0.55;
+    const n = Math.max(1, Math.ceil(dt / 0.008));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.joltV.x += (-k * this.jolt.x - c * this.joltV.x) * h;
+      this.joltV.y += (-k * this.jolt.y - c * this.joltV.y) * h;
+      this.joltV.z += (-k * this.jolt.z - c * this.joltV.z) * h;
+      this.jolt.addScaledVector(this.joltV, h);
+    }
+  }
+
+  /** A knock felt in the seat: the camera kicks back along it and the knock is reported. */
+  private feel(dv: number): void {
+    const k = this.knock;
+    k.dv = dv;
+    if (dv > 2.5) {
+      const kick = Math.min((dv - 2.5) * 0.022, 0.35);
+      this.joltV.x += k.nx * kick * 8;
+      this.joltV.z += k.nz * kick * 8;
+      this.joltV.y -= kick * 5;
+    }
+    if (dv > 0.6) this.onKnock?.(k);
+  }
+
+  /**
+   * Gives the vehicle an impulse (N·s) at (px, pz): its velocity, slide and spin change as a
+   * rigid body's would. Used when it hits someone, or by its collisions.
+   */
+  applyImpulse(jx: number, jz: number, px: number, pz: number): void {
+    const m = this.spec.mass;
+    const vx = this.vx + jx / m;
+    const vz = this.vz + jz / m;
+    const rx = px - this.position.x;
+    const rz = pz - this.position.z;
+    this.spin = MathUtils.clamp(this.spin + (rz * jx - rx * jz) / this.inertia, -MAX_SPIN, MAX_SPIN);
+    this.speed = vx * this.forwardX + vz * this.forwardZ;
+    this.slide = vx * this.rightX + vz * this.rightZ;
   }
 
   /** Sits the vehicle on the ground and tilts it to the slope under its wheels. */
@@ -171,23 +292,78 @@ export class Vehicle {
     this.position.y = (front + rear + (s.lean === 'bike' ? front + rear : left + right)) / 4;
   }
 
-  /** Pushes each collision circle out of walls; hitting a wall soaks up speed. */
-  private collide(collision: CollisionWorld): void {
-    for (const [offset, radius] of this.spec.colliders) {
-      this.probe.x = this.position.x + this.forwardX * offset;
-      this.probe.z = this.position.z + this.forwardZ * offset;
-      const bx = this.probe.x;
-      const bz = this.probe.z;
-      collision.resolveCircle(this.probe, radius);
-      const dx = this.probe.x - bx;
-      const dz = this.probe.z - bz;
-      const push = Math.hypot(dx, dz);
-      if (push < 1e-6) continue;
-      this.position.x += dx;
-      this.position.z += dz;
-      // How directly we drove into the wall: 1 head-on, 0 sliding along it.
-      const into = -(this.forwardX * dx + this.forwardZ * dz) / push * Math.sign(this.speed || 1);
-      if (into > 0) this.speed *= 1 - into * (1 + BOUNCE) * 0.5;
+  /**
+   * Pushes the capsule out of whatever it overlaps (the deepest overlap first, a few times over)
+   * and answers each contact it is moving into with an impulse: it bounces off a little, scrapes
+   * along and spins if hit off its middle. Something that moves (a traffic car) is shoved by the
+   * same impulse, shared by mass.
+   */
+  private collide(world: Obstacles): void {
+    const [half, r] = this.spec.capsule;
+    const hit = this.hit;
+    for (let iter = 0; iter < 4; iter++) {
+      const fx = this.forwardX * half;
+      const fz = this.forwardZ * half;
+      const x = this.position.x;
+      const z = this.position.z;
+      if (!world.deepest(x + fx, z + fz, x - fx, z - fz, r, hit)) return;
+      const body = hit.body >= 0 ? world.bodies[hit.body] : null;
+      const m = this.spec.mass;
+      // Pushed apart in proportion to the other's mass (all the way out of anything fixed).
+      const share = body ? body.mass / (body.mass + m) : 1;
+      const depth = hit.depth + 0.002;
+      this.position.x += hit.nx * depth * share;
+      this.position.z += hit.nz * depth * share;
+      // The velocity of each at the contact point.
+      const rx = hit.px - x;
+      const rz = hit.pz - z;
+      const w = -this.yawRate + this.spin;
+      let vx = this.vx + w * rz;
+      let vz = this.vz - w * rx;
+      let brx = 0;
+      let brz = 0;
+      if (body) {
+        brx = hit.px - body.x;
+        brz = hit.pz - body.z;
+        vx -= body.vx + body.spin * brz;
+        vz -= body.vz - body.spin * brx;
+      }
+      const vn = vx * hit.nx + vz * hit.nz;
+      if (body) world.owner?.shove(body.id, -hit.nx * depth * (1 - share), -hit.nz * depth * (1 - share), 0, 0, hit.px, hit.pz);
+      if (vn >= 0) continue; // already parting
+      // Impulse along the normal (restitution), then friction along the surface, both through the contact point.
+      const cr = rz * hit.nx - rx * hit.nz;
+      let k = 1 / m + (cr * cr) / this.inertia;
+      if (body) {
+        const cb = brz * hit.nx - brx * hit.nz;
+        k += 1 / body.mass + (cb * cb) / body.inertia;
+      }
+      // Hard knocks crumple rather than bounce: past BOUNCE m/s of closing speed the rebound grows no more (about 0.7 m/s).
+      const j = (-(1 + RESTITUTION * Math.min(1, BOUNCE / Math.max(-vn, 1e-3))) * vn) / k;
+      const tnx = -hit.nz;
+      const tnz = hit.nx;
+      const vt = vx * tnx + vz * tnz;
+      const ct = rz * tnx - rx * tnz;
+      let kt = 1 / m + (ct * ct) / this.inertia;
+      if (body) {
+        const cb = brz * tnx - brx * tnz;
+        kt += 1 / body.mass + (cb * cb) / body.inertia;
+      }
+      const jt = MathUtils.clamp(-vt / kt, -SCRAPE * j, SCRAPE * j);
+      const jx = hit.nx * j + tnx * jt;
+      const jz = hit.nz * j + tnz * jt;
+      this.applyImpulse(jx, jz, hit.px, hit.pz);
+      if (body) world.owner?.shove(body.id, 0, 0, -jx, -jz, hit.px, hit.pz);
+      const dv = Math.hypot(jx, jz) / m;
+      if (dv > this.hardest) {
+        this.hardest = dv;
+        const kn = this.knock;
+        kn.x = hit.px;
+        kn.z = hit.pz;
+        kn.nx = hit.nx;
+        kn.nz = hit.nz;
+        kn.body = body ? body.id : -1;
+      }
     }
   }
 

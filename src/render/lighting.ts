@@ -63,7 +63,7 @@ export const WINTER = {
   /** Haze density, relative to summer's clear air. */
   haze: 5.5,
   /** The tone curve's color boost (post.ts TONE_LOOK.saturation in summer): overcast light is muted. */
-  saturation: 1.1,
+  saturation: 1.0,
   /** Exposure, in stops, by day and at night. */
   exposureDay: 0.95,
   exposureNight: 0.5,

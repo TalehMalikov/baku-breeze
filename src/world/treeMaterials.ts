@@ -32,7 +32,7 @@ export const treeUniforms = {
 };
 
 /** Share of a bare tree's leaf cards kept in winter, drawn as the fine tracery of its twigs. */
-const TWIGS = 0.42;
+const TWIGS = 0.32;
 
 const NOISE = /* glsl */ `
 float treeHash( vec3 p ) {
@@ -242,7 +242,7 @@ if ( vTreeTwig > 0.0 ) {
 	float twigFarthest = clamp( twigW * 55.0 * 1.2 - 0.3, 0.0, 1.0 );
 	twig = mix( twig, treeNoise( vec3( vMapUv * 55.0, 3.1 ) ), twigFar );
 	twig = mix( twig, 0.5, twigFarthest );
-	diffuseColor.a *= mix( 1.0, mix( smoothstep( 0.4, 0.6, twig ) * 1.25, 0.45, twigFarthest ), vTreeTwig );
+	diffuseColor.a *= mix( 1.0, mix( smoothstep( 0.4, 0.6, twig ) * 1.25, 0.6, twigFarthest ), vTreeTwig );
 	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1, 0.088, 0.077 ) * ( 0.75 + 0.5 * twig ), vTreeTwig );
 }`,
       );

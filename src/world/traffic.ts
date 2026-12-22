@@ -1176,7 +1176,13 @@ export class Traffic implements BodyOwner {
       // Knocked loose by the player: sliding, standing with its hazards on, or steering back to where its lane has it.
       if (this.crashes.active(car.id)) {
         if (car.claimed >= 0) this.release(car);
-        sampleLane(lane, car.s, this.offsets[car.lane][car.sub], 0, this.sample);
+        // How far along its lane it has got (it slid on while knocked loose): it steers back to beside it, not back there.
+        const off = this.offsets[car.lane][car.sub];
+        for (let k = 0; k < 2; k++) {
+          sampleLane(lane, car.s, off, 0, this.sample);
+          car.s = Math.min(Math.max(car.s + (car.x - this.sample.x) * this.sample.dx + (car.z - this.sample.z) * this.sample.dz, 0), lane.length);
+        }
+        sampleLane(lane, car.s, off, 0, this.sample);
         if (this.crashes.step(car, dt, this.sample.x, this.sample.z, Math.atan2(-this.sample.dx, -this.sample.dz), this.cars)) {
           car.v = 0;
           car.lat = 0;

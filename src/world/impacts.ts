@@ -10,9 +10,9 @@ import type { Pedestrians } from './pedestrians';
 import type { Traffic } from './traffic';
 import { forEachTrunk } from './trees';
 
-/** Milliseconds per frame the background scan of solid things may take (more while driving before it's done). */
+/** Milliseconds per frame the background scan of solid things may take (more while driving before it's done, not on a phone). */
 const SCAN_BUDGET = 3;
-const SCAN_BUDGET_DRIVING = 7;
+const SCAN_BUDGET_DRIVING = QUALITY.low ? 3 : 7;
 /** The city's parts that hold nothing to bump into, or have their own collision (the buildings' walls). */
 const NOT_SCANNED = new Set(['buildings', 'land', 'areas', 'roads', 'sea']);
 /** Top-level groups whose meshes are scanned (the New Year's only while it's up). */

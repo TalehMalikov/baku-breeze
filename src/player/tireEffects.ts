@@ -69,6 +69,9 @@ varying float vThick;
 void main() {
 	vec4 mv = modelViewMatrix * vec4( position, 1.0 );
 	gl_Position = projectionMatrix * mv;
+	// Nearer in depth than it is, so the road doesn't cut a puff off in a straight line.
+	vec4 nearer = projectionMatrix * ( mv + vec4( 0.0, 0.0, min( puff.x * 0.8, - mv.z * 0.4 ), 0.0 ) );
+	gl_Position.z = nearer.z / nearer.w * gl_Position.w;
 	gl_PointSize = puff.y > 0.0 ? min( puff.x * scale / max( - mv.z, 0.5 ), 400.0 ) : 0.0;
 	vThick = puff.y * smoothstep( 1.0, 5.0, - mv.z );
 }`,

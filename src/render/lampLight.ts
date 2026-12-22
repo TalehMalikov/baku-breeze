@@ -69,7 +69,7 @@ const beamSample = (w: string, n: string): string =>
 		float beamUp = beamTo.y - carBeamDir.y;
 		float beamCone = step( 0.0, beamAhead ) * ( 1.0 - smoothstep( 0.05, 0.8, beamSide ) ) * ( 1.0 - 0.93 * smoothstep( -0.015, 0.035, beamUp ) );
 		float beamFace = 0.35 + 0.65 * max( dot( normalize( ${n} ), - beamTo ), 0.0 );
-		lampLight += vec3( 1.0, 0.93, 0.82 ) * ( carBeam.w * beamCone * beamFace * smoothstep( 0.0, 4.0, beamD ) / ( 1.0 + beamD * beamD * 0.006 ) * ( 1.0 - smoothstep( 45.0, 75.0, beamD ) ) );
+		lampLight += vec3( 1.0, 0.93, 0.82 ) * ( carBeam.w * beamCone * beamFace * smoothstep( 0.0, 11.0, beamD ) / ( 1.0 + beamD * beamD * 0.006 ) * ( 1.0 - smoothstep( 45.0, 75.0, beamD ) ) );
 	}`
     : '';
 

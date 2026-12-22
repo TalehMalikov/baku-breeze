@@ -124,7 +124,7 @@ function contactShadow(): Mesh {
 export function createFerrari(parts: CarParts): VehicleModel {
   const paint = LOW
     ? new MeshStandardMaterial({ color: PAINT, metalness: 0.45, roughness: 0.24 })
-    : new MeshPhysicalMaterial({ color: PAINT, metalness: 0.35, roughness: 0.5, clearcoat: 0.85, clearcoatRoughness: 0.07 });
+    : new MeshPhysicalMaterial({ color: PAINT, metalness: 0.45, roughness: 0.27, clearcoat: 0.6, clearcoatRoughness: 0.07 });
   // Smoked glass: the reflections at full strength over a darkened view through it.
   const glass = new MeshStandardMaterial({ color: '#05070a', metalness: 0, roughness: 0.03, transparent: true, opacity: 0.62, depthWrite: false });
   glass.blending = CustomBlending;
@@ -226,8 +226,8 @@ export function createFerrari(parts: CarParts): VehicleModel {
       // Lamps come on with the city's lights. Emission is in scene light: by day it competes with the sun.
       const night = Math.min(cityLightUniforms.cityLights.value / 0.7, 1);
       brakeGlow += ((pressed > 0.05 ? 1 : 0) - brakeGlow) * 0.35;
-      tail.emissiveIntensity = night * 0.35 + brakeGlow * (1.6 - 0.7 * night);
-      brake.emissiveIntensity = 0.05 + night * 0.4 + brakeGlow * (2.6 - 1.1 * night);
+      tail.emissiveIntensity = night * 0.35 + brakeGlow * (1.6 - 1.05 * night);
+      brake.emissiveIntensity = 0.05 + night * 0.4 + brakeGlow * (2.6 - 1.7 * night);
       lens.emissiveIntensity = night * 5;
       led.emissiveIntensity = 1.2 - night * 0.7;
       reverse.emissiveIntensity = backing ? 4 - 2.9 * night : 0;

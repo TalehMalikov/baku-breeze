@@ -371,6 +371,8 @@ export class Player {
       this.collision?.resolveCircle(this.feet, WALK.radius);
       // The traffic's cars block the way too.
       this.obstacles?.pushOutOfBodies(this.feet, WALK.radius);
+      // And posts, trunks, benches, railings: whatever stands at that height.
+      this.obstacles?.pushOutOfSolids(this.feet, WALK.radius);
     }
     this.position.x = this.feet.x;
     this.position.z = this.feet.z;

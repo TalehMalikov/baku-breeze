@@ -24,6 +24,7 @@ import { bakeLampLight } from '../render/lampLight';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { promenadeFurniture, promenadeGround, type PromenadeKind } from './boulevard';
 import { FLOWERS, grandLamp, GRAND_GLOBE_HEIGHT, hedge, modernBench, planter, ringBin, thuja, TULIP_HEAD_HEIGHT, tulipLamp } from './boulevardProps';
+import { posts } from './posts';
 import { propCleared } from './propClearings';
 import { at, GALVANIZED, GLASS, globe, IRON, merge, part, tilted, WOOD } from './propKit';
 import { tarqovuFurnished } from './tarqovu/layout';
@@ -393,6 +394,21 @@ const LAMP_KIND: Partial<Record<PromenadeKind, number>> = { tulip: 2, grand: 3 }
 /** The other models by name, in the order of their meshes. */
 const OTHER = ['bench', 'benchModern', 'barrel', 'ringBin', 'planter', 'planterRed', 'thuja', 'hedge'] as const;
 
+/** How thick each lamp is at a car's height (its plinth), by kind. */
+const LAMP_FOOT = [0.2, 0.14, 0.12, 0.26];
+/**
+ * The others' feet, for collisions: half their length along their own X past which they are only
+ * round, and their radius. Clipped shrubs and hedges have none: a car or a walker goes through them.
+ */
+const FOOT: Partial<Record<(typeof OTHER)[number], readonly [number, number]>> = {
+  bench: [0.62, 0.3],
+  benchModern: [0.75, 0.29],
+  barrel: [0, 0.3],
+  ringBin: [0.28, 0.16],
+  planter: [0.6, 0.33],
+  planterRed: [0.6, 0.33],
+};
+
 /** Street lamps (their light is baked into the lamp map), benches, the Boulevard's furniture, and fountains. */
 export function createStreetFurniture(props: PropsData, terrain: Terrain): Group {
   const group = new Group();
@@ -461,6 +477,11 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     pos.set(item.x, (item.y ?? terrain.heightAt(item.x, item.z)) + lift, item.z);
     return m.compose(pos, q, scale);
   };
+  // Solid where they stand (posts.ts), unless up on a terrace or a roof.
+  const solid = (item: Item, foot: readonly [number, number]) => {
+    if (item.y !== undefined && Math.abs(item.y - terrain.heightAt(item.x, item.z)) > 1) return;
+    posts.across(item.x, item.z, (item.heading * Math.PI) / 180, foot[0], foot[1]);
+  };
   const allLamps: Item[] = [];
   for (const [key, b] of buckets) {
     const [gx, gz] = key.split(',').map(Number);
@@ -468,7 +489,11 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
     b.lamps.forEach((list, kind) => {
       if (!list.length) return;
       const mesh = new InstancedMesh(models[kind], material, list.length);
-      list.forEach((item, k) => mesh.setMatrixAt(k, place(item, -0.05)));
+      mesh.name = 'street-lamps';
+      list.forEach((item, k) => {
+        mesh.setMatrixAt(k, place(item, -0.05));
+        solid(item, [0, LAMP_FOOT[kind]]);
+      });
       mesh.castShadow = true;
       chunk.meshes.push(mesh);
       allLamps.push(...list);
@@ -478,7 +503,11 @@ export function createStreetFurniture(props: PropsData, terrain: Terrain): Group
       if (!list) continue;
       const mesh = new InstancedMesh(others[name], material, list.length);
       mesh.name = name;
-      list.forEach((item, k) => mesh.setMatrixAt(k, place(item, 0)));
+      const foot = FOOT[name];
+      list.forEach((item, k) => {
+        mesh.setMatrixAt(k, place(item, 0));
+        if (foot) solid(item, foot);
+      });
       mesh.castShadow = true;
       chunk.meshes.push(mesh);
     }

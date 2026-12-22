@@ -18,6 +18,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cityLightUniforms, patchMaterial } from '../render/patches';
 import { along, type Arm, type JunctionLayout } from './junctions';
+import { posts } from './posts';
 import type { Terrain } from './terrain';
 
 /**
@@ -312,6 +313,7 @@ export class TrafficLights {
     const addPole = (x: number, z: number, height: number) => {
       const y = ground(x, z);
       this.poles.push({ x, z, y, height, reach: NaN });
+      posts.post(x, z, POLE_RADIUS);
       return y;
     };
 

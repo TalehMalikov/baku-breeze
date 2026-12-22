@@ -601,11 +601,11 @@ function fill(camera: Camera, x: number, z: number, above: number): void {
 }
 
 /** A trunk's radius at scale 1 (meters at a car's height), by species; a bush's whole body. */
-const TRUNK: Record<TreeSpecies, number> = { broadleaf: 0.3, pine: 0.2, cypress: 0.17, olive: 0.2, mulberry: 0.22, acacia: 0.17, palm: 0.24, shrub: 0.5 };
+const TRUNK: Record<TreeSpecies, number> = { broadleaf: 0.3, pine: 0.2, cypress: 0.17, olive: 0.2, mulberry: 0.22, acacia: 0.17, palm: 0.24, shrub: 0 };
 
 /**
  * Every planted tree's trunk, for collisions: where it stands, how thick it is at a car's height
- * (a raised planter counts whole) and how far its foot is above the terrain there.
+ * (a raised planter counts whole; a shrub has none: it doesn't block) and how far its foot is above the terrain there.
  */
 export function forEachTrunk(fn: (x: number, z: number, r: number, above: number) => void): void {
   if (!planted) return;

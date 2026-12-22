@@ -15,6 +15,7 @@ import {
 import type { JunctionsData } from '../data/junctionsData';
 import { patchMaterial } from '../render/patches';
 import { along, type Excluded, type JunctionLayout } from './junctions';
+import { posts } from './posts';
 import type { Terrain } from './terrain';
 
 /**
@@ -260,6 +261,7 @@ export class RoadSigns {
       const height = SIGN_Y;
       const y = terrain.heightAt(x, z);
       this.poles.push({ x, y, z, h: height + SIGN_SIZE / 2 });
+      posts.post(x, z, 0.04);
       const heading = Math.atan2(fx, fz);
       // In front of the pole, back to back.
       this.faces.push({ x: x + fx * 0.045, y: y + height, z: z + fz * 0.045, heading, w: SIGN_SIZE, h: SIGN_SIZE, rect: signRect(front) });

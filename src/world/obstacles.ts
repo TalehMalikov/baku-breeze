@@ -1,8 +1,11 @@
 import type { CollisionWorld } from './collision';
+import { posts } from './posts';
 import { SOLID_CELL, SolidGrid } from './solidGrid';
 
 /** A solid cell counts as a disc this wide round its middle (a little over half the cell, so a row of them is a wall). */
 const CELL_R = SOLID_CELL * 0.65;
+/** For someone on foot, only as wide as the cell: the way through a gate or between stalls stays open. */
+const WALKER_CELL_R = SOLID_CELL * 0.5;
 
 /** The deepest overlap found: push the capsule along (nx, nz) by depth; the contact point; what it hit (-1 the static world, else a body). */
 export interface Hit {
@@ -102,8 +105,8 @@ function segSeg(ax: number, az: number, bx: number, bz: number, cx: number, cz: 
 
 /**
  * What a car or bike can't drive through: the buildings' walls and the shore
- * (collision.ts), everything else solid at a car's height (solidGrid.ts), and
- * the traffic's cars (bodies, refreshed every frame round the player). Vehicles
+ * (collision.ts), the posts, trunks and street furniture (posts.ts), everything
+ * else solid at a car's height (solidGrid.ts), and the traffic's cars (bodies, refreshed every frame round the player). Vehicles
  * are capsules; queries find the deepest overlap, to push out along.
  */
 export class Obstacles {
@@ -121,7 +124,10 @@ export class Obstacles {
   private r = 0;
   private best: Hit = this.hit;
   private readonly visitWall = (cx: number, cz: number, dx: number, dz: number) => this.wall(cx, cz, dx, dz);
-  private readonly visitCell = (x: number, z: number) => this.cell(x, z);
+  private readonly visitCell = (x: number, z: number) => this.disc(x, z, CELL_R);
+  private readonly visitWalkerCell = (x: number, z: number) => this.disc(x, z, WALKER_CELL_R);
+  private readonly visitPost = (cx: number, cz: number, dx: number, dz: number, pr: number) => this.post(cx, cz, dx, dz, pr);
+  private readonly walker: Hit = { nx: 0, nz: 0, depth: 0, px: 0, pz: 0, body: -1 };
 
   constructor(readonly walls: CollisionWorld) {}
 
@@ -151,6 +157,7 @@ export class Obstacles {
     const minZ = Math.min(az, bz) - r;
     const maxZ = Math.max(az, bz) + r;
     this.walls.forSegments(minX, minZ, maxX, maxZ, this.visitWall);
+    posts.forEach(minX, minZ, maxX, maxZ, this.visitPost);
     this.grid.forEach(minX - CELL_R, minZ - CELL_R, maxX + CELL_R, maxZ + CELL_R, this.visitCell);
     if (bodies) {
       for (let k = 0; k < this.count; k++) {
@@ -201,6 +208,28 @@ export class Obstacles {
       }
     }
     return false;
+  }
+
+  /**
+   * Pushes someone on foot (a circle) out of the posts, trunks and furniture and whatever else
+   * stands at that height, in place (the buildings' walls push them out in collision.ts). Call with
+   * small steps, as there.
+   */
+  pushOutOfSolids(p: { x: number; z: number }, radius: number): void {
+    const h = this.walker;
+    this.r = radius;
+    this.best = h;
+    for (let iter = 0; iter < 3; iter++) {
+      this.ax = this.bx = p.x;
+      this.az = this.bz = p.z;
+      h.depth = 0;
+      posts.forEach(p.x - radius, p.z - radius, p.x + radius, p.z + radius, this.visitPost);
+      const reach = radius + WALKER_CELL_R;
+      this.grid.forEach(p.x - reach, p.z - reach, p.x + reach, p.z + reach, this.visitWalkerCell);
+      if (h.depth <= 0) return;
+      p.x += h.nx * h.depth;
+      p.z += h.nz * h.depth;
+    }
   }
 
   /** Pushes a circle (someone on foot) out of the bodies (the cars), in place. */
@@ -261,12 +290,23 @@ export class Obstacles {
     }
   }
 
-  /** A solid cell (a small disc) against the capsule. */
-  private cell(x: number, z: number): void {
+  /** A post (or something longer) against the capsule. */
+  private post(cx: number, cz: number, dx: number, dz: number, pr: number): void {
+    if (cx === dx && cz === dz) {
+      this.disc(cx, cz, pr);
+      return;
+    }
+    const rr = this.r + pr;
+    const d2 = segSeg(this.ax, this.az, this.bx, this.bz, cx, cz, dx, dz);
+    if (d2 < rr * rr) this.contact(Math.sqrt(d2), rr, (cx + dx) / 2, (cz + dz) / 2, -1);
+  }
+
+  /** A disc of radius `pr` (a solid cell, a round post) against the capsule. */
+  private disc(x: number, z: number, pr: number): void {
     onSegment(x, z, this.ax, this.az, this.bx, this.bz);
     const dx = tx - x;
     const dz = tz - z;
-    const rr = this.r + CELL_R;
+    const rr = this.r + pr;
     const d2 = dx * dx + dz * dz;
     if (d2 >= rr * rr) return;
     sx = tx;

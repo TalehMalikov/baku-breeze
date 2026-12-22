@@ -24,6 +24,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { BUS_STOP_KINDS, STOP_LAYOUT, type BusStopsData } from '../data/busStopsData';
 import { addLampLight } from '../render/lampLight';
 import { addSkyReflection, cityLightUniforms, patchMaterial } from '../render/patches';
+import { posts } from './posts';
 import type { Terrain } from './terrain';
 
 /**
@@ -410,6 +411,20 @@ function materials(): Material[] {
   return [steel, frame, roof, poster, light, white, glass, galv, sign];
 }
 
+/** What of a shelter at (x, z) blocks the way: its posts, the glass back and side, the advertising box and the bench. */
+function shelterPosts(x: number, z: number, angle: number): void {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const bar = (x0: number, z0: number, x1: number, z1: number, r: number) =>
+    posts.bar(x + x0 * c + z0 * s, z - x0 * s + z0 * c, x + x1 * c + z1 * s, z - x1 * s + z1 * c, r);
+  const [x0, , x2, x3] = POST_X;
+  bar(x0, BACK_Z, x3, BACK_Z, POST_R);
+  bar(x0, FRONT_Z + 0.38, x0, BACK_Z, 0.03);
+  bar(x0, FRONT_Z, x0, FRONT_Z, POST_R);
+  bar(x3, FRONT_Z, x3, BACK_Z, 0.075);
+  bar(x0 + 0.35, BACK_Z - 0.26, x2 - 0.2, BACK_Z - 0.26, 0.16);
+}
+
 interface Placed {
   x: number;
   y: number;
@@ -479,6 +494,7 @@ export class BusStops {
       const px = x + nx * L.poleSetback;
       const pz = z + nz * L.poleSetback;
       poles.push({ x: px, y: this.terrain.heightAt(px, pz), z: pz, angle });
+      posts.post(px, pz, 0.05);
       if (BUS_STOP_KINDS[kind] !== 'shelter') continue;
       const along = (L.shelterFrom + L.shelterTo) / 2;
       const sx = x + dx * along + nx * setback;
@@ -486,6 +502,7 @@ export class BusStops {
       // On a slope, stand on the higher end: the posts reach down into the pavement.
       const y = Math.max(this.terrain.heightAt(sx, sz), this.terrain.heightAt(sx + dx * HALF, sz + dz * HALF), this.terrain.heightAt(sx - dx * HALF, sz - dz * HALF)) - 0.02;
       shelters.push({ x: sx, y, z: sz, angle });
+      shelterPosts(sx, sz, angle);
     }
     const mats = materials();
     const { solid, glass } = shelterGeometry();

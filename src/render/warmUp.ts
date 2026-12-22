@@ -130,15 +130,6 @@ async function compileHidden(renderer: WebGLRenderer, root: Object3D, camera: Ca
 }
 
 /**
- * Starts compiling the shaders of what is shown under `root` (as warmUpShownFirst will want them),
- * without waiting: the GPU compiles them while the page builds the rest of the city, instead of
- * all at once in the warm-up.
- */
-export function startCompilingShown(renderer: WebGLRenderer, root: Object3D, camera: Camera, scene: Scene): void {
-  compileSelected(renderer, root, camera, scene);
-}
-
-/**
  * Compiles every shader `root` needs (in parallel where the browser can), then
  * draws what is visible of it once, unculled, into a 1-pixel target, which builds
  * the shadow pass shaders and uploads its textures and buffers. Call it before

@@ -10,7 +10,6 @@ import {
   Vector3,
   WebGLRenderer,
   type Mesh,
-  type Object3D,
 } from 'three';
 import { loadBusStopsData, type BusStopsData } from './data/busStopsData';
 import { loadCityData } from './data/cityData';
@@ -31,7 +30,7 @@ import { PostProcessing, TONE_LOOK } from './render/post';
 import { FrameGovernor } from './render/frameGovernor';
 import { QUALITY, TOUCH_FIRST } from './render/quality';
 import { bakuToday } from './render/solar';
-import { startCompilingShown, warmUp, warmUpShownFirst } from './render/warmUp';
+import { warmUp, warmUpShownFirst } from './render/warmUp';
 import { Hud } from './ui/hud';
 import { LoadingCard } from './ui/loading';
 import { ContextMenu } from './ui/contextMenu';
@@ -129,38 +128,6 @@ const loader = intro ? null : new LoadingCard();
 const breathe = (to: number, seconds: number): Promise<void> => (intro ? intro.breathe() : loader ? loader.step(to, seconds) : Promise.resolve());
 void loader?.step(0.3, 3);
 
-/**
- * Every lit surface fades into the sky's horizon color with distance, gets light bounced off the
- * sunlit city, takes shadows from the far city beyond the sharp shadows near the camera, and in
- * winter, snow on whatever faces up.
- */
-function patchLit(root: Object3D): void {
-  root.traverse((o) => {
-    const material = (o as Mesh).material;
-    for (const m of Array.isArray(material) ? material : material ? [material] : []) {
-      if (m instanceof MeshStandardMaterial) {
-        addHaze(m);
-        addBounce(m);
-        addFarShadow(m);
-        addSnow(m);
-      }
-    }
-  });
-}
-
-/**
- * Each part of the city starts its shaders compiling as soon as it's built (patched, for the
- * scene's lights and sky): the GPU compiles them while the rest is built, instead of all at once
- * in the warm-up at the end.
- */
-function precompile(...roots: (Object3D | null | undefined)[]): void {
-  for (const root of roots) {
-    if (!root) continue;
-    patchLit(root);
-    startCompilingShown(renderer, root, camera, scene);
-  }
-}
-
 let data;
 let terrain;
 let landmarks: LandmarkData | null = null;
@@ -211,8 +178,6 @@ if (intro) await intro.begun;
 else await breathe(0.62, 5);
 mark('begun');
 await pretexturesReady();
-// The sky's reflections first (the intro has been drawing them), so the shaders compile for them as they'll be drawn.
-if (!intro) lighting.update(performance.now(), camera.position);
 // Azadliq Square and the avenue before Government House are ours: laid before the district's hole is cut.
 const azadliq = createAzadliqGround(terrain);
 prepareDriveAtBaku();
@@ -228,7 +193,6 @@ mark('city');
 // in time (a first visit's intro lays it while the city is built), it joins the city here and is readied with it.
 const district = DAB_ON ? new DriveAtBaku() : null;
 let districtNow = district?.attachNow(DAB_BASE, scene) ?? false;
-precompile(city.group, districtNow ? district?.group : null);
 await breathe(0.72, 1.5);
 // Nor do they stand in Highland Park's stairs or the funicular's cutting.
 if (props) props = highlandProps(props);
@@ -237,11 +201,8 @@ if (props) fairKeepsClearOf(props);
 // The floodlight masts along the square (their light joins the street lamps' when it is baked).
 const masts = createAzadliqMasts(terrain);
 if (masts) scene.add(masts);
-const trees = props ? createTrees(props, terrain) : null;
-const furniture = props ? createStreetFurniture(props, terrain) : null;
-if (trees && furniture) scene.add(trees, furniture);
+if (props) scene.add(createTrees(props, terrain), createStreetFurniture(props, terrain));
 mark('trees');
-precompile(masts, trees, furniture);
 await breathe(0.82, 1.5);
 // The traffic drives the avenue's nine lanes before Government House (OSM maps four).
 const traffic = new Traffic(azadliqTraffic(data), terrain);
@@ -268,7 +229,6 @@ traffic.yieldTo(pedestrians.walkers);
 mark('people');
 pedestrians.setTime(startTime.hours);
 scene.add(traffic.group, pedestrians.group, crossroads.group);
-precompile(traffic.group, pedestrians.group, crossroads.group);
 await breathe(0.88, 1);
 if (busStops) scene.add(busStops.group);
 // The Mirvari's sightseeing trips round the bay from the pier by the Sea Terminal.
@@ -276,7 +236,6 @@ const boatTour = new BoatTour(terrain);
 boatTour.setTime(startTime.hours);
 scene.add(boatTour.group);
 mark('boat');
-precompile(busStops?.group, boatTour.group);
 // Baku's New Year: the tree at Azneft, the trees and lights on Fountain Square and Tarqovu (in season only).
 const newYear = new NewYear(terrain);
 scene.add(newYear.group);
@@ -285,7 +244,6 @@ mark('newYear');
 const snowfall = new Snowfall();
 scene.add(snowfall.mesh);
 mark('snowfall');
-precompile(newYear.group, snowfall.mesh);
 const pretextures = releasePretextures();
 
 const input = new Input(renderer.domElement);
@@ -299,10 +257,7 @@ player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
 mark('player');
-// (Or here, if it was laid while the rest was built.)
-const districtLate = !districtNow && !!district?.attachNow(DAB_BASE, scene);
-districtNow ||= districtLate;
-precompile(player.vehicles, districtLate ? district?.group : null);
+if (district && !districtNow) districtNow = district.attachNow(DAB_BASE, scene);
 // Tickets for the boat trip at the kiosk on the pier (B).
 boatTour.connect(player);
 // Touch gestures work on any touch screen; phones and tablets also get the touch hints.
@@ -315,8 +270,21 @@ if (!readViewFromHash(player)) {
   player.pitch = MathUtils.degToRad(START.pitch - (camera.aspect < 1 ? 8 : 0));
 }
 
-// The same for anything else in the scene (patchLit leaves what it has already done alone).
-patchLit(scene);
+// Every lit surface fades into the sky's horizon color with distance, gets light
+// bounced off the sunlit city, and takes shadows from the far city beyond the
+// sharp shadows near the camera.
+scene.traverse((o) => {
+  const material = (o as Mesh).material;
+  for (const m of Array.isArray(material) ? material : material ? [material] : []) {
+    if (m instanceof MeshStandardMaterial) {
+      addHaze(m);
+      addBounce(m);
+      addFarShadow(m);
+      // And in winter, snow on whatever faces up.
+      addSnow(m);
+    }
+  }
+});
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 mark('patched');

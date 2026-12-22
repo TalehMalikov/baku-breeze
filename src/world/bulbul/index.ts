@@ -119,7 +119,15 @@ export function createBulbul(terrain: Terrain): { group: Group; footprints: Foot
   const inside = (x: number, z: number) => rings.some((r) => insideRing(x, z, r));
   clearTrees(inside);
   clearFurniture(inside);
-  hideDabBuildings((x, z) => inside(x, z) || fronts.some((f) => nearRun(x, z, f, 3.5)));
+  // (Everything the test can pass lies within 3.5 m of our rings and fronts: his faces elsewhere aren't tested.)
+  const box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+  for (const [x, z] of [...rings.flat(), ...fronts.flat()]) {
+    box.x0 = Math.min(box.x0, x - 3.6);
+    box.z0 = Math.min(box.z0, z - 3.6);
+    box.x1 = Math.max(box.x1, x + 3.6);
+    box.z1 = Math.max(box.z1, z + 3.6);
+  }
+  hideDabBuildings((x, z) => inside(x, z) || fronts.some((f) => nearRun(x, z, f, 3.5)), box);
   // The street trees keep clear of every front along the avenue, ours or his.
   const allRings = Object.values(ENTRIES).flatMap((e) => e.rings);
   furnishBulbul(b, terrain, Object.values(ENTRIES).flatMap((e) => e.fronts), (x, z) => allRings.some((r) => insideRing(x, z, r)));

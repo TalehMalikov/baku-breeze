@@ -169,8 +169,9 @@ try {
   loader?.fail();
   throw err;
 }
-// With the city's own data in, start on the district's big model while the title card is up.
-if (DAB_ON) DriveAtBaku.prefetch(`${ROOT}data/dab/`);
+// With the city's own data in, start on the district's big model while the title card is up (downloaded, parsed and laid onto the terrain).
+const DAB_BASE = `${ROOT}data/dab/`;
+if (DAB_ON) DriveAtBaku.prefetch(DAB_BASE, terrain);
 // The intro builds the city only once the journey has begun (the build holds up the page for seconds).
 if (intro) await intro.begun;
 else await breathe(0.62, 5);
@@ -187,6 +188,10 @@ const city = createCity(data, terrain, landmarks, (builder) => crossroads.paint(
 joinAzadliqGround(city.group, azadliq);
 scene.add(city.group);
 mark('city');
+// The district from DriveAtBaku's map (his circuit; the Government House district on phones). If it was laid
+// in time (a first visit's intro lays it while the city is built), it joins the city here and is readied with it.
+const district = DAB_ON ? new DriveAtBaku() : null;
+let districtNow = district?.attachNow(DAB_BASE, scene) ?? false;
 await breathe(0.72, 1.5);
 // Nor do they stand in Highland Park's stairs or the funicular's cutting.
 if (props) props = highlandProps(props);
@@ -246,6 +251,7 @@ player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
 mark('player');
+if (district && !districtNow) districtNow = district.attachNow(DAB_BASE, scene);
 // Tickets for the boat trip at the kiosk on the pier (B).
 boatTour.connect(player);
 // Touch gestures work on any touch screen; phones and tablets also get the touch hints.
@@ -276,12 +282,12 @@ scene.traverse((o) => {
 const farShadow = new FarShadow(renderer, scene);
 farShadow.addCasters(city.group);
 mark('patched');
-// The district from DriveAtBaku's map (his circuit; the Government House district on phones) arrives in the background.
-const district = DAB_ON ? new DriveAtBaku() : null;
-// Readied hidden, like the rest of the city, so it doesn't stall when it first comes into view.
-const districtLoading = district
-  ?.load(`${ROOT}data/dab/`, terrain, scene, farShadow, renderer, camera, (root) => warmUp(renderer, scene, camera, root))
-  .catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
+// Else the district arrives in the background, readied hidden like the rest of the city, so it doesn't stall when it first comes into view.
+const districtLoading = districtNow
+  ? Promise.resolve()
+  : district
+      ?.load(DAB_BASE, terrain, scene, farShadow, renderer, camera, (root) => warmUp(renderer, scene, camera, root))
+      .catch((err: unknown) => console.warn('DriveAtBaku district unavailable:', err));
 
 // Prepare every shader, texture and buffer now, behind the loading message, so
 // nothing stalls the first time it comes into view (on phones, for up to seconds).
@@ -291,6 +297,8 @@ await breathe(0.97, 3);
 mark('warmUp');
 await warmUp(renderer, scene, camera);
 mark('warm');
+// The district readied with the city: its ground heights for walking (after everything was placed, as when it comes later) and its far shadows.
+if (districtNow) district?.finish(terrain, farShadow);
 // Compiled and uploaded with the rest above; now shown only if it's the season on the clock.
 setSeasonDate(startTime);
 // With the intro, the regular hint waits until the journey lands in the city.

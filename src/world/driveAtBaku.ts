@@ -50,8 +50,8 @@ export const DAB_THEIR_GOVERNMENT_HOUSE = params.get('dab-gh') === '1';
 /** Whose trees stand in the district: ours (default) or theirs (`?dab-trees=theirs`). */
 export const DAB_TREES: 'ours' | 'theirs' = params.get('dab-trees') === 'theirs' ? 'theirs' : 'ours';
 
-/** District models already downloading (DriveAtBaku.prefetch), by URL. */
-const prefetched = new Map<string, Promise<ArrayBuffer>>();
+/** Districts already on their way (DriveAtBaku.prefetch): downloaded, parsed and laid onto our terrain, by base URL. */
+const prefetched = new Map<string, Promise<Laid>>();
 
 let area: DabArea | null = null;
 /** The district's outline, cut into indexed triangles on first use. Azadliq Square, ours, is a hole in it. */
@@ -74,15 +74,38 @@ export function prepareDriveAtBaku(): void {
   });
 }
 
-const hidden: ((x: number, z: number) => boolean)[] = [];
-/** Leaves out his building faces whose middle passes `test` (where we draw our own, as along Bülbül Avenue). */
-export function hideDabBuildings(test: (x: number, z: number) => boolean): void {
-  hidden.push(test);
+/** A world x, z box. */
+interface Box {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+const hidden: { test: (x: number, z: number) => boolean; box: Box | null }[] = [];
+/**
+ * Leaves out his building faces whose middle passes `test` (where we draw our own, as along Bülbül
+ * Avenue). `box`, if given, holds every point the test can pass: faces elsewhere aren't tested.
+ */
+export function hideDabBuildings(test: (x: number, z: number) => boolean, box?: Box): void {
+  hidden.push({ test, box: box ?? null });
 }
 
 /** Drops the triangles of a laid-out building mesh whose middle a hidden test claims. */
 function dropHidden(g: BufferGeometry, pos: Float32Array): void {
   if (!hidden.length) return;
+  // Only the tests whose box reaches the mesh's (the same triangles go: the others pass nothing here).
+  let [mx0, mz0, mx1, mz1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i];
+    const z = pos[i + 2];
+    if (x < mx0) mx0 = x;
+    if (x > mx1) mx1 = x;
+    if (z < mz0) mz0 = z;
+    if (z > mz1) mz1 = z;
+  }
+  const tests = hidden.filter(({ box: b }) => !b || (b.x0 <= mx1 && b.x1 >= mx0 && b.z0 <= mz1 && b.z1 >= mz0));
+  if (!tests.length) return;
   const index = g.getIndex();
   const count = index ? index.count : pos.length / 3;
   const at = (k: number) => (index ? index.getX(k) : k);
@@ -94,7 +117,7 @@ function dropHidden(g: BufferGeometry, pos: Float32Array): void {
     const c = at(t + 2);
     const x = (pos[a * 3] + pos[b * 3] + pos[c * 3]) / 3;
     const z = (pos[a * 3 + 2] + pos[b * 3 + 2] + pos[c * 3 + 2]) / 3;
-    if (hidden.some((h) => h(x, z))) dropped++;
+    if (tests.some(({ test, box: q }) => (!q || (x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1)) && test(x, z))) dropped++;
     else keep.push(a, b, c);
   }
   if (dropped) g.setIndex(keep);
@@ -343,6 +366,107 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 /** Milliseconds of loading work per frame. */
 const SLICE_MS = 6;
 
+/** The district's model laid onto our terrain in world coordinates, with each mesh's kind, and their walkable ground's heights. */
+interface Laid {
+  meshes: Mesh[];
+  kinds: string[];
+  relief: (x: number, z: number) => number;
+}
+
+/** Laid districts not yet taken, by base URL (so `attachNow` can tell without waiting). */
+const ready = new Map<string, Laid>();
+
+/**
+ * Downloads, parses and lays the district (see DriveAtBaku.prefetch): meshopt decodes in
+ * workers and images decode off the main thread; laying it onto the terrain goes a slice per frame.
+ */
+async function layDistrict(base: string, terrain: Terrain): Promise<Laid> {
+  const suffix = DAB_SMALL ? '-low' : '';
+  const url = `${base}district${suffix}.glb`;
+  const model = fetch(url).then((res) => {
+    if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);
+    return res.arrayBuffer();
+  });
+  void model.then(() => performance.mark('load:dab-fetched'), () => undefined);
+  const info = fetch(`${base}district${suffix}.json`).then((res) => {
+    if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);
+    return res.json() as Promise<DistrictInfo>;
+  });
+  MeshoptDecoder.useWorkers(2);
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  // Their Government House is a file of its own, fetched only when it's shown.
+  const [gltf, relief, theirs] = await Promise.all([
+    model.then((buffer) => loader.parseAsync(buffer, base), () => loader.loadAsync(url)),
+    info.then((i) => loadRelief(`${base}relief${suffix}.png`, i.relief)),
+    DAB_THEIR_GOVERNMENT_HOUSE ? loader.loadAsync(`${base}district-gh.glb`).catch(() => null) : null,
+  ]);
+  performance.mark('load:dab-parsed');
+
+  // Lay their flat district onto our terrain, in world coordinates.
+  const meshes: Mesh[] = [];
+  for (const root of theirs ? [gltf.scene, theirs.scene] : [gltf.scene]) {
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if ((o as Mesh).isMesh) meshes.push(o as Mesh);
+    });
+  }
+  const kinds: string[] = [];
+  const p = new Vector3();
+  const n = new Vector3();
+  const normalMatrix = new Matrix3();
+  const y0 = DAB_TRANSFORM.y0;
+  let start = performance.now();
+  for (const mesh of meshes) {
+    if (performance.now() - start > SLICE_MS) {
+      await nextFrame();
+      start = performance.now();
+    }
+    const { kind: kindData, uvPerMeter } = (mesh.material as MeshStandardMaterial).userData as { kind?: string; uvPerMeter?: number };
+    const kind = String(kindData ?? 'building');
+    const g = mesh.geometry;
+    const pos = g.getAttribute('position');
+    const nrm = g.getAttribute('normal');
+    const count = pos.count;
+    const out = new Float32Array(count * 3);
+    const outN = new Float32Array(count * 3);
+    const above = new Float32Array(count);
+    // The filler's texture runs with the world.
+    const uv = uvPerMeter ? new Float32Array(count * 2) : null;
+    normalMatrix.getNormalMatrix(mesh.matrixWorld);
+    for (let i = 0; i < count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      above[i] = p.y - y0;
+      out[i * 3] = p.x;
+      out[i * 3 + 1] = terrain.heightIn(terrain.col(p.x), terrain.row(p.z), p.x, p.z) + p.y - y0;
+      out[i * 3 + 2] = p.z;
+      if (uv && uvPerMeter) {
+        uv[i * 2] = p.x * uvPerMeter;
+        uv[i * 2 + 1] = p.z * uvPerMeter;
+      }
+      if (nrm) {
+        n.fromBufferAttribute(nrm, i).applyMatrix3(normalMatrix).normalize();
+        outN[i * 3] = n.x;
+        outN[i * 3 + 1] = n.y;
+        outN[i * 3 + 2] = n.z;
+      }
+    }
+    g.setAttribute('position', new BufferAttribute(out, 3));
+    if (nrm) g.setAttribute('normal', new BufferAttribute(outN, 3));
+    if (uv) g.setAttribute('uv', new BufferAttribute(uv, 2));
+    if (kind === 'building' || kind === 'gh') g.setAttribute('dabAbove', new BufferAttribute(above, 1));
+    mesh.position.set(0, 0, 0);
+    mesh.quaternion.identity();
+    mesh.scale.set(1, 1, 1);
+    mesh.updateMatrix();
+    mesh.removeFromParent();
+    kinds.push(kind);
+  }
+  performance.mark('load:dab-laid');
+  const laid = { meshes, kinds, relief };
+  ready.set(base, laid);
+  return laid;
+}
+
 /**
  * Their facades are photographs with dark glass: after dark the glass in
  * about half the rooms (cells a storey high and a bay wide) lights up in
@@ -388,28 +512,79 @@ export class DriveAtBaku {
   }
 
   /**
-   * Loads the district in the background and adds it to the scene, a little
-   * per frame: meshopt decodes in workers and images decode off the main
-   * thread; laying it onto the terrain, compiling its shaders and uploading
-   * its textures and geometry are spread over frames.
+   * Starts on the district right away, while the intro's title card is up: downloads its model
+   * (14.7 MB on desktop), parses it (meshopt decodes in workers, images off the main thread) and
+   * lays it onto our terrain a few milliseconds per frame, so it's on hand when the city is built.
+   * Fetched only then, on a first visit the mist waited for it, holding up the story's lines.
    */
-  /**
-   * Starts downloading the district's model (14.7 MB on desktop) right away, while the intro's title
-   * card is up, so it's on hand when the city is built: fetched only then, on a first visit the
-   * mist waited for it, holding up the story's lines.
-   */
-  static prefetch(base: string): void {
-    const url = `${base}district${DAB_SMALL ? '-low' : ''}.glb`;
-    if (prefetched.has(url)) return;
-    const early = fetch(url).then((res) => {
-      if (!res.ok) throw new Error(`Failed to load the district: ${res.status}`);
-      return res.arrayBuffer();
-    });
-    void early.then(() => performance.mark('load:dab-fetched'), () => undefined);
-    early.catch(() => undefined); // load() falls back to fetching it again
-    prefetched.set(url, early);
+  static prefetch(base: string, terrain: Terrain): void {
+    if (prefetched.has(base)) return;
+    const laid = layDistrict(base, terrain);
+    laid.catch(() => undefined); // load() reports it
+    prefetched.set(base, laid);
   }
 
+  /**
+   * Puts the district into the scene now if its model is already laid (on a first visit, it was
+   * downloaded and laid while the city was built), to be compiled and uploaded with the rest of
+   * the city; `finish` completes it once the city is readied. False if it isn't laid yet: `load`
+   * brings it in the background then.
+   */
+  attachNow(base: string, scene: Scene): boolean {
+    const laid = ready.get(base);
+    if (!laid) return false;
+    prefetched.delete(base);
+    ready.delete(base);
+    this.attach(laid, scene);
+    return true;
+  }
+
+  /** After the city is readied: the district's ground heights for walking, and its walls in the far shadows. */
+  finish(terrain: Terrain, farShadow: FarShadow): void {
+    if (!this.laid) return;
+    terrain.relief = this.laid.relief;
+    // The far shadow map ignores cutouts: only solid walls go in.
+    for (const mesh of this.laid.meshes) if (mesh.castShadow && !((mesh.material as MeshStandardMaterial).alphaTest > 0)) farShadow.addCasters(mesh);
+    farShadow.invalidate();
+    performance.mark('load:dab-done');
+  }
+
+  private laid: Laid | null = null;
+
+  /** Sorts the laid meshes into their kinds' groups, drops the faces our buildings replace, and sets up their materials. */
+  private attach(laid: Laid, scene: Scene): void {
+    this.laid = laid;
+    const groups = new Map<string, Group>();
+    laid.meshes.forEach((mesh, i) => this.place(mesh, laid.kinds[i], groups));
+    this.theirs = groups.get('gh') ?? null;
+    const trees = groups.get('tree');
+    if (trees) trees.visible = DAB_TREES === 'theirs';
+    scene.add(this.group);
+    this.showTheirGovernmentHouse(DAB_THEIR_GOVERNMENT_HOUSE, scene);
+  }
+
+  /** One laid mesh: our buildings' faces dropped, bounds, into its kind's group, its material set up. */
+  private place(mesh: Mesh, kind: string, groups: Map<string, Group>): Group {
+    const g = mesh.geometry;
+    if (kind === 'building') dropHidden(g, g.getAttribute('position').array as Float32Array);
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    let parent = groups.get(kind);
+    if (!parent) {
+      groups.set(kind, (parent = new Group()));
+      parent.name = `drive-at-baku-${kind}`;
+      this.group.add(parent);
+    }
+    this.setUp(mesh, kind);
+    parent.add(mesh);
+    return parent;
+  }
+
+  /**
+   * Loads the district in the background (the laying begun by `prefetch`) and adds it to the
+   * scene, a little per frame: compiling its shaders and uploading its textures and geometry are
+   * spread over frames.
+   */
   async load(
     base: string,
     terrain: Terrain,
@@ -420,96 +595,26 @@ export class DriveAtBaku {
     /** Readies the district before it's first seen (shaders, textures, buffers); called with it in the scene but hidden. */
     prepare?: (root: Object3D) => Promise<void>,
   ): Promise<void> {
-    const suffix = DAB_SMALL ? '-low' : '';
-    const infoRes = await fetch(`${base}district${suffix}.json`);
-    if (!infoRes.ok) throw new Error(`Failed to load the district: ${infoRes.status}`);
-    const info = (await infoRes.json()) as DistrictInfo;
-    MeshoptDecoder.useWorkers(2);
-    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    // Their Government House is a file of its own, fetched only when it's shown.
-    const url = `${base}district${suffix}.glb`;
-    const early = prefetched.get(url);
-    prefetched.delete(url);
-    const [gltf, relief, theirs] = await Promise.all([
-      early ? early.then((buffer) => loader.parseAsync(buffer, base), () => loader.loadAsync(url)) : loader.loadAsync(url),
-      loadRelief(`${base}relief${suffix}.png`, info.relief),
-      DAB_THEIR_GOVERNMENT_HOUSE ? loader.loadAsync(`${base}district-gh.glb`).catch(() => null) : null,
-    ]);
-    performance.mark('load:dab-parsed');
-
-    // Lay their flat district onto our terrain, in world coordinates.
-    const meshes: Mesh[] = [];
-    for (const root of theirs ? [gltf.scene, theirs.scene] : [gltf.scene]) {
-      root.updateMatrixWorld(true);
-      root.traverse((o) => {
-        if ((o as Mesh).isMesh) meshes.push(o as Mesh);
-      });
-    }
-    const p = new Vector3();
-    const n = new Vector3();
-    const normalMatrix = new Matrix3();
+    const laid = await (prefetched.get(base) ?? layDistrict(base, terrain));
+    prefetched.delete(base);
+    ready.delete(base);
+    this.laid = laid;
+    const { meshes } = laid;
     const groups = new Map<string, Group>();
-    const y0 = DAB_TRANSFORM.y0;
     let start = performance.now();
-    for (const mesh of meshes) {
+    for (let i = 0; i < meshes.length; i++) {
       if (performance.now() - start > SLICE_MS) {
         await nextFrame();
         start = performance.now();
       }
-      const { kind: kindData, uvPerMeter } = (mesh.material as MeshStandardMaterial).userData as { kind?: string; uvPerMeter?: number };
-      const kind = String(kindData ?? 'building');
-      const g = mesh.geometry;
-      const pos = g.getAttribute('position');
-      const nrm = g.getAttribute('normal');
-      const count = pos.count;
-      const out = new Float32Array(count * 3);
-      const outN = new Float32Array(count * 3);
-      const above = new Float32Array(count);
-      // The filler's texture runs with the world.
-      const uv = uvPerMeter ? new Float32Array(count * 2) : null;
-      normalMatrix.getNormalMatrix(mesh.matrixWorld);
-      for (let i = 0; i < count; i++) {
-        p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-        above[i] = p.y - y0;
-        out[i * 3] = p.x;
-        out[i * 3 + 1] = terrain.heightIn(terrain.col(p.x), terrain.row(p.z), p.x, p.z) + p.y - y0;
-        out[i * 3 + 2] = p.z;
-        if (uv && uvPerMeter) {
-          uv[i * 2] = p.x * uvPerMeter;
-          uv[i * 2 + 1] = p.z * uvPerMeter;
-        }
-        if (nrm) {
-          n.fromBufferAttribute(nrm, i).applyMatrix3(normalMatrix).normalize();
-          outN[i * 3] = n.x;
-          outN[i * 3 + 1] = n.y;
-          outN[i * 3 + 2] = n.z;
-        }
-      }
-      g.setAttribute('position', new BufferAttribute(out, 3));
-      if (nrm) g.setAttribute('normal', new BufferAttribute(outN, 3));
-      if (uv) g.setAttribute('uv', new BufferAttribute(uv, 2));
-      if (kind === 'building' || kind === 'gh') g.setAttribute('dabAbove', new BufferAttribute(above, 1));
-      if (kind === 'building') dropHidden(g, out);
-      g.computeBoundingSphere();
-      g.computeBoundingBox();
-      mesh.position.set(0, 0, 0);
-      mesh.quaternion.identity();
-      mesh.scale.set(1, 1, 1);
-      mesh.updateMatrix();
-      let parent = groups.get(kind);
-      if (!parent) {
-        groups.set(kind, (parent = new Group()));
-        parent.name = `drive-at-baku-${kind}`;
-        this.group.add(parent);
-      }
+      const mesh = meshes[i];
+      mesh.userData.dabParent = this.place(mesh, laid.kinds[i], groups);
       mesh.removeFromParent();
-      this.setUp(mesh, kind);
-      mesh.userData.dabParent = parent;
     }
     this.theirs = groups.get('gh') ?? null;
     const trees = groups.get('tree');
     if (trees) trees.visible = DAB_TREES === 'theirs';
-    performance.mark('load:dab-laid');
+    performance.mark('load:dab-placed');
 
     // Shaders compile in parallel before anything is drawn (the meshes stand in a scratch group).
     if (renderer && camera) {
@@ -556,10 +661,7 @@ export class DriveAtBaku {
       performance.mark('load:dab-prepared');
       this.group.visible = true;
     }
-    terrain.relief = relief;
-    // The far shadow map ignores cutouts: only solid walls go in.
-    for (const mesh of meshes) if (mesh.castShadow && !((mesh.material as MeshStandardMaterial).alphaTest > 0)) farShadow.addCasters(mesh);
-    farShadow.invalidate();
+    this.finish(terrain, farShadow);
   }
 
   /** Shows their Government House instead of ours (or ours again). */

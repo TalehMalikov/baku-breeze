@@ -23,7 +23,7 @@ const STUMBLE = 3.0; // under this they stumble back a step or two
 const SIT_DOWN = 5.5; // under this, facing the car, they fall onto their bottom; faster, they're thrown
 const PERSON_RADIUS = 0.28;
 const PERSON_MASS = 70;
-const WALK_BACK = 1.25; // m/s back to where they were going
+const WALK_BACK = 1.45; // m/s back to where they were going, briskly
 const LIE = [2.2, 3.6]; // seconds lying still before getting up
 const FLY_MAX = 8; // seconds before a body still moving gets up anyway
 /** Meters within which people see it happen. */
@@ -284,7 +284,7 @@ export class Knockdowns {
     const lift = 0.9 + 0.13 * speed;
     slot.rag.init(slot.matrix, s, J.shoulderX * s, (i, h, out) => {
       const k = h / 1.7;
-      const along = speed * (1.1 - 0.24 * k);
+      const along = speed * (1.0 - 0.3 * k);
       const across = Math.abs(side) * speed * 0.35 + (i === 3 || i === 10 || i === 11 ? spin : i === 4 || i === 12 || i === 13 ? -spin : 0);
       out.set(dx * along + lx * across, lift * (0.45 + 0.55 * k), dz * along + lz * across);
     });
@@ -490,7 +490,7 @@ export class Knockdowns {
     const dx = slot.tx - slot.x;
     const dz = slot.tz - slot.z;
     const d = Math.hypot(dx, dz);
-    if (d < 0.25 || slot.t > 20) {
+    if (d < 0.25 || slot.t > 40) {
       slot.phase = Phase.Off;
       return;
     }

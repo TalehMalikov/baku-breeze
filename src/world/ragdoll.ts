@@ -49,7 +49,7 @@ const W = Float32Array.from([4, 4, 5, 5, 5, 9, 12, 18, 12, 18, 22, 30, 22, 30, 6
 /** Contact radii (m at scale 1). */
 const RADIUS = Float32Array.from([0.1, 0.1, 0.11, 0.09, 0.09, 0.1, 0.06, 0.06, 0.06, 0.06, 0.05, 0.04, 0.05, 0.04, 0.05, 0.08]);
 const GRAVITY = 11;
-const FRICTION = 11; // m/s² of sliding on the ground
+const FRICTION = 14; // m/s² of sliding and tumbling on the ground
 const SUBSTEP = 1 / 120;
 const ITERATIONS = 6;
 const MAX_STEP = 45 * SUBSTEP; // m per substep
@@ -237,13 +237,14 @@ export class Ragdoll {
         p[o] += vx;
         p[o + 1] += vy - GRAVITY * h * h;
         p[o + 2] += vz;
-        moving = Math.max(moving, Math.abs(vx) + Math.abs(vy) + Math.abs(vz));
+        // (The trunk's motion: a limb settling doesn't keep the body from lying still.)
+        if (i < 5) moving = Math.max(moving, Math.abs(vx) + Math.abs(vy) + Math.abs(vz));
       }
       // (Knees and elbows aren't held to bending one way here: corrections for that pumped energy into
       // the body, which then never came to rest. Read back as a pose, a limb bent the wrong way shows bent the right way.)
       for (let it = 0; it < ITERATIONS; it++) this.solve();
       for (let i = 0; i < N; i++) this.collide(i, world, pusher, h);
-      this.still = moving / h < 0.25 ? this.still + h : 0;
+      this.still = moving / h < 0.35 ? this.still + h : 0;
     }
   }
 

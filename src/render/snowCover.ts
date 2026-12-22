@@ -279,7 +279,8 @@ if ( snowWinter * snowSurface.x > 0.0 ) {
 			if ( e > 0.0 ) {
 				vec3 road = snowRoad( e, 3.4, 8.0, e, 1.0, ( snowP.x + snowP.z ) * 0.7, snowP.xz, 0.9, snowPx * 0.6, snowFine, snowBroad );
 				// The junctions (round a sharp corner of the kerb) and far out in the widest, churned.
-				road = mix( road, snowChurn( snowP.xz, 0.7, snowFine, snowBroad ), max( smoothstep( 0.3, 0.7, kerb.g ) * smoothstep( 0.6, 2.0, e ), smoothstep( 13.0, 18.0, e ) ) );
+				float churned = max( smoothstep( 0.3, 0.7, kerb.g ) * smoothstep( 0.6, 2.0, e ), smoothstep( 13.0, 18.0, e ) );
+				if ( churned > 0.0 ) road = mix( road, snowChurn( snowP.xz, 0.7, snowFine, snowBroad ), churned );
 				cover = road.x;
 				slush = road.y;
 				brown = road.z;

@@ -98,7 +98,7 @@ void main() {
 	vec3 cars = vec3( 0.0 );
 	for ( int i = 0; i < ${CAR_LAMPS}; i++ ) {
 		vec4 cd = carLampDir[ i ];
-		if ( cd.z < 0.5 ) break;
+		if ( cd.z < 0.5 || vAlpha < 0.002 ) break;
 		vec4 cp = carLampPos[ i ];
 		vec3 d = w - cp.xyz;
 		float ahead = dot( d.xz, cd.xy ) - cp.w; // meters ahead of the nose (negative: behind it)

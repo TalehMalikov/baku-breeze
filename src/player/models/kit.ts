@@ -26,6 +26,11 @@ export interface VehicleModel {
   hideInFirstPerson: Object3D[];
   /** Per-frame animation beyond wheels and steering (pedalling, the rider's limbs). */
   animate?(dt: number, speed: number, steerAngle: number): void;
+  /**
+   * The body's meshes that dent, crack and get splashed in a crash (paint, bumpers, glass, lamps), in the
+   * model's local frame. Crash damage patches their materials; a model without it takes no visible damage.
+   */
+  damageMeshes?: Mesh[];
 }
 
 export const mat = (color: string, roughness = 0.8, metalness = 0): MeshStandardMaterial =>

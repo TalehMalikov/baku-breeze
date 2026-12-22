@@ -101,6 +101,10 @@ const WAIT_KNOCKED = 7;
 const FOLLOW = 14; // seconds after one has gone round it that the next follows without waiting
 const PASS_SPEED = 4.5; // m/s while going round
 const ROUND_LENGTHS = [9, 7, 5.5, 4];
+const WEAVE_STEP = 2.5; // the grid a car threads its way between several wrecks on: meters along,
+const WEAVE_SIDE = 0.4; // and across,
+const WEAVE_ROWS = 25;
+const WEAVE_COLS = 44;
 const BACK_UP = 1.3; // m/s in reverse
 const BLOCKERS = 64; // how many standing things are minded at most
 /** The player's own car among the boxes in the carriageway. */
@@ -242,6 +246,9 @@ interface Car {
   roundGo: number;
   roundLen: number;
   roundHold: number;
+  // Threading its way between several wrecks: how far right of its lane it is every WEAVE_STEP meters (null: the one swing above), and when it last looked for one.
+  weave: Float32Array | null;
+  weaveAt: number;
   behind: number;
   /** The lane beside it that it would go round in, if they let it in (-1 none). */
   want: number;
@@ -362,6 +369,20 @@ class CarLayer {
  * and take turns crossing junctions. They live around the camera; cars that
  * fall too far behind reappear on roads ahead.
  */
+/** How far right of its lane a car threading its way is, `g` meters into it: smoothly through the grid's points. */
+function weaveAt(line: Float32Array, g: number): number {
+  const t = g / WEAVE_STEP;
+  if (t <= 0) return line[0];
+  if (t >= WEAVE_ROWS - 1) return 0;
+  const k = Math.floor(t);
+  const u = t - k;
+  const a = line[Math.max(k - 1, 0)];
+  const b = line[k];
+  const c = line[k + 1];
+  const d = k + 2 < WEAVE_ROWS ? line[k + 2] : 0;
+  return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+}
+
 export class Traffic implements BodyOwner {
   readonly group = new Group();
   /** Cars the player knocked loose (trafficCrash.ts). */
@@ -934,6 +955,7 @@ export class Traffic implements BodyOwner {
     }
     if (car.round !== 0) {
       const g = car.roundGo + ds;
+      if (car.weave) return side + weaveAt(car.weave, g);
       const back = g - car.roundLen - car.roundHold;
       const u = Math.min(Math.max(back > 0 ? 1 - back / car.roundLen : g / car.roundLen, 0), 1);
       side += car.round * u * u * (3 - 2 * u);
@@ -1673,6 +1695,7 @@ export class Traffic implements BodyOwner {
       if (base + out < left || base + out > right) continue;
       for (const len of ROUND_LENGTHS) {
         if (len < Math.abs(out) * 1.3) continue;
+        car.weave = null;
         car.round = out;
         car.roundGo = -car.axle;
         car.roundLen = len;
@@ -1685,6 +1708,20 @@ export class Traffic implements BodyOwner {
         if (!blocked) return false; // room enough, but someone is coming: wait
       }
     }
+    // Several of them, no one swing clears: a way between them.
+    if (this.time - car.weaveAt > 1) {
+      car.weaveAt = this.time;
+      // (From where it is across the road, a lane change it was caught in the middle of and all.)
+      const { lat, fromSub } = car;
+      if (this.thread(car, to, left - base, right - base)) {
+        const total = 2 * car.roundLen;
+        const oncoming = !lane.oneway && base + car.round - car.hw < 0.15;
+        if (!this.standingAhead(car, total, SIDE) && (!oncoming || (this.roomBeyond(i, car, total) && this.oncomingClear(car, total, car.behind > 7 || this.following(car))))) return true;
+        car.round = 0;
+        car.lat = lat;
+        car.fromSub = fromSub;
+      }
+    }
     // Too close to steer out: back up, if there's room.
     if (from < 7 && car.behind > 1 && car.back <= 0) {
       car.back = Math.min(7.5 - from, 5);
@@ -1692,6 +1729,85 @@ export class Traffic implements BodyOwner {
     }
     return false;
   }
+
+  /**
+   * Finds a way between the things standing ahead, back into the lane past the last of them (`to` meters
+   * on): the cheapest of the lines through a grid of WEAVE_STEP by WEAVE_SIDE meters, from `left` to
+   * `right` of its lane, that no car's steering is too slow for. Sets the car's round and weave.
+   */
+  private thread(car: Car, to: number, left: number, right: number): boolean {
+    const S = this.space;
+    const lane = this.lanes[car.lane];
+    const s0 = car.s + car.axle;
+    const rows = Math.min(Math.ceil((to + car.axle + car.hl + 7) / WEAVE_STEP), WEAVE_ROWS - 1, Math.floor((lane.length - car.r1 - s0) / WEAVE_STEP));
+    const mid = Math.ceil(-left / WEAVE_SIDE);
+    const cols = Math.min(mid + Math.floor(right / WEAVE_SIDE) + 1, WEAVE_COLS);
+    if (rows < 4 || mid < 0 || mid >= cols) return false;
+    lanePoint(lane, s0 + (rows * WEAVE_STEP) / 2, this.offsets[car.lane][car.sub], 0, this.front);
+    const count = S.gather(car.id, this.front.x, this.front.z, (rows * WEAVE_STEP) / 2 + 8);
+    let m = 0;
+    for (let k = 0; k < count; k++) if (this.patienceFor(S.near[k]) < Infinity) this.seenNow[m++] = S.near[k];
+    const { weaveCost: cost, weaveFrom: from } = this;
+    cost.fill(Infinity, 0, (rows + 1) * WEAVE_COLS * 7);
+    const at = (row: number, col: number, turn: number) => (row * WEAVE_COLS + col) * 7 + turn;
+    const start = Math.min(Math.max(mid + Math.round(car.lat / WEAVE_SIDE), 0), cols - 1);
+    for (let turn = 2; turn <= 4; turn++) cost[at(0, start, turn)] = turn === 3 ? 0 : 0.2;
+    for (let row = 1; row <= rows; row++) {
+      lanePoint(lane, s0 + row * WEAVE_STEP, this.offsets[car.lane][car.sub], 0, this.front);
+      const { x, z, dx, dz } = this.front;
+      for (let col = 0; col < cols; col++) {
+        const y = (col - mid) * WEAVE_SIDE;
+        for (let turn = 0; turn < 7; turn++) {
+          const was = col - (turn - 3);
+          if (was < 0 || was >= cols) continue;
+          let best = Infinity;
+          let by = -1;
+          for (let t = Math.max(turn - 1, 0); t <= Math.min(turn + 1, 6); t++) {
+            const c = cost[at(row - 1, was, t)] + (t !== turn ? 0.4 : 0);
+            if (c < best) {
+              best = c;
+              by = t;
+            }
+          }
+          if (best === Infinity) continue;
+          // The car there, heading along the line.
+          const k = ((turn - 3) * WEAVE_SIDE) / WEAVE_STEP;
+          const l = Math.hypot(1, k);
+          const hx = (dx - dz * k) / l;
+          const hz = (dz + dx * k) / l;
+          let hit = false;
+          for (let q = 0; q < m && !hit; q++) hit = S.depth(this.seenNow[q], x - dz * y, z + dx * y, hx, hz, car.hl + 0.15, car.hw + 0.24) > 0;
+          if (hit) continue;
+          const id = at(row, col, turn);
+          cost[id] = best + Math.abs(y) * 0.06 + Math.abs(turn - 3) * 0.1;
+          from[id] = by;
+        }
+      }
+    }
+    if (cost[at(rows, mid, 3)] === Infinity) return false;
+    const line = (car.weave ??= new Float32Array(WEAVE_ROWS));
+    line.fill(0);
+    let col = mid;
+    let turn = 3;
+    car.round = 0;
+    for (let row = rows; row > 0; row--) {
+      line[row] = (col - mid) * WEAVE_SIDE;
+      if (Math.abs(line[row]) > Math.abs(car.round) || (line[row] < 0 && car.round > 0)) car.round = line[row];
+      const t = from[at(row, col, turn)];
+      col -= turn - 3;
+      turn = t;
+    }
+    if (car.round === 0) car.round = 0.01; // (straight on, once back in its lane)
+    line[0] = car.lat;
+    car.lat = 0;
+    car.fromSub = -1;
+    car.roundGo = -car.axle;
+    car.roundLen = ((rows + 1) * WEAVE_STEP) / 2;
+    car.roundHold = 0;
+    return true;
+  }
+  private readonly weaveCost = new Float32Array(WEAVE_ROWS * WEAVE_COLS * 7);
+  private readonly weaveFrom = new Int8Array(WEAVE_ROWS * WEAVE_COLS * 7);
 
   /** Whether the lane has room to come back into, `total` meters on (not left standing beside the wreck, out in the oncoming lane, by a queue past it). */
   private roomBeyond(i: number, car: Car, total: number): boolean {
@@ -1836,7 +1952,7 @@ export class Traffic implements BodyOwner {
           nsub: -1, qx: NaN, qz: NaN, id: i, prevLane: -1, prevOff: 0, dwellAll: 0,
           hl: (bus ? BUS_LENGTH : FLEET[style].length) / 2, hw: 1, axle: bus ? BUS_AXLES[0] : FLEET[style].length * 0.3, axleR: bus ? BUS_AXLES[1] : FLEET[style].length * 0.3,
           seen: -1, seenGap: Infinity, seenSpeed: 0, seenIn: i % LOOK_EVERY, touch: -1, jam: 0, past: -1, pastFor: 0, back: 0, backFor: 0, pause: 0,
-          round: 0, roundGo: 0, roundLen: 1, roundHold: 0, behind: 0, want: -1, lead: -1, calm: false, calmN: 0, stuck: 0, stuckAt: 0, netAt: 0, netFor: 0, unstick: 0,
+          round: 0, roundGo: 0, roundLen: 1, roundHold: 0, weave: null, weaveAt: -9, behind: 0, want: -1, lead: -1, calm: false, calmN: 0, stuck: 0, stuckAt: 0, netAt: 0, netFor: 0, unstick: 0,
           latFrom: 0, latGo: 0, latLen: 1, ask: -1, think: Math.random(),
         };
         car.hw = TrafficCrashes.halfWidth(car);

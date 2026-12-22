@@ -1,7 +1,8 @@
 import { Matrix4, Quaternion, Vector3, type Frustum, type Sphere } from 'three';
 import { J, POSE } from './peopleBody';
 import { ragUniform, RAG_SLOTS } from './peopleShading';
-import { blendPose, newPose, poseMatrix, Ragdoll, RAG_FLOATS, STANDING, V, values, type Pose, type Pusher, type RagWorld, type ValueName } from './ragdoll';
+import { blendPose, newPose, poseMatrix, Ragdoll, STANDING, V, values, type Pose, type Pusher, type RagWorld, type ValueName } from './ragdoll';
+import type { Bodies } from './crash/bodies';
 import type { Obstacles } from './obstacles';
 import type { Crowd, Looks } from './pedestrians';
 
@@ -26,9 +27,12 @@ const PERSON_MASS = 70;
 const WALK_BACK = 1.45; // m/s back to where they were going, briskly
 const LIE = [2.2, 3.6]; // seconds lying still before getting up
 const FLY_MAX = 8; // seconds before a body still moving gets up anyway
-/** Meters within which people see it happen. */
-export const NOTICE = 15;
+/** Meters within which people see it happen, and seconds they mind it: someone knocked over, someone killed. */
+const NOTICE = [15, 24];
+const MIND = [5, 14];
 const UP = new Vector3(0, 1, 0);
+/** m/s (about 20 km/h) from which being hit by a car kills. */
+export const DEADLY = 5.5;
 const LIFT = 2.5; // m/s: the most a body is lifted by the car's hood and windscreen moving under it
 
 /** A key pose of a scripted motion, reached this many seconds after the one before. */
@@ -43,7 +47,7 @@ const PHASES = ['off', 'fly', 'keys', 'walk'];
 
 interface Slot {
   phase: number;
-  /** 0 a walker (key = their index), 1 someone staying at a spot (key = the seat). */
+  /** 0 a walker (key = their index), 1 someone staying at a spot (key = the seat), 2 someone killed. */
   kind: number;
   key: number;
   rag: Ragdoll;
@@ -64,6 +68,16 @@ interface Slot {
   walk: number;
   clock: number;
   matrix: Matrix4;
+  /** Killed: once they lie still they stay there (crash/bodies.ts). */
+  dies: boolean;
+  /** How fast they were hit (m/s), which way (x, z), and where (then where they came down). */
+  hit: number;
+  hx: number;
+  hz: number;
+  x0: number;
+  z0: number;
+  /** Whether they've come down to the ground yet. */
+  landed: boolean;
   /** Drawn this frame: the pose's values go to the shader. */
   posed: boolean;
 }
@@ -86,8 +100,9 @@ const HALF_UP: Partial<Record<ValueName, number>> = { thR: 0.55, thL: 0.4, knR: 
  * ragdoll.ts), lying a few seconds, then getting up, from their back by sitting
  * up and from their front onto all fours, and walking back to where they were
  * going. Slower knocks make them stumble back a step, or sit down hard on the
- * pavement. No blood, no marks. A few at a time (RAG_SLOTS): they're drawn in
- * the crowd with the ragdoll pose, their joint angles in a uniform array, so
+ * pavement. Hit by a car at more than about 20 km/h they die: the same throw, but
+ * they stay where they come to rest (crash/bodies.ts). A few at a time (RAG_SLOTS): they're drawn in
+ * the crowd with the ragdoll pose, their joint angles in a small texture, so
  * nothing is built or compiled when it happens, and nothing runs when nobody's
  * down.
  */
@@ -121,6 +136,17 @@ export class Knockdowns {
   alarmZ = 0;
   alarmId = 0;
   alarmAge = Infinity;
+  /** How far people mind the last one, and for how many seconds. */
+  alarmReach = NOTICE[0];
+  alarmFor = MIND[0];
+  /** Walkers killed (until their party starts over somewhere else), seats whose people were, and how many there have been. */
+  readonly dead: Uint8Array;
+  readonly deadSeats = new Set<number>();
+  deaths = 0;
+  /** Someone fatally hit: where and how fast (m/s), the way they're thrown; the same as they land; where they come to rest, and where they landed. */
+  onKill: ((x: number, z: number, speed: number, dx: number, dz: number) => void) | null = null;
+  onLand: ((x: number, z: number, speed: number, dx: number, dz: number) => void) | null = null;
+  onRest: ((x: number, z: number, fromX: number, fromZ: number) => void) | null = null;
   /** Called on a hit (for the sound): how hard (m/s) and where. */
   onHit: ((speed: number, x: number, z: number) => void) | null = null;
   private readonly pusher: Pusher;
@@ -128,7 +154,11 @@ export class Knockdowns {
   obstacles: Obstacles | null = null;
   private readonly world: RagWorld;
 
-  constructor(looks: Looks, movers: number, heightAt: (x: number, z: number) => number) {
+  constructor(
+    looks: Looks,
+    /** Those who didn't get up again. */
+    readonly bodies: Bodies,
+    movers: number, heightAt: (x: number, z: number) => number) {
     this.looks = looks;
     this.world = {
       heightAt,
@@ -136,10 +166,12 @@ export class Knockdowns {
       solidAt: (x, z) => this.obstacles?.grid.solidAt(x, z) ?? false,
     };
     this.mover = new Int8Array(movers).fill(-1);
+    this.dead = new Uint8Array(movers);
     for (let s = 0; s < RAG_SLOTS; s++) {
       this.slots.push({
         phase: Phase.Off, kind: 0, key: -1, rag: new Ragdoll(), t: 0, lie: 0, keys: Array.from({ length: 6 }, () => ({ pose: newPose(), seconds: 0 })), nkeys: 0, ki: 0, getUp: false,
         pose: newPose(), scale: 1, heading: 0, x: 0, z: 0, tx: 0, tz: 0, walk: 0, clock: 0, matrix: new Matrix4(), posed: false,
+        dies: false, hit: 0, hx: 0, hz: 0, x0: 0, z0: 0, landed: false,
       });
     }
     this.pusher = { push: (p, q, i, r, ground, h) => this.push(p, q, i, r, ground, h) };
@@ -236,7 +268,7 @@ export class Knockdowns {
     }
     const slot = this.slots[s];
     const scale = looks.scale[i];
-    this.copyLooks(looks, i, s);
+    this.looks.copy(looks, i, s);
     slot.kind = kind;
     slot.key = key;
     slot.scale = scale;
@@ -262,6 +294,25 @@ export class Knockdowns {
     v.applyImpulse(-nx * j, -nz * j, pos.x, pos.z);
     this.alarmX = pos.x;
     this.alarmZ = pos.z;
+    slot.dies = slot.phase === Phase.Fly && closing >= DEADLY && v.spec.mass > 400;
+    this.alarmReach = NOTICE[slot.dies ? 1 : 0];
+    this.alarmFor = MIND[slot.dies ? 1 : 0];
+    if (slot.dies) {
+      slot.hit = closing;
+      slot.hx = this.svx / (speed || 1);
+      slot.hz = this.svz / (speed || 1);
+      slot.x0 = pos.x;
+      slot.z0 = pos.z;
+      slot.landed = false;
+      slot.lie = 0.5;
+      this.deaths++;
+      if (kind === 0) {
+        this.dead[key] = 1;
+        this.mover[key] = -1;
+      } else this.deadSeats.add(key);
+      slot.kind = 2; // nobody's to hand back
+      this.onKill?.(pos.x, pos.z, closing, slot.hx, slot.hz);
+    }
     this.alarmId++;
     this.alarmAge = 0;
     this.onHit?.(closing, pos.x, pos.z);
@@ -411,9 +462,9 @@ export class Knockdowns {
     this.active--;
   }
 
-  /** Lets go of everyone (the crowd started afresh). */
+  /** Lets go of everyone (the crowd started afresh); the dead stay. */
   releaseAll(): void {
-    for (let s = 0; s < RAG_SLOTS; s++) this.release(s);
+    for (let s = 0; s < RAG_SLOTS; s++) if (!(this.slots[s].key >= 0 && this.slots[s].dies)) this.release(s);
   }
 
   /** Advances everyone down or getting up. */
@@ -454,7 +505,27 @@ export class Knockdowns {
       }
       rag.still = 0;
     }
+    if (slot.dies) {
+      if (!slot.landed && slot.t > 0.25 && p.y - ground < 0.32 * slot.scale) {
+        slot.landed = true;
+        slot.x0 = p.x;
+        slot.z0 = p.z;
+        this.onLand?.(p.x, p.z, slot.hit, slot.hx, slot.hz);
+      }
+      if (rag.still > slot.lie || slot.t > FLY_MAX) this.lay(slot);
+      return;
+    }
     if (rag.still > slot.lie || slot.t > FLY_MAX + slot.lie) this.getUp(slot);
+  }
+
+  /** Dead and still: they stay here, and the slot is free for the next. */
+  private lay(slot: Slot): void {
+    const s = this.slots.indexOf(slot);
+    const p = slot.pose.pos;
+    poseMatrix(slot.pose, slot.scale, slot.matrix);
+    this.bodies.keep(this.looks, s, slot.pose.v, slot.matrix, p.x, p.y, p.z, slot.rag.heading(true));
+    this.onRest?.(p.x, p.z, slot.x0, slot.z0);
+    this.release(s);
   }
 
   private keys(slot: Slot): void {
@@ -506,7 +577,6 @@ export class Knockdowns {
   /** Draws everyone down or getting up (walking back too) into the crowd at their distance. */
   draw(crowdAt: (d: number) => Crowd, frustum: Frustum, sphere: Sphere, cx: number, cz: number): void {
     if (!this.active) return;
-    const u = ragUniform.value;
     for (let s = 0; s < RAG_SLOTS; s++) {
       const slot = this.slots[s];
       if (slot.key < 0) continue;
@@ -524,7 +594,7 @@ export class Knockdowns {
         crowd.add(slot.matrix.elements, 0, this.looks, s, slot.walk, POSE.walk, Math.min((0.32 * WALK_BACK) / Math.sqrt(slot.scale), 0.52), slot.clock);
       } else {
         poseMatrix(slot.pose, slot.scale, slot.matrix);
-        u.set(slot.pose.v, s * RAG_FLOATS);
+        ragUniform.set(s, slot.pose.v);
         crowd.add(slot.matrix.elements, 0, this.looks, s, 0, POSE.rag, s, slot.clock);
       }
     }
@@ -533,16 +603,6 @@ export class Knockdowns {
   private free(): number {
     for (let s = 0; s < RAG_SLOTS; s++) if (this.slots[s].key < 0) return s;
     return -1;
-  }
-
-  private copyLooks(looks: Looks, i: number, s: number): void {
-    const to = this.looks;
-    for (let c = 0; c < 4; c++) {
-      to.colA[s * 4 + c] = looks.colA[i * 4 + c];
-      to.colB[s * 4 + c] = looks.colB[i * 4 + c];
-      to.body[s * 4 + c] = looks.body[i * 4 + c];
-    }
-    to.scale[s] = looks.scale[i];
   }
 
   /** How high the body's top is this far along it from the middle (m): the hood at the front, the windscreen rising to the roof. */

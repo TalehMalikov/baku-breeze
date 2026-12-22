@@ -5,9 +5,10 @@ import { QUALITY } from '../render/quality';
 import { landTest } from './landTest';
 import { sampleLane, type Lane } from './network';
 import { farPersonGeometry, packStyle, personGeometry, POSE, WEAR, type StyleField } from './peopleBody';
-import { Knockdowns, NOTICE } from './knockdowns';
+import { Bodies } from './crash/bodies';
+import { Knockdowns } from './knockdowns';
 import { planCrossings, SIGNAL, ZEBRA, type CrossingPlan, type LaneCrossing } from './peopleCrossings';
-import { peopleDepthMaterial, peopleMaterial, RAG_SLOTS } from './peopleShading';
+import { BODY_SLOTS, peopleDepthMaterial, peopleMaterial, RAG_SLOTS } from './peopleShading';
 import { activity, buildPlaces, nightness, rng, type PeopleSources, type Seat, type Spot, type Walkways } from './peoplePlaces';
 import type { Terrain } from './terrain';
 import { walkState } from './trafficLights';
@@ -95,6 +96,16 @@ export class Looks {
     this.colB = new Float32Array(size * 4);
     this.body = new Float32Array(size * 4);
     this.scale = new Float32Array(size);
+  }
+
+  /** Person s of this list gets the looks of person i of another. */
+  copy(from: Looks, i: number, s: number): void {
+    for (let c = 0; c < 4; c++) {
+      this.colA[s * 4 + c] = from.colA[i * 4 + c];
+      this.colB[s * 4 + c] = from.colB[i * 4 + c];
+      this.body[s * 4 + c] = from.body[i * 4 + c];
+    }
+    this.scale[s] = from.scale[i];
   }
 
   /** Dresses person i for a December day in Baku and returns their wear mask. */
@@ -417,7 +428,7 @@ export class Pedestrians {
     this.passNight = Float32Array.from(this.lanes, (l, i) => (night[i] > 0 ? night[i] : l.next.length ? night[l.next[0]] : 0) + 0.02);
     for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1, cross: -1, rank: -1, react: -1, waited: 0, hold: 0, slot: -1, noticed: 0 });
     for (let i = 0; i < TOTAL; i++) this.clock[i] = Math.random() * 100;
-    this.knock = new Knockdowns(new Looks(RAG_SLOTS), MOVERS, (x, z) => terrain.heightAt(x, z));
+    this.knock = new Knockdowns(new Looks(RAG_SLOTS), new Bodies(new Looks(BODY_SLOTS)), MOVERS, (x, z) => terrain.heightAt(x, z));
     const m = peopleMaterial();
     this.close = CLOSE > 0 ? new Crowd(personGeometry('close'), m, 'pedestrians-close', true, CLOSE_MAX) : null;
     this.near = new Crowd(personGeometry('mid'), m, 'pedestrians-near', true);
@@ -478,7 +489,10 @@ export class Pedestrians {
     const l = this.lanes[lane];
     const r = this.random;
     // Anyone of theirs still down is let go (far out of sight by now).
-    for (let k = 0; k < PARTY; k++) if (this.knock.mover[j * PARTY + k] >= 0) this.knock.release(this.knock.mover[j * PARTY + k]);
+    for (let k = 0; k < PARTY; k++) {
+      if (this.knock.mover[j * PARTY + k] >= 0) this.knock.release(this.knock.mover[j * PARTY + k]);
+      this.knock.dead[j * PARTY + k] = 0;
+    }
     p.lane = lane;
     p.s = r() * l.length;
     p.seg = 0;
@@ -662,13 +676,15 @@ export class Pedestrians {
     for (let j = 0; j < active; j++) {
       const p = this.parties[j];
       const lead = j * PARTY;
+      // Someone killed walks no more (whoever was with them goes on alone; with nobody left, another party takes their place elsewhere).
+      if (knock.deaths && p.lane >= 0 && this.allDead(lead, p.size)) p.lane = -1;
       if ((p.lane < 0 || Math.hypot(this.px[lead] - cx, this.pz[lead] - cz) > LIVE) && !this.place(j)) continue;
       // Now and then a party stops for a few seconds (a shop window, a word), then walks on.
       if (p.pause > 0) p.pause -= dt;
       // One of them knocked down: the others wait. Someone knocked down nearby: they stop and look.
-      const alarmed = knock.alarmAge < 5 && Math.hypot(this.px[lead] - knock.alarmX, this.pz[lead] - knock.alarmZ) < NOTICE;
+      const alarmed = knock.alarmAge < knock.alarmFor && Math.hypot(this.px[lead] - knock.alarmX, this.pz[lead] - knock.alarmZ) < knock.alarmReach;
       if (knock.active && (knock.mover[lead] >= 0 || knock.mover[lead + 1] >= 0 || knock.mover[lead + 2] >= 0)) p.pause = Math.max(p.pause, 0.4);
-      else if (alarmed && p.noticed !== knock.alarmId) p.pause = Math.max(p.pause, 2.5 + this.random() * 2.5);
+      else if (alarmed && p.noticed !== knock.alarmId) p.pause = Math.max(p.pause, knock.alarmFor * (0.5 + this.random() * 0.5));
       if (alarmed) p.noticed = knock.alarmId;
       // At a crossing: wait at the kerb, or cross (a little quicker).
       this.limit = Infinity;
@@ -726,6 +742,11 @@ export class Pedestrians {
       for (let k = 0; k < p.size; k++) {
         const i = lead + k;
         const o = p.across + this.row[i] * p.squeeze;
+        if (knock.dead[i]) {
+          this.px[i] = x - dz * o;
+          this.pz[i] = z + dx * o;
+          continue;
+        }
         // Knocked down: drawn by the knock-downs until they've walked back to their place here.
         const down = knock.mover[i];
         if (down >= 0) {
@@ -741,8 +762,12 @@ export class Pedestrians {
         }
         const ox = this.px[i];
         const oz = this.pz[i];
-        this.px[i] += (x - dz * o - ox) * smooth;
-        this.pz[i] += (z + dx * o - oz) * smooth;
+        this.hitPos.x = x - dz * o;
+        this.hitPos.z = z + dx * o;
+        // Round anyone lying in the way.
+        if (knock.bodies.count) knock.bodies.avoid(this.hitPos);
+        this.px[i] += (this.hitPos.x - ox) * smooth;
+        this.pz[i] += (this.hitPos.z - oz) * smooth;
         const mx = this.px[i] - ox;
         const mz = this.pz[i] - oz;
         const moved = Math.hypot(mx, mz);
@@ -794,6 +819,7 @@ export class Pedestrians {
       const x = this.stayPos[k * 3];
       const y = this.stayPos[k * 3 + 1];
       const z = this.stayPos[k * 3 + 2];
+      if (knock.deaths && knock.deadSeats.has(this.stayKey[k])) continue;
       // Knocked down from where they stood, until they're back; or knocked down now.
       if (knock.active) {
         const down = knock.stayer(this.stayKey[k]);
@@ -816,9 +842,15 @@ export class Pedestrians {
       crowd.add(this.stayMatrix, k * 16, looks, i, 0, this.stayPose[k * 2], this.stayPose[k * 2 + 1], this.clock[i]);
     }
     knock.draw(this.crowdOf, this.frustum, this.sphere, cx, cz);
+    knock.bodies.draw(this.crowdOf, this.frustum, this.sphere, cx, cz);
     this.close?.finish();
     this.near.finish();
     this.far.finish();
+  }
+
+  private allDead(lead: number, size: number): boolean {
+    for (let k = 0; k < size; k++) if (!this.knock.dead[lead + k]) return false;
+    return true;
   }
 
   private readonly crowdOf = (d: number) => this.crowdAt(d);

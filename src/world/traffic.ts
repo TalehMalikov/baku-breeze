@@ -1464,6 +1464,41 @@ export class Traffic implements BodyOwner {
     if (car && car.lane >= 0) this.crashes.shove(car, dx, dz, jx, jz, px, pz);
   }
 
+  /** Every car, for wrecks sliding into them (those not on a lane right now stand nowhere). */
+  get all(): readonly Car[] {
+    return this.cars;
+  }
+
+  /** Takes a car that has been wrecked out of the traffic: another drives on somewhere else in its place. */
+  takeOut(id: number): void {
+    const car = this.cars[id];
+    if (this.place(car)) return;
+    this.release(car);
+    this.relink(id, -1);
+    car.lane = -1;
+    car.x = car.z = 1e6;
+  }
+
+  /** The vehicle types' detailed geometries, by style (the buses last), for drawing their wrecks. */
+  get shapes(): BufferGeometry[] {
+    return this.near.map((l) => l.mesh.geometry);
+  }
+
+  /** Calls `fn` with points every few meters along every driving lane within `r` of (x, z), and the way it runs. */
+  forEachLanePoint(x: number, z: number, r: number, fn: (x: number, z: number, heading: number) => void): void {
+    const at = this.sample;
+    this.lanes.forEach((lane, i) => {
+      if (!this.weights[i] || lane.length < 12 || Math.hypot(lane.mx - x, lane.mz - z) > r + lane.length / 2) return;
+      for (const off of this.offsets[i]) {
+        let seg = 0;
+        for (let s = 6; s < lane.length - 5; s += 5) {
+          seg = sampleLane(lane, s, off, seg, at);
+          if (Math.hypot(at.x - x, at.z - z) < r) fn(at.x, at.z, Math.atan2(-at.dx, -at.dz));
+        }
+      }
+    });
+  }
+
   private draw(camera: Camera, altitude: number): void {
     camera.updateMatrixWorld();
     this.projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

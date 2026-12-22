@@ -230,20 +230,24 @@ if ( treeWood > 0.5 ) {
 function addTwigs(material: MeshStandardMaterial): void {
   patchMaterial(material, 'twigs', (shader) => {
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vTreeTwig;')
+      // Winter's snow (render/snowCover.ts) barely lies on the fine twigs, only on the boughs.
+      .replace('#include <common>', '#include <common>\nvarying float vTreeTwig;\n#define SNOW_BARE vTreeTwig')
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
 float twigW = max( fwidth( vMapUv.x ), fwidth( vMapUv.y ) ); // outside the branch: atlas per pixel
 if ( vTreeTwig > 0.0 ) {
-	// Fine twigs close by; farther off, where they'd shimmer, coarser gaps keep the crown see-through.
+	// Fine twigs close by; farther off, where they'd shimmer, coarser gaps keep the crown see-through,
+	// and farther still the twigs gather in dark clumps with the sky between, as a bare plane tree's
+	// crown reads down a street in photos (rather than an even gray veil).
 	float twig = treeNoise( vec3( vMapUv * 170.0, 1.7 ) ) * 0.6 + treeNoise( vec3( vMapUv * 430.0, 5.3 ) ) * 0.4;
 	float twigFar = clamp( twigW * 170.0 * 1.2 - 0.3, 0.0, 1.0 );
 	float twigFarthest = clamp( twigW * 55.0 * 1.2 - 0.3, 0.0, 1.0 );
 	twig = mix( twig, treeNoise( vec3( vMapUv * 55.0, 3.1 ) ), twigFar );
-	twig = mix( twig, 0.5, twigFarthest );
-	diffuseColor.a *= mix( 1.0, mix( smoothstep( 0.4, 0.6, twig ) * 1.25, 0.6, twigFarthest ), vTreeTwig );
-	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1, 0.088, 0.077 ) * ( 0.75 + 0.5 * twig ), vTreeTwig );
+	float clump = treeNoise( vec3( vMapUv * 18.0, 7.7 ) );
+	twig = mix( twig, clump, twigFarthest );
+	diffuseColor.a *= mix( 1.0, mix( smoothstep( 0.4, 0.6, twig ) * 1.25, smoothstep( 0.3, 0.62, clump ) * 1.1, twigFarthest ), vTreeTwig );
+	diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.085, 0.073, 0.064 ) * ( 0.75 + 0.5 * twig ), vTreeTwig );
 }`,
       );
   });
@@ -280,7 +284,7 @@ vLeafPos = leafWorld.xyz;
 vLeafy = color.g > color.r * 1.05 ? 1.0 : 0.0;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;\nvarying float vFarBare;\n${NOISE}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vLeafPos;\nvarying float vLeafy;\nvarying float vFarBare;\n#define SNOW_BARE ( vLeafy * vFarBare )\n${NOISE}`)
       .replace(
         '#include <clipping_planes_fragment>',
         /* glsl */ `#include <clipping_planes_fragment>

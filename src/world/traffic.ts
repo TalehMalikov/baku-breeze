@@ -19,9 +19,11 @@ import { createVehicleGeometry, FLEET, paintOf, type Detail } from '../player/mo
 import { paintColor, VEHICLE_UNIT } from '../player/models/vehicleParts';
 import { InstanceRing } from '../render/instanceRing';
 import { QUALITY } from '../render/quality';
-import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
-import type { Terrain } from './terrain';
 import { carLamps, carSnowColor } from './carLamps';
+import { buildNetwork, laneDirection, sampleLane, type Lane } from './network';
+import type { BodyOwner, Obstacles } from './obstacles';
+import type { Terrain } from './terrain';
+import { TrafficCrashes } from './trafficCrash';
 import { createTrafficMaterial } from './trafficMaterial';
 import type { ZebraWalkers } from './zebraWalkers';
 
@@ -277,8 +279,10 @@ class CarLayer {
  * and take turns crossing junctions. They live around the camera; cars that
  * fall too far behind reappear on roads ahead.
  */
-export class Traffic {
+export class Traffic implements BodyOwner {
   readonly group = new Group();
+  /** Cars the player knocked loose (trafficCrash.ts). */
+  readonly crashes = new TrafficCrashes();
   private readonly lanes: Lane[];
   private readonly offsets: number[][];
   private readonly speeds: Float32Array;
@@ -412,7 +416,7 @@ export class Traffic {
     this.middle = layers('middle', 'middle', false);
     this.far = layers('far', 'far', false);
     this.openBus = new CarLayer(createTrafficBusGeometry(nearDetail, true), material, 'traffic-near-bus-open', true, Math.max(counts[BUS], 1));
-    this.group.add(...this.near.map((l) => l.mesh), ...this.middle.map((l) => l.mesh), ...this.far.map((l) => l.mesh), this.openBus.mesh);
+    this.group.add(...this.near.map((l) => l.mesh), ...this.middle.map((l) => l.mesh), ...this.far.map((l) => l.mesh), this.openBus.mesh, this.crashes.mesh);
     this.group.name = 'traffic';
   }
 
@@ -559,6 +563,7 @@ export class Traffic {
       car.heading = Math.atan2(-this.sample.dx, -this.sample.dz);
       car.y = this.terrain.heightAt(car.x, car.z);
       car.pitch = 0;
+      this.crashes.clear(car.id);
       return true;
     }
     return false;
@@ -1169,6 +1174,26 @@ export class Traffic {
       }
 
       let lane = this.lanes[car.lane];
+      // Knocked loose by the player: sliding, standing with its hazards on, or steering back to where its lane has it.
+      if (this.crashes.active(car.id)) {
+        if (car.claimed >= 0) this.release(car);
+        // How far along its lane it has got (it slid on while knocked loose): it steers back to beside it, not back there.
+        const off = this.offsets[car.lane][car.sub];
+        for (let k = 0; k < 2; k++) {
+          sampleLane(lane, car.s, off, 0, this.sample);
+          car.s = Math.min(Math.max(car.s + (car.x - this.sample.x) * this.sample.dx + (car.z - this.sample.z) * this.sample.dz, 0), lane.length);
+        }
+        sampleLane(lane, car.s, off, 0, this.sample);
+        if (this.crashes.step(car, dt, this.sample.x, this.sample.z, Math.atan2(-this.sample.dx, -this.sample.dz), this.cars)) {
+          car.v = 0;
+          car.lat = 0;
+          car.calm = true;
+          car.calmN = 0;
+          car.stuck = 0;
+          car.lead = -1;
+          continue;
+        }
+      }
       if (car.next < 0) {
         car.next = this.chooseNext(car.lane, car.bus);
         this.predict(car);
@@ -1284,6 +1309,15 @@ export class Traffic {
         const reach = car.len / 2 + CAR_LENGTH / 2;
         if (ahead > 0 && ahead < 40 && side < 1.8 && ahead - reach < gap) {
           gap = Math.max(ahead - reach, 0.1);
+          leadSpeed = 0;
+          blocked = true;
+        }
+      }
+      // And to cars knocked loose in its way.
+      if (this.crashes.count) {
+        const g = this.crashes.gapFor(car.id, car.x, car.z, car.heading, car.len);
+        if (g < gap) {
+          gap = Math.max(g, 0.1);
           leadSpeed = 0;
           blocked = true;
         }
@@ -1410,6 +1444,24 @@ export class Traffic {
     }
 
     this.draw(camera, altitude);
+    this.crashes.draw(camera, this.frustum, dt);
+  }
+
+  /** The cars within `r` of (x, z), as bodies for the player's collisions. */
+  fillBodies(o: Obstacles, x: number, z: number, r: number): void {
+    for (const car of this.cars) {
+      if (car.lane < 0) continue;
+      const dx = car.x - x;
+      const dz = car.z - z;
+      if (dx * dx + dz * dz > r * r) continue;
+      this.crashes.fillBody(car, o.nextBody());
+    }
+  }
+
+  /** Car `id` was pushed out of the player's way and given an impulse: it's knocked loose. */
+  shove(id: number, dx: number, dz: number, jx: number, jz: number, px: number, pz: number): void {
+    const car = this.cars[id];
+    if (car && car.lane >= 0) this.crashes.shove(car, dx, dz, jx, jz, px, pz);
   }
 
   private draw(camera: Camera, altitude: number): void {

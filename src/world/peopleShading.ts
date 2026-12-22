@@ -14,6 +14,13 @@ import { HEAD, HEMS, J, LIMB, POSE, REGION, SIT_HIP, STYLE, WEAR } from './peopl
  */
 
 const f = (v: number) => v.toFixed(4);
+
+/**
+ * Bodies knocked down by a car (knockdowns.ts) are posed from this array, six vec4s each: the ragdoll pose,
+ * its slot in the array in place of the stride (iAnim.z). Shared by every people material.
+ */
+export const RAG_SLOTS = 8;
+export const ragUniform = { value: new Float32Array(RAG_SLOTS * 24) };
 const style = (k: keyof typeof STYLE) => `pStyle( ${STYLE[k][0]}, ${STYLE[k][1]} )`;
 const wears = (k: keyof typeof WEAR) => `pWears( ${WEAR[k]} )`;
 const isLimb = (k: keyof typeof LIMB) => `( abs( limb - ${f(LIMB[k])} ) < 0.5 )`;
@@ -33,6 +40,7 @@ attribute vec4 iColA;
 attribute vec4 iColB;
 attribute vec4 iAnim;
 attribute vec4 iBody;
+uniform vec4 pRag[ ${RAG_SLOTS * 6} ];
 const float P_HEMS[ 6 ] = float[ 6 ]( ${HEMS.map(f).join(', ')} );
 const float P_HAIR[ 4 ] = float[ 4 ]( 1.535, 1.47, 1.4, 1.32 );
 const float P_PUFF[ 4 ] = float[ 4 ]( 0.006, 0.024, 0.003, 0.005 );
@@ -182,13 +190,32 @@ vec3 pPose( vec3 p, vec3 n, out mat3 R, out vec3 obj ) {
 	float thR = 0.0, thL = 0.0, knR = 0.0, knL = 0.0, ftR = 0.0, ftL = 0.0;
 	float upper = 0.04, fore = 0.2, abd = 0.07, add = 0.0;
 	float yaw = 0.0, pitch = 0.0, lean = 0.0, twist = 0.0, sway = 0.0, bob = 0.0;
+	float abR = 0.0, abL = 0.0, twR = 0.0, twL = 0.0, roll = 0.0;
 	bool sit = abs( pose - ${f(POSE.sit)} ) < 0.5;
+	bool rag = abs( pose - ${f(POSE.rag)} ) < 0.5;
 	bool walk = pose < 0.5;
 	float idle = sin( t * 0.37 + seed * 6.28 );
 	float glance = sin( t * 0.23 + seed * 17.0 );
 	bool pockets = ${wears('pockets')};
 	if ( fabric == 1 ) abd += 0.05;
-	if ( walk ) {
+	if ( rag ) {
+		// Knocked down: every angle from the ragdoll (knockdowns.ts), legs spread and twisted at the hips, the chest bent sideways too.
+		int b = int( amp + 0.5 ) * 6;
+		vec4 r0 = pRag[ b ];
+		vec4 r1 = pRag[ b + 1 ];
+		vec4 r2 = pRag[ b + 2 ];
+		vec4 r3 = pRag[ b + 3 ];
+		vec4 r4 = pRag[ b + 4 ];
+		vec4 r5 = pRag[ b + 5 ];
+		thR = r0.x; thL = r0.y; knR = r0.z; knL = r0.w;
+		abR = r1.x; abL = r1.y; twR = r1.z; twL = r1.w;
+		ftR = r2.x; ftL = r2.y;
+		upper = side > 0.0 ? r2.z : r2.w;
+		fore = side > 0.0 ? r3.x : r3.y;
+		abd = ( side > 0.0 ? r3.z : r3.w ) + ( fabric == 1 ? 0.05 : 0.0 );
+		add = side > 0.0 ? r4.x : r4.y;
+		lean = r4.z; twist = r4.w; roll = r5.x; yaw = r5.y; pitch = r5.z;
+	} else if ( walk ) {
 		// Walking: the legs swing from the hips, the knee folds as the leg comes through and gives a little as
 		// the heel lands, the foot rolls heel to toe; the arms swing against the legs, the shoulders turn against
 		// the hips, the body shifts over the standing leg and rides up and down so the feet stay on the ground.
@@ -284,9 +311,9 @@ vec3 pPose( vec3 p, vec3 n, out mat3 R, out vec3 obj ) {
 			yaw = 0.25 * glance;
 		}
 	}
-	if ( ${wears('elder')} ) { lean += 0.11; pitch -= 0.06; }
+	if ( ${wears('elder')} && ! rag ) { lean += 0.11; pitch -= 0.06; }
 	// The standing leg reaches the ground: the body rides down as the legs spread.
-	if ( ! sit ) bob = max( pReach( thR, knR, ftR ), pReach( thL, knL, ftL ) ) - ${f(J.hip)};
+	if ( ! sit && ! rag ) bob = max( pReach( thR, knR, ftR ), pReach( thL, knL, ftL ) ) - ${f(J.hip)};
 
 	if ( leg ) {
 		float th = side > 0.0 ? thR : thL;
@@ -294,7 +321,8 @@ vec3 pPose( vec3 p, vec3 n, out mat3 R, out vec3 obj ) {
 		float ft = side > 0.0 ? ftR : ftL;
 		if ( ${isRegion('shoes')} ) pTurn( p, R, pRotX( ft - kn - th ), vec3( 0.0, ${f(J.ankle)}, 0.025 ) );
 		pTurn( p, R, pRotX( kn * smoothstep( ${f(J.knee + 0.06)}, ${f(J.knee - 0.06)}, oy ) ), vec3( 0.0, ${f(J.knee)}, 0.01 ) );
-		pTurn( p, R, pRotX( th ), vec3( 0.0, ${f(J.hip)}, 0.0 ) );
+		if ( rag ) pTurn( p, R, pRotX( th ) * pRotZ( side > 0.0 ? abR : abL ) * pRotY( side > 0.0 ? twR : twL ), vec3( side * ${f(J.hipX)}, ${f(J.hip)}, 0.0 ) );
+		else pTurn( p, R, pRotX( th ), vec3( 0.0, ${f(J.hip)}, 0.0 ) );
 	} else if ( hem ) {
 		if ( sit ) {
 			if ( oy < ${f(J.knee)} ) pTurn( p, R, pRotX( knR ), vec3( 0.0, ${f(J.knee)}, 0.01 ) );
@@ -319,7 +347,7 @@ vec3 pPose( vec3 p, vec3 n, out mat3 R, out vec3 obj ) {
 	}
 	// The upper body leans and turns at the hips, blending in above the waist.
 	float wu = ( arm || head || neck ) ? 1.0 : ( trunk && ! ${isRegion('bottom')} ) ? smoothstep( 0.9, 1.12, oy ) : 0.0;
-	if ( wu > 0.0 ) pTurn( p, R, pRotY( twist * wu ) * pRotX( - lean * wu ), vec3( 0.0, ${f(J.hip)}, 0.0 ) );
+	if ( wu > 0.0 ) pTurn( p, R, pRotY( twist * wu ) * pRotZ( roll * wu ) * pRotX( - lean * wu ), vec3( 0.0, ${f(J.hip)}, 0.0 ) );
 	p.x += sway * smoothstep( 0.15, 0.85, oy );
 	p.y += bob;
 	if ( sit ) p.y -= ${f(J.hip - SIT_HIP)};
@@ -563,6 +591,7 @@ export function peopleMaterial(): MeshStandardMaterial {
   // Added first so its code runs after the pose below.
   addLampLight(m, { perVertex: true, strength: 0.9 });
   patchMaterial(m, 'people', (shader) => {
+    shader.uniforms.pRag = ragUniform;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -651,6 +680,7 @@ transformed = pPosed;
 export function peopleDepthMaterial(): MeshDepthMaterial {
   const m = new MeshDepthMaterial();
   patchMaterial(m, 'people-depth', (shader) => {
+    shader.uniforms.pRag = ragUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${PARS}`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nmat3 pR;\nvec3 pObj;\ntransformed = pPose( position, normal, pR, pObj );');

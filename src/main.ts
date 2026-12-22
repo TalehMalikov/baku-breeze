@@ -63,6 +63,7 @@ import { SoundButton } from './ui/soundButton';
 import { introTime, startIntro } from './intro/journey';
 import { pretexturesReady, releasePretextures, startPretextures } from './world/pretextures';
 import { Snowfall } from './world/snowfall';
+import { Impacts } from './world/impacts';
 
 /** Load timeline marks (`load:*` in the browser's performance entries): cheap, and readable on the live site. */
 const mark = (step: string) => performance.mark(`load:${step}`);
@@ -289,6 +290,11 @@ const pretextures = releasePretextures();
 
 const input = new Input(renderer.domElement);
 const player = new Player(city.collision, terrain);
+// What a car or bike can't drive through, and what happens when it hits something.
+const impacts = new Impacts(city.collision, terrain);
+player.obstacles = impacts.obstacles;
+impacts.setTraffic(traffic);
+impacts.setPeople(pedestrians);
 player.baseFov = camera.fov;
 window.addEventListener('resize', () => (player.baseFov = fitFov(window.innerWidth / window.innerHeight)));
 scene.add(player.vehicles);
@@ -369,17 +375,19 @@ new ContextMenu(renderer.domElement, {
 new Credits();
 // The New Year music from the tree at Azneft, Fountain Square and Tarqovu, after the first click or tap, in season.
 const music = new FestiveMusic(MUSIC_SPOTS.map((s) => ({ x: s.x, y: terrain.heightAt(s.x, s.z) + s.y, z: s.z })));
-const soundButton = new SoundButton(music);
+new SoundButton(music);
 onSeason((on) => {
   music.setSeason(on);
-  soundButton.setSeason(on);
+  impacts.setSeason(on);
 });
+impacts.setSounds(player, () => music.on);
+impacts.start(scene, districtLoading ?? null);
 // The city is built: the intro reveals it, and hands over to the player when it lands.
 intro?.ready({ player, music, terrain, district: districtLoading ?? null });
 loader?.done();
 
 // Handy in the browser console while developing.
-if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro, season, snowfall, pretextures } });
+if (import.meta.env.DEV) Object.assign(window, { baku: { renderer, scene, camera, post, lighting, player, terrain, traffic, busStops, pedestrians, farShadow, touch, district, crossroads, boatTour, newYear, music, intro, season, snowfall, impacts, pretextures } });
 
 const lookDir = new Vector3();
 const playerSpot = new Vector3();
@@ -423,6 +431,7 @@ renderer.setAnimationLoop((timestamp) => {
     input.endFrame();
   } else {
     touch.update(dt);
+    impacts.update(player);
     player.update(dt, input);
     input.endFrame();
     player.applyTo(camera, dt);

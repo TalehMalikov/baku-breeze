@@ -5,8 +5,9 @@ import { QUALITY } from '../render/quality';
 import { landTest } from './landTest';
 import { sampleLane, type Lane } from './network';
 import { farPersonGeometry, packStyle, personGeometry, POSE, WEAR, type StyleField } from './peopleBody';
+import { Knockdowns, NOTICE } from './knockdowns';
 import { planCrossings, SIGNAL, ZEBRA, type CrossingPlan, type LaneCrossing } from './peopleCrossings';
-import { peopleDepthMaterial, peopleMaterial } from './peopleShading';
+import { peopleDepthMaterial, peopleMaterial, RAG_SLOTS } from './peopleShading';
 import { activity, buildPlaces, nightness, rng, type PeopleSources, type Seat, type Spot, type Walkways } from './peoplePlaces';
 import type { Terrain } from './terrain';
 import { walkState } from './trafficLights';
@@ -275,6 +276,8 @@ interface Party {
   hold: number;
   /** Their slot among the walkers the cars mind (zebraWalkers.ts), posted last frame, or -1. */
   slot: number;
+  /** The last knock-down they saw (knockdowns.ts alarmId). */
+  noticed: number;
 }
 
 /** Side-by-side places in a party of one, two or three, in meters from its middle. */
@@ -344,6 +347,7 @@ export class Pedestrians {
   private readonly stayMatrix = new Float32Array(STAYING * 16);
   private readonly stayPose = new Float32Array(STAYING * 2);
   private readonly stayPos = new Float32Array(STAYING * 3);
+  private readonly stayKey = new Int32Array(STAYING);
   private staying = 0;
   private stayAge = Infinity;
   // Where new walkers start: lanes and their running weights.
@@ -362,6 +366,9 @@ export class Pedestrians {
   private readonly answer = new Uint8Array(64);
   /** People at and on the crossings, for the cars to give way to (traffic.ts). */
   readonly walkers = new ZebraWalkers();
+  /** People the player's car or bike knocks down (knockdowns.ts). */
+  readonly knock: Knockdowns;
+  private readonly hitPos = { x: 0, z: 0 };
   /** Set by crossing() for the party being moved: the farthest it may get along its lane, and its pace. */
   private limit = Infinity;
   private pace = 1;
@@ -408,8 +415,9 @@ export class Pedestrians {
     const { day, night } = this.ways;
     this.passDay = Float32Array.from(this.lanes, (l, i) => (day[i] > 0 ? day[i] : l.next.length ? day[l.next[0]] : 0) + 0.02);
     this.passNight = Float32Array.from(this.lanes, (l, i) => (night[i] > 0 ? night[i] : l.next.length ? night[l.next[0]] : 0) + 0.02);
-    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1, cross: -1, rank: -1, react: -1, waited: 0, hold: 0, slot: -1 });
+    for (let j = 0; j < SLOTS; j++) this.parties.push({ lane: -1, s: 0, seg: 0, across: 0, speed: 1.3, current: 0, pause: 0, size: 1, squeeze: 1, cross: -1, rank: -1, react: -1, waited: 0, hold: 0, slot: -1, noticed: 0 });
     for (let i = 0; i < TOTAL; i++) this.clock[i] = Math.random() * 100;
+    this.knock = new Knockdowns(new Looks(RAG_SLOTS), MOVERS, (x, z) => terrain.heightAt(x, z));
     const m = peopleMaterial();
     this.close = CLOSE > 0 ? new Crowd(personGeometry('close'), m, 'pedestrians-close', true, CLOSE_MAX) : null;
     this.near = new Crowd(personGeometry('mid'), m, 'pedestrians-near', true);
@@ -469,6 +477,8 @@ export class Pedestrians {
     const p = this.parties[j];
     const l = this.lanes[lane];
     const r = this.random;
+    // Anyone of theirs still down is let go (far out of sight by now).
+    for (let k = 0; k < PARTY; k++) if (this.knock.mover[j * PARTY + k] >= 0) this.knock.release(this.knock.mover[j * PARTY + k]);
     p.lane = lane;
     p.s = r() * l.length;
     p.seg = 0;
@@ -590,6 +600,7 @@ export class Pedestrians {
     this.stayPose[k * 2] = pose;
     this.stayPose[k * 2 + 1] = pose === POSE.sit ? seat.seat / scale : 0;
     this.stayPos.set([seat.x, seat.y, seat.z], k * 3);
+    this.stayKey[k] = key;
   }
 
   update(dt: number, camera: Camera): void {
@@ -602,6 +613,8 @@ export class Pedestrians {
     this.answer.set(walkers.clear.subarray(0, walkers.count));
     walkers.count = 0;
     if (!this.group.visible) return;
+    const knock = this.knock;
+    knock.begin(dt);
     if (this.plan) {
       [this.queue, this.queueNext] = [this.queueNext, this.queue];
       this.queueNext.fill(0);
@@ -615,6 +628,7 @@ export class Pedestrians {
     // How many parties are out at this hour; anyone newly out starts anywhere near the camera.
     const active = Math.round(SLOTS * activity(this.hours));
     if (this.fresh) {
+      knock.releaseAll();
       for (const p of this.parties) p.lane = -1;
       this.stayAge = Infinity;
       this.spawnNear = true;
@@ -651,6 +665,11 @@ export class Pedestrians {
       if ((p.lane < 0 || Math.hypot(this.px[lead] - cx, this.pz[lead] - cz) > LIVE) && !this.place(j)) continue;
       // Now and then a party stops for a few seconds (a shop window, a word), then walks on.
       if (p.pause > 0) p.pause -= dt;
+      // One of them knocked down: the others wait. Someone knocked down nearby: they stop and look.
+      const alarmed = knock.alarmAge < 5 && Math.hypot(this.px[lead] - knock.alarmX, this.pz[lead] - knock.alarmZ) < NOTICE;
+      if (knock.active && (knock.mover[lead] >= 0 || knock.mover[lead + 1] >= 0 || knock.mover[lead + 2] >= 0)) p.pause = Math.max(p.pause, 0.4);
+      else if (alarmed && p.noticed !== knock.alarmId) p.pause = Math.max(p.pause, 2.5 + this.random() * 2.5);
+      if (alarmed) p.noticed = knock.alarmId;
       // At a crossing: wait at the kerb, or cross (a little quicker).
       this.limit = Infinity;
       this.pace = 1;
@@ -707,6 +726,19 @@ export class Pedestrians {
       for (let k = 0; k < p.size; k++) {
         const i = lead + k;
         const o = p.across + this.row[i] * p.squeeze;
+        // Knocked down: drawn by the knock-downs until they've walked back to their place here.
+        const down = knock.mover[i];
+        if (down >= 0) {
+          if (!knock.back(down)) {
+            knock.follow(down, x - dz * o, z + dx * o);
+            continue;
+          }
+          const was = knock.spot(down);
+          this.px[i] = was.x;
+          this.pz[i] = was.z;
+          this.heading[i] = was.heading;
+          knock.release(down);
+        }
         const ox = this.px[i];
         const oz = this.pz[i];
         this.px[i] += (x - dz * o - ox) * smooth;
@@ -719,6 +751,12 @@ export class Pedestrians {
           d = Math.atan2(Math.sin(d), Math.cos(d));
           this.heading[i] += d * turn;
         }
+        // Stopped to look at someone knocked down.
+        if (alarmed && p.current < 0.4) {
+          let d = Math.atan2(-(knock.alarmX - this.px[i]), -(knock.alarmZ - this.pz[i])) - this.heading[i];
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          this.heading[i] += d * turn * 0.6;
+        }
         const scale = looks.scale[i];
         // Slower walkers take shorter steps; children take more of them.
         const stride = STRIDE * scale * (0.75 + 0.25 * Math.min(p.current / 1.3, 1.3));
@@ -726,6 +764,17 @@ export class Pedestrians {
         this.clock[i] += dt;
 
         const y = this.terrain.heightAt(this.px[i], this.pz[i]);
+        // In the way of the player's car or bike: moved aside, or knocked down.
+        if (knock.near(this.px[i], this.pz[i])) {
+          this.hitPos.x = this.px[i];
+          this.hitPos.z = this.pz[i];
+          const hit = knock.test(0, i, looks, i, this.hitPos, this.heading[i], y);
+          if (hit === 2) continue;
+          if (hit === 1) {
+            this.px[i] = this.hitPos.x;
+            this.pz[i] = this.hitPos.z;
+          }
+        }
         this.sphere.center.set(this.px[i], y + 0.9, this.pz[i]);
         this.sphere.radius = 1.1;
         if (!this.frustum.intersectsSphere(this.sphere)) continue;
@@ -745,16 +794,34 @@ export class Pedestrians {
       const x = this.stayPos[k * 3];
       const y = this.stayPos[k * 3 + 1];
       const z = this.stayPos[k * 3 + 2];
+      // Knocked down from where they stood, until they're back; or knocked down now.
+      if (knock.active) {
+        const down = knock.stayer(this.stayKey[k]);
+        if (down >= 0) {
+          knock.follow(down, x, z);
+          if (!knock.back(down)) continue;
+          knock.release(down);
+        }
+      }
+      if (this.stayPose[k * 2] !== POSE.sit && knock.near(x, z)) {
+        this.hitPos.x = x;
+        this.hitPos.z = z;
+        const m = this.stayMatrix;
+        if (knock.test(1, this.stayKey[k], looks, i, this.hitPos, Math.atan2(m[k * 16 + 8], m[k * 16 + 10]), y, false) === 2) continue;
+      }
       this.sphere.center.set(x, y + 0.6, z);
       this.sphere.radius = 1.1;
       if (!this.frustum.intersectsSphere(this.sphere)) continue;
       const crowd = this.crowdAt(Math.hypot(x - cx, z - cz));
       crowd.add(this.stayMatrix, k * 16, looks, i, 0, this.stayPose[k * 2], this.stayPose[k * 2 + 1], this.clock[i]);
     }
+    knock.draw(this.crowdOf, this.frustum, this.sphere, cx, cz);
     this.close?.finish();
     this.near.finish();
     this.far.finish();
   }
+
+  private readonly crowdOf = (d: number) => this.crowdAt(d);
 
   /**
    * A party nearing a crossing on its lane: at the lights, it waits at the kerb while the

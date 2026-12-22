@@ -1,5 +1,6 @@
 import { Group, MathUtils, Vector3, type PerspectiveCamera } from 'three';
 import type { CollisionWorld } from '../world/collision';
+import type { Obstacles } from '../world/obstacles';
 import type { Input } from './input';
 import { BIKE, CAR, Vehicle, type Ground } from './vehicle';
 import { createBikeModel, createCarModel } from './vehicleModels';
@@ -47,9 +48,12 @@ export class Player {
   /** What's carrying the player, if anything (they fly along with it, looking freely). */
   ride: Ride | null = null;
   readonly vehicles = new Group();
+  /** Everything solid a car or bike can't pass through (and the traffic's cars, which block walkers too). */
+  obstacles: Obstacles | null = null;
 
-  private readonly car: Vehicle;
-  private readonly bike: Vehicle;
+  readonly car: Vehicle;
+  readonly bike: Vehicle;
+  private unstickAge = 0;
   private readonly velocity = new Vector3();
   private readonly wish = new Vector3();
   private readonly forward = new Vector3();
@@ -91,7 +95,8 @@ export class Player {
     this.vehicles.add(this.car.model.root, this.bike.model.root);
   }
 
-  private get vehicle(): Vehicle | null {
+  /** The car or bike the player is on, if any. */
+  get vehicle(): Vehicle | null {
     return this.mode === 'car' ? this.car : this.mode === 'bike' ? this.bike : null;
   }
 
@@ -228,7 +233,7 @@ export class Player {
     } else {
       const v = this.vehicle!;
       // Coming down from the sky, land facing where we were looking.
-      v.place(from.x, from.z, wasFlying ? this.yaw : lookYaw, this.collision);
+      v.place(from.x, from.z, wasFlying ? this.yaw : lookYaw, this.obstacles);
       v.model.root.visible = true;
       this.chaseYaw = v.heading;
     }
@@ -268,6 +273,11 @@ export class Player {
 
     const v = this.vehicle;
     if (v) {
+      // Something new may have appeared round a standing car (the solid things are found in the background): out of it.
+      if (this.obstacles && (this.unstickAge += dt) > 0.5) {
+        this.unstickAge = 0;
+        v.unstick(this.obstacles);
+      }
       v.update(
         dt,
         {
@@ -277,7 +287,7 @@ export class Player {
           boost: fast,
           handbrake: input.isDown('Space'),
         },
-        this.collision,
+        this.obstacles,
       );
       this.updateVehicleLook(dt, look);
       return;
@@ -359,6 +369,8 @@ export class Player {
       this.feet.x += dx / steps;
       this.feet.z += dz / steps;
       this.collision?.resolveCircle(this.feet, WALK.radius);
+      // The traffic's cars block the way too.
+      this.obstacles?.pushOutOfBodies(this.feet, WALK.radius);
     }
     this.position.x = this.feet.x;
     this.position.z = this.feet.z;
@@ -395,6 +407,8 @@ export class Player {
       for (const o of v.model.hideInFirstPerson) o.visible = !this.firstPersonInVehicles;
       if (this.firstPersonInVehicles) this.firstPerson(camera, v, chase.eye);
       else this.chase(camera, v, chase, dt);
+      // A hard knock shakes the camera (it springs back).
+      camera.position.add(v.jolt);
       fov += (v === this.car ? 12 : 6) * Math.min(Math.abs(v.speed) / v.spec.maxSpeed, 1.4);
     }
     // A wider view at speed makes motion feel faster.
